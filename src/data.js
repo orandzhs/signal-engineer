@@ -67,9 +67,9 @@ export const BS_FORMATS = [
     note: 'Цифровой TDMA-стандарт ранней сотовой эпохи (каналы по 30 кГц). Памятный режим после всех 3 смен: голос и SMS далеко, современного мобильного интернета нет.',
     rxNote: 'АРХИВ · TDMA 30 кГц · ГОЛОС/SMS',
   },
-  { id: 'nmt450', group: 'retro', short: 'NMT-450', gen: 'Ретро · NMT-450', band: '450', freqMHz: 450, interf: 'nmt450', label: 'NMT-450 · 450', role: 'Аналоговая сотовая связь, голос', costDelta: -3, capMbps: 6, bwMHz: 1, rxMHz: 450, spanMHz: 24, fanKm: 4.0, minRsrp: -119, voiceOnly: true, retro: true, sub: '450 МГц · голос', note: 'Аналоговая сотовая связь, голос. Учебная модель покрытия.', rxNote: 'РЕТРО · ГОЛОС' },
+  { id: 'nmt450', group: 'retro', short: 'NMT-450', gen: 'Ретро · NMT-450', band: '450', freqMHz: 450, interf: 'nmt450', label: 'NMT-450 · 450', role: 'Аналоговая сотовая связь, голос', costDelta: -3, capMbps: 6, bwMHz: 1, rxMHz: 463.5, spanMHz: 8, fanKm: 4.0, minRsrp: -119, voiceOnly: true, retro: true, sub: '450 МГц · голос', note: 'Аналоговая сотовая связь, голос. Учебная модель покрытия.', rxNote: 'РЕТРО · ГОЛОС' },
   { id: 'dect', group: 'retro', short: 'DECT', gen: 'Ретро · DECT', band: '1900', freqMHz: 1900, interf: 'dect', label: 'DECT · 1900', role: 'Цифровая беспроводная телефония малого радиуса', costDelta: -3, capMbps: 6, bwMHz: 1, rxMHz: 1900, spanMHz: 24, fanKm: 0.35, minRsrp: -105, voiceOnly: true, retro: true, sub: '1900 МГц · голос', note: 'Цифровая беспроводная телефония малого радиуса. Учебная модель покрытия.', rxNote: 'РЕТРО · ГОЛОС' },
-  { id: 'cdmaone', group: 'retro', short: 'cdmaOne', gen: 'Ретро · cdmaOne', band: '800', freqMHz: 800, interf: 'cdmaone', label: 'cdmaOne · 800', role: 'Цифровая сотовая связь CDMA, голос', costDelta: -3, capMbps: 6, bwMHz: 1, rxMHz: 800, spanMHz: 24, fanKm: 2.2, minRsrp: -115, voiceOnly: true, retro: true, sub: '800 МГц · голос', note: 'Цифровая сотовая связь CDMA, голос. Учебная модель покрытия.', rxNote: 'РЕТРО · ГОЛОС' },
+  { id: 'cdmaone', group: 'retro', short: 'cdmaOne', gen: 'Ретро · cdmaOne', band: '800', freqMHz: 800, interf: 'cdmaone', label: 'cdmaOne · 800', role: 'Цифровая сотовая связь CDMA, голос', costDelta: -3, capMbps: 6, bwMHz: 1, rxMHz: 875, spanMHz: 8, fanKm: 2.2, minRsrp: -115, voiceOnly: true, retro: true, sub: '800 МГц · голос', note: 'Цифровая сотовая связь CDMA, голос. Учебная модель покрытия.', rxNote: 'РЕТРО · ГОЛОС' },
 ];
 
 export function formatById(id) { return BS_FORMATS.find(f => f.id === id) || BS_FORMATS[0]; }
@@ -105,6 +105,9 @@ export const SDR_BANDS = [
     listen: 'ровный шелест OFDM · полоса 20 МГц' },
   { id: '3500', fmtId: 'nr3500', short: '3500', gen: '5G', title: '5G · NR n78 · 3500', centerMHz: 3520, spanMHz: 40, vfoMHz: 3520,
     listen: 'широкий шелест NR OFDM · опорные блоки SSB' },
+  { id: '450', fmtId: 'nmt450', short: '450', gen: 'NMT', title: 'NMT-450 · 463 МГц', centerMHz: 463.5, spanMHz: 8, vfoMHz: 463.5, archive: true, listen: 'узкая аналоговая FM-несущая · учебная модель' },
+  { id: '850', fmtId: 'cdmaone', short: '850', gen: 'CDMA', title: 'cdmaOne · 875 МГц', centerMHz: 875, spanMHz: 8, vfoMHz: 875, archive: true, listen: 'широкополосный сигнал CDMA · учебная модель' },
+  { id: '1900', fmtId: 'dect', short: '1900', gen: 'DECT', title: 'DECT · 1900 МГц', centerMHz: 1900, spanMHz: 24, vfoMHz: 1900, archive: true, listen: 'цифровая беспроводная телефония · учебная модель' },
   { id: '800', fmtId: 'damps', short: '800', gen: 'TDMA', title: 'Архив · D-AMPS 800/1900', centerMHz: 881, spanMHz: 24, vfoMHz: 880.3, archive: true,
     listen: 'узкие каналы 30 кГц · кадры TDMA 50 Гц' },
 ];
@@ -112,9 +115,12 @@ export function sdrBandAt(mhz) {
   if (mhz >= 3200) return '3500';
   if (mhz >= 2400) return '2600';
   if (mhz >= 1950) return '2100';
+  if (mhz >= 1880) return '1900';
   if (mhz >= 1400) return '1800';
   if (mhz >= 910) return '900';
-  return '800';
+  if (mhz >= 878) return '800';
+  if (mhz >= 600) return '850';
+  return '450';
 }
 export function sdrBandById(id) { return SDR_BANDS.find(b => b.id === String(id)) || SDR_BANDS[1]; }
 
@@ -122,9 +128,12 @@ export function bandLabelAt(mhz) {
   if (mhz >= 3200) return '3500 МГц · n78';
   if (mhz >= 2400) return '2600 МГц · B7';
   if (mhz >= 1950) return '2100 МГц · B1';
+  if (mhz >= 1880) return '1900 МГц · DECT';
   if (mhz >= 1400) return '1800 МГц · B3';
   if (mhz >= 910) return '900 МГц · GSM';
-  return '800 МГц · D-AMPS';
+  if (mhz >= 878) return '800 МГц · TDMA';
+  if (mhz >= 600) return '850 МГц · cdmaOne';
+  return '450 МГц · NMT';
 }
 
 export const BUILD_CATEGORY_GROUPS = [

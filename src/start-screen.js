@@ -76,7 +76,6 @@ export class StartScreen {
     on('start-continue', () => this.close());
     on('start-close-link', () => this.close());
     on('start-levels', () => this.game.openMissions({ canClose: true }));
-    on('start-sandbox', () => this.game.openSandbox());
     on('start-retro', () => this.game.openRetro());
     on('start-city', () => this.game.openCity());
     on('start-training', () => showTraining(this.game));
@@ -156,7 +155,7 @@ export class StartScreen {
     const primary = document.getElementById('start-primary');
     if (primary) {
       primary.innerHTML = done === 0 ? '▶ Начать обучение · Уровень 1'
-        : (done < 3 ? `▶ Продолжить обучение · Уровень ${next.slice(1)}` : '▶ Играть · Владивосток');
+        : (done < 3 ? `▶ Продолжить обучение · Уровень ${next.slice(1)}` : '▶ Играть · Южное Приморье');
       primary.dataset.next = next;
     }
     const st = g.state;
@@ -167,9 +166,7 @@ export class StartScreen {
         ? `↺ Повторить: ${escapeHtml(st.mission.title)}`
         : `▣ В пульт: ${escapeHtml(st.mission.title)}${rec && rec.stars ? ` · ${'★'.repeat(rec.stars)}` : ''}`;
     }
-    for (const id of ['start-city', 'start-retro']) { const b = document.getElementById(id); if (b) { b.classList.toggle('locked', !unlocked); b.setAttribute('aria-disabled', String(!unlocked)); b.title = unlocked ? 'Обучение завершено' : `Завершите обучение: ${done}/3 уровней`; const label = id === 'start-city' ? '🗺 Весь Владивосток' : '☎ Ретро-режим'; b.textContent = unlocked ? label : `${label} · после обучения ${done}/3`; } }
-    const sbBtn = document.getElementById('start-sandbox');
-    if (sbBtn) sbBtn.classList.toggle('active', !!(st && st.missionId === 'sandbox' && !st.city && !st.retro));
+    for (const id of ['start-city', 'start-retro']) { const b = document.getElementById(id); if (b) { b.classList.toggle('locked', !unlocked); b.setAttribute('aria-disabled', String(!unlocked)); b.title = unlocked ? 'Обучение завершено' : `Завершите обучение: ${done}/3 уровней`; const label = id === 'start-city' ? '🗺 Южное Приморье' : '☎ Ретро-режим'; b.textContent = unlocked ? label : `${label} · после обучения ${done}/3`; } }
     const closeLink = document.getElementById('start-close-link');
     if (closeLink) closeLink.classList.toggle('hidden', !this.hasEntered);
     const escHint = document.getElementById('start-esc-hint');

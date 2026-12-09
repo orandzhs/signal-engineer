@@ -5,9 +5,17 @@
 // 2D coastal map renderer: calm neutral-graphite hillshade + contours, quiet RF overlay, houses with bars.
 import { WORLD, PADS, CORE, ROADS, BUILDINGS, HOUSES, CLUSTERS, coastY } from './terrain.js';
 import { formatFor } from './data.js';
-import { CITY_LAND, CITY_ROADS } from './city-map-data.js';
-import { CITY_BOUNDS, CITY_STEP, CITY_NX, CITY_NY } from './city.js';
+import { CITY_LAND, CITY_ROADS, REGION_ROADS } from './city-map-data.js';
+import { CITY_BOUNDS, CITY_STEP, CITY_NX, CITY_NY, REGION_PHONE_ENDPOINTS } from './city.js';
 import { clamp, lerp, rad, dirVec, wrap180, bearingDeg } from './utils.js';
+
+// Continuous green/amber signal gradient, evaluated per 250 m cell.
+export function regionalHeatColor(g, mode) {
+  if (!g || g.rsrp < g.link.minRsrp - 5) return null;
+  const metric = mode === 'quality' ? (g.link.voiceOnly ? -10 : g.sinr) : g.rsrp - g.link.minRsrp;
+  const value = clamp((metric + 5) / (mode === 'quality' ? 25 : 30), 0, 1);
+  return [Math.round(230 - value * 125), Math.round(130 + value * 85), Math.round(80 + value * 90), Math.round(65 + value * 70)];
+}
 
 const SCALE = 7; // offscreen px per 50 m cell -> 840 x 630
 
@@ -118,9 +126,8 @@ export class MapView {
   }
 
   showCity() {
-    this.zoom = 0.12;
-    // Geographic centre of the peninsula and Russky Island, relative to the training area.
-    this.center = { x: 4, y: 2.9 };
+    this.zoom = 0.025;
+    this.center = { x: 8, y: -16 };
     if (this.viewport) this.layout(this.viewport.w, this.viewport.h);
   }
 
@@ -144,6 +151,8 @@ export class MapView {
     }
     this.cityRoadPath = new Path2D();
     for (const line of CITY_ROADS) line.forEach((point, i) => { const [x, y] = project(point); if (!i) this.cityRoadPath.moveTo(x, y); else this.cityRoadPath.lineTo(x, y); });
+    this.regionRoadPath = new Path2D();
+    for (const line of REGION_ROADS) line.forEach((point, i) => { const [x, y] = project(point); if (!i) this.regionRoadPath.moveTo(x, y); else this.regionRoadPath.lineTo(x, y); });
   }
 
   drawCity(ctx, w, h) {
@@ -153,19 +162,21 @@ export class MapView {
     ctx.translate(this.box.x, this.box.y); ctx.scale(this.box.s, this.box.s);
     ctx.fillStyle = '#303a38'; ctx.fill(this.cityLandPath, 'evenodd');
     ctx.strokeStyle = '#667d7d'; ctx.lineWidth = 1 / this.box.s; ctx.stroke(this.cityLandPath);
-    ctx.strokeStyle = 'rgba(195,205,199,.5)'; ctx.lineWidth = (this.zoom < 0.4 ? 0.7 : 1.1) / this.box.s; ctx.stroke(this.cityRoadPath);
+    ctx.strokeStyle = 'rgba(206,213,205,.65)'; ctx.lineWidth = 1.1 / this.box.s; ctx.stroke(this.regionRoadPath);
+    if (this.zoom >= 0.06) { ctx.strokeStyle = 'rgba(195,205,199,.5)'; ctx.lineWidth = (this.zoom < 0.4 ? 0.7 : 1.1) / this.box.s; ctx.stroke(this.cityRoadPath); }
     ctx.restore();
     const labels = [
-      ['ЦЕНТР', 131.885, 43.115], ['ПЕРВАЯ РЕЧКА', 131.91, 43.13],
+      ['УССУРИЙСК', 131.951, 43.797], ['НАХОДКА', 132.893, 42.823], ['ХАСАН', 130.638, 42.431],
+      ['ВЛАДИВОСТОК', 131.885, 43.115], ['ПЕРВАЯ РЕЧКА', 131.91, 43.13],
       ['ВТОРАЯ РЕЧКА', 131.94, 43.16], ['СЕДАНКА', 131.99, 43.235],
       ['САДГОРОД', 132.035, 43.265], ['ЧУРКИН', 131.935, 43.10],
       ['о. РУССКИЙ', 131.86, 42.99], ['АМУРСКИЙ ЗАЛИВ', 131.78, 43.15],
       ['УССУРИЙСКИЙ ЗАЛИВ', 132.13, 43.12],
     ];
     ctx.font = '11px sans-serif'; ctx.textAlign = 'center';
-    for (const [label, lon, lat] of labels) { const p = this.cityPoint(lon, lat); if (p.x < -100 || p.x > w + 100 || p.y < -20 || p.y > h + 20) continue; ctx.lineWidth = 3; ctx.strokeStyle = '#172125'; ctx.strokeText(label, p.x, p.y); ctx.fillStyle = '#d3dfd8'; ctx.fillText(label, p.x, p.y); }
+    for (const [label, lon, lat] of labels) { if (this.zoom < 0.06 && !['УССУРИЙСК', 'НАХОДКА', 'ХАСАН', 'ВЛАДИВОСТОК'].includes(label)) continue; const p = this.cityPoint(lon, lat); if (p.x < -100 || p.x > w + 100 || p.y < -20 || p.y > h + 20) continue; ctx.lineWidth = 3; ctx.strokeStyle = '#172125'; ctx.strokeText(label, p.x, p.y); ctx.fillStyle = '#d3dfd8'; ctx.fillText(label, p.x, p.y); }
     ctx.textAlign = 'left'; ctx.font = '10px sans-serif'; ctx.fillStyle = '#c1ccc8';
-    ctx.fillText('Улицы: © OpenStreetMap · ODbL | Берег: Natural Earth', 10, h - 6);
+    ctx.fillText('Владивосток: © OpenStreetMap · ODbL | Берег и дороги: Natural Earth', 10, h - 6);
     ctx.restore();
   }
 
@@ -497,11 +508,17 @@ export class MapView {
       if (this.cityHeatKey !== `${ev.stamp}:${state.overlay}`) {
         this.cityHeatKey = `${ev.stamp}:${state.overlay}`;
         const hc = this.cityHeat.getContext('2d'), img = hc.createImageData(CITY_NX, CITY_NY);
-        ev.grid.forEach((g, i) => { if (!g || g.rsrp < g.link.minRsrp - 5) return; const good = g.rsrp >= g.link.minRsrp && g.sinr >= (state.overlay === 'quality' ? 3 : -3) && (state.overlay !== 'quality' || !g.link.voiceOnly); const col = good ? [100, 211, 164, 100] : [223, 165, 85, 85]; img.data.set(col, i * 4); });
+        ev.grid.forEach((g, i) => { const col = regionalHeatColor(g, state.overlay); if (col) img.data.set(col, i * 4); });
         hc.putImageData(img, 0, 0);
       }
       const p = this.toScreen(CITY_BOUNDS.minX, CITY_BOUNDS.minY);
       ctx.save(); ctx.imageSmoothingEnabled = false; ctx.drawImage(this.cityHeat, p.x, p.y, CITY_NX * CITY_STEP * this.box.s, CITY_NY * CITY_STEP * this.box.s); ctx.restore();
+    }
+    if (state.retro && state.telephoneLines?.length) {
+      const origin = this.toScreen(REGION_PHONE_ENDPOINTS[0].x, REGION_PHONE_ENDPOINTS[0].y);
+      ctx.save(); ctx.strokeStyle = '#edc77d'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
+      for (const id of state.telephoneLines) { const target = REGION_PHONE_ENDPOINTS.find(c => c.id === id); if (!target) continue; const p = this.toScreen(target.x, target.y); ctx.beginPath(); ctx.moveTo(origin.x, origin.y); ctx.lineTo(p.x, p.y); ctx.stroke(); }
+      ctx.restore();
     }
     for (const s of state.stations) {
       const p = this.toScreen(s.x, s.y), selected = s.id === state.selectedBsId;

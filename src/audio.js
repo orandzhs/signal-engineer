@@ -236,7 +236,7 @@ export class RadioAudio {
       lfoHz = isNr ? 200 : 100; am = isNr ? 0.05 : 0.035; lfoLp = 400;
       df = isNr ? 160 : 100; dg = 0.0045 * lvl; dlp = 320;
       tg = het * 0.012;
-    } else if (prof === 'umts') {
+    } else if (prof === 'umts' || prof === 'cdma') {
       nf = 960; nq = 0.85;
       ng = 0.042 * lvl + (1 - snrN) * 0.01 * lvl;
       lfoHz = 100; am = 0.08; lfoLp = 350;
@@ -259,6 +259,10 @@ export class RadioAudio {
       df = 175 + Math.sin(t * 2.7) * 32; dg = 0.012 * lvl; dlp = 540;
       tf = off <= coreHz ? 350 : 320 + clamp(off / 1.2e6, 0, 1) * 760;
       tg = off <= coreHz ? 0.005 * lvl : het * 0.018;
+    } else if (prof === 'nmt') {
+      // An illustrative narrow FM carrier, not a recorded conversation.
+      nf = 650; nq = 1.6; ng = 0.025 * lvl; lfoHz = 4; am = 0.08; lfoLp = 280;
+      tf = 520; tg = 0.004 * lvl;
     } else if (prof === 'beacon') {
       const pulsing = !!(signal && (signal.pulsing || signal.kind === 'ssb'));
       const gate = pulsing ? (Math.sin(t * (signal && signal.kind === 'ssb' ? 12 : 3.4)) > 0.2 ? 1 : 0.15) : 1;

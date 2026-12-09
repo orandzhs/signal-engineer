@@ -59,11 +59,12 @@ def run():
         # 2. Start screen button
         pg.locator("#brand-btn").click()
         pg.wait_for_timeout(150)
-        assert pg.locator("#start-sandbox").is_visible()
+        assert pg.locator("#start-sandbox").count() == 0 and pg.locator("#start-levels").is_visible()
         pg.evaluate("window.__EFIR__.startMission('m2', { silent: true })")
         pg.evaluate("window.__EFIR__.showStartScreen()")
         pg.wait_for_timeout(150)
-        pg.locator("#start-sandbox").click()
+        pg.locator("#start-levels").click()
+        pg.locator('[data-sub="sandbox"]').click()
         pg.wait_for_timeout(200)
         assert pg.evaluate("window.__EFIR__.state.missionId") == "sandbox" and not pg.locator("#start-screen").is_visible()
 

@@ -26,11 +26,12 @@ assert.ok(ev.covPct > 0 && ev.qualPct > 0);
 assert.ok(terrain.linkAt(station, spots[1], {}).rsrp > terrain.linkAt(station, spots[3], {}).rsrp);
 assert.equal(station.backhaul.ok, true);
 const model = {
-  state: { city: true, mapTool: 'place', stations: [], maxStations: 40, nextFormatId: 'lte1800' },
+  state: { city: true, regionStage: 0, regionLegacyCredit: 0, mapTool: 'place', stations: [], maxStations: 40, nextFormatId: 'lte1800' },
   terrain,
   mapView: { pick: (x, y) => ({ type: 'ground', wx: x, wy: y }) },
   makeStation(x, y, opts) { return { id: `bs${this.state.stations.length + 1}`, name: 'test', x, y, formatId: opts.formatId, mastH: opts.mastH }; },
   recompute() { this.state.evalRes = terrain.evaluate(this.state.stations); },
+  spent() { return this.state.stations.reduce((sum, s) => sum + cityCostTotal(s), 0); },
   log() {}, say() {}, renderTools() {},
 };
 Game.prototype._handleCityClick.call(model, spots[3].x, spots[3].y);
