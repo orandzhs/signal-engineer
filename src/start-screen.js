@@ -78,6 +78,7 @@ export class StartScreen {
     on('start-levels', () => this.game.openMissions({ canClose: true }));
     on('start-sandbox', () => this.game.openSandbox());
     on('start-retro', () => this.game.openRetro());
+    on('start-city', () => this.game.openCity());
     on('start-training', () => showTraining(this.game));
     on('start-help', () => showHelp());
     on('start-career', () => showCareer());
