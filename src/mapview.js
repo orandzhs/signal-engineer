@@ -5,6 +5,8 @@
 // 2D coastal map renderer: calm neutral-graphite hillshade + contours, quiet RF overlay, houses with bars.
 import { WORLD, PADS, CORE, ROADS, BUILDINGS, HOUSES, CLUSTERS, coastY } from './terrain.js';
 import { formatFor } from './data.js';
+import { CITY_LAND, CITY_ROADS } from './city-map-data.js';
+import { CITY_BOUNDS, CITY_STEP, CITY_NX, CITY_NY } from './city.js';
 import { clamp, lerp, rad, dirVec, wrap180, bearingDeg } from './utils.js';
 
 const SCALE = 7; // offscreen px per 50 m cell -> 840 x 630
@@ -17,10 +19,13 @@ export class MapView {
     this.heat.width = WORLD.nx; this.heat.height = WORLD.ny;
     this.heatKey = '';
     this.box = { x: 0, y: 0, w: 1, h: 1, s: 1 };
+    this.zoom = 1;
+    this.center = { x: WORLD.w / 2, y: WORLD.h / 2 };
     this.hover = null;
     this.particles = [];
     this.cars = [0.08, 0.31, 0.57, 0.82];
     this._buildBase();
+    this._buildCityPaths();
   }
 
   _buildBase() {
@@ -85,10 +90,82 @@ export class MapView {
 
   layout(w, h) {
     const padX = 14, padTop = 40, padBot = 16;
-    const s = Math.min((w - padX * 2) / WORLD.w, (h - padTop - padBot) / WORLD.h);
+    const s = Math.min((w - padX * 2) / WORLD.w, (h - padTop - padBot) / WORLD.h) * this.zoom;
     const bw = WORLD.w * s, bh = WORLD.h * s;
-    this.box = { x: (w - bw) / 2, y: padTop + Math.max(0, (h - padTop - padBot - bh) / 2), w: bw, h: bh, s };
+    const cx = w / 2, cy = padTop + (h - padTop - padBot) / 2;
+    this.box = { x: cx - this.center.x * s, y: cy - this.center.y * s, w: bw, h: bh, s };
+    this.viewport = { w, h };
     return this.box;
+  }
+
+  zoomAt(factor, px, py) {
+    if (!this.viewport) return;
+    const before = this.toWorld(px, py);
+    this.zoom = clamp(this.zoom * factor, 0.12, 4);
+    this.layout(this.viewport.w, this.viewport.h);
+    const after = this.toWorld(px, py);
+    this.center.x += before.x - after.x;
+    this.center.y += before.y - after.y;
+    this.layout(this.viewport.w, this.viewport.h);
+  }
+
+  panBy(dx, dy) {
+    if (!this.viewport) return;
+    this.center.x -= dx / this.box.s;
+    this.center.y -= dy / this.box.s;
+    this.layout(this.viewport.w, this.viewport.h);
+  }
+
+  showCity() {
+    this.zoom = 0.12;
+    // Geographic centre of the peninsula and Russky Island, relative to the training area.
+    this.center = { x: 4, y: 2.9 };
+    if (this.viewport) this.layout(this.viewport.w, this.viewport.h);
+  }
+
+  resetView() {
+    this.zoom = 1;
+    this.center = { x: WORLD.w / 2, y: WORLD.h / 2 };
+    if (this.viewport) this.layout(this.viewport.w, this.viewport.h);
+  }
+
+  // Local equirectangular coordinates in kilometres, anchored at Pervaya Rechka.
+  cityPoint(lon, lat) {
+    return this.toScreen(2.3 + (lon - 131.91) * 81.3, 2.9 + (43.13 - lat) * 111.1);
+  }
+
+  _buildCityPaths() {
+    const project = ([lon, lat]) => [2.3 + (lon - 131.91) * 81.3, 2.9 + (43.13 - lat) * 111.1];
+    this.cityLandPath = new Path2D();
+    for (const polygon of CITY_LAND) for (const ring of polygon) {
+      ring.forEach((point, i) => { const [x, y] = project(point); if (!i) this.cityLandPath.moveTo(x, y); else this.cityLandPath.lineTo(x, y); });
+      this.cityLandPath.closePath();
+    }
+    this.cityRoadPath = new Path2D();
+    for (const line of CITY_ROADS) line.forEach((point, i) => { const [x, y] = project(point); if (!i) this.cityRoadPath.moveTo(x, y); else this.cityRoadPath.lineTo(x, y); });
+  }
+
+  drawCity(ctx, w, h) {
+    ctx.save();
+    ctx.fillStyle = '#101c27'; ctx.fillRect(0, 0, w, h);
+    ctx.save();
+    ctx.translate(this.box.x, this.box.y); ctx.scale(this.box.s, this.box.s);
+    ctx.fillStyle = '#303a38'; ctx.fill(this.cityLandPath, 'evenodd');
+    ctx.strokeStyle = '#667d7d'; ctx.lineWidth = 1 / this.box.s; ctx.stroke(this.cityLandPath);
+    ctx.strokeStyle = 'rgba(195,205,199,.5)'; ctx.lineWidth = (this.zoom < 0.4 ? 0.7 : 1.1) / this.box.s; ctx.stroke(this.cityRoadPath);
+    ctx.restore();
+    const labels = [
+      ['ЦЕНТР', 131.885, 43.115], ['ПЕРВАЯ РЕЧКА', 131.91, 43.13],
+      ['ВТОРАЯ РЕЧКА', 131.94, 43.16], ['СЕДАНКА', 131.99, 43.235],
+      ['САДГОРОД', 132.035, 43.265], ['ЧУРКИН', 131.935, 43.10],
+      ['о. РУССКИЙ', 131.86, 42.99], ['АМУРСКИЙ ЗАЛИВ', 131.78, 43.15],
+      ['УССУРИЙСКИЙ ЗАЛИВ', 132.13, 43.12],
+    ];
+    ctx.font = '11px sans-serif'; ctx.textAlign = 'center';
+    for (const [label, lon, lat] of labels) { const p = this.cityPoint(lon, lat); if (p.x < -100 || p.x > w + 100 || p.y < -20 || p.y > h + 20) continue; ctx.lineWidth = 3; ctx.strokeStyle = '#172125'; ctx.strokeText(label, p.x, p.y); ctx.fillStyle = '#d3dfd8'; ctx.fillText(label, p.x, p.y); }
+    ctx.textAlign = 'left'; ctx.font = '10px sans-serif'; ctx.fillStyle = '#c1ccc8';
+    ctx.fillText('Улицы: © OpenStreetMap · ODbL | Берег: Natural Earth', 10, h - 6);
+    ctx.restore();
   }
 
   toScreen(x, y) { return { x: this.box.x + x * this.box.s, y: this.box.y + y * this.box.s }; }
@@ -130,8 +207,8 @@ export class MapView {
 
   draw(ctx, w, h, state, tSec) {
     const b = this.layout(w, h);
-    ctx.fillStyle = '#0b0e12';
-    ctx.fillRect(0, 0, w, h);
+    this.drawCity(ctx, w, h);
+    if (state.city) { this.drawPlayableCity(ctx, state); return; }
     // Frame shadow + base
     ctx.save();
     ctx.beginPath(); ctx.rect(b.x, b.y, b.w, b.h); ctx.clip();
@@ -412,8 +489,31 @@ export class MapView {
     ctx.textAlign = 'left';
   }
 
+  drawPlayableCity(ctx, state) {
+    const ev = state.evalRes;
+    if (state.overlay !== 'terrain' && ev) {
+      if (!this.cityHeat) { this.cityHeat = document.createElement('canvas'); this.cityHeat.width = CITY_NX; this.cityHeat.height = CITY_NY; }
+      if (this.cityHeatKey !== `${ev.stamp}:${state.overlay}`) {
+        this.cityHeatKey = `${ev.stamp}:${state.overlay}`;
+        const hc = this.cityHeat.getContext('2d'), img = hc.createImageData(CITY_NX, CITY_NY);
+        ev.grid.forEach((g, i) => { if (!g || g.rsrp < g.link.minRsrp - 5) return; const good = g.rsrp >= g.link.minRsrp && g.sinr >= (state.overlay === 'quality' ? 3 : -3) && (state.overlay !== 'quality' || !g.link.voiceOnly); const col = good ? [100, 211, 164, 100] : [223, 165, 85, 85]; img.data.set(col, i * 4); });
+        hc.putImageData(img, 0, 0);
+      }
+      const p = this.toScreen(CITY_BOUNDS.minX, CITY_BOUNDS.minY);
+      ctx.save(); ctx.imageSmoothingEnabled = false; ctx.drawImage(this.cityHeat, p.x, p.y, CITY_NX * CITY_STEP * this.box.s, CITY_NY * CITY_STEP * this.box.s); ctx.restore();
+    }
+    for (const s of state.stations) {
+      const p = this.toScreen(s.x, s.y), selected = s.id === state.selectedBsId;
+      ctx.beginPath(); ctx.arc(p.x, p.y, selected ? 8 : 6, 0, Math.PI * 2); ctx.fillStyle = selected ? '#f3ca80' : '#d4e7df'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#14252b'; ctx.stroke();
+      if (selected || this.zoom >= 0.5) { ctx.font = '11px sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = '#142026'; ctx.strokeText(s.name, p.x + 10, p.y - 6); ctx.fillStyle = '#fff'; ctx.fillText(s.name, p.x + 10, p.y - 6); }
+    }
+    if (state.measurePoint) { const p = this.toScreen(state.measurePoint.x, state.measurePoint.y); ctx.strokeStyle = '#edc77d'; ctx.beginPath(); ctx.arc(p.x, p.y, 7, 0, Math.PI * 2); ctx.stroke(); }
+  }
+
   pick(px, py, state) {
     const w = this.toWorld(px, py);
+    if (state.city) { const stations = state.stations || []; for (const s of stations) { const p = this.toScreen(s.x, s.y); if (Math.hypot(px - p.x, py - p.y) <= 10) return { type: 'station', id: s.id, station: s, wx: w.x, wy: w.y }; } return { type: 'ground', wx: w.x, wy: w.y }; }
+    if (w.x < 0 || w.y < 0 || w.x > WORLD.w || w.y > WORLD.h) return { type: 'city', wx: w.x, wy: w.y };
     const stations = state.evalRes ? state.evalRes.stations : state.stations;
     const near = (x, y, rKm) => Math.hypot(w.x - x, w.y - y) <= Math.max(rKm, 17 / this.box.s);
     for (const s of stations) if (near(s.x, s.y, 0.09)) return { type: 'station', id: s.id, station: s, wx: w.x, wy: w.y };
@@ -437,6 +537,9 @@ export class MapView {
   describe(hit, state) {
     const t = this.terrain;
     if (!hit) return null;
+    if (hit.type === 'city') return { title: 'Владивосток · обзор города', lines: ['Улицы OpenStreetMap; игровой полигон выделен отдельно.', 'Приблизьте полигон, чтобы устанавливать станции.'] };
+    if (state.city && hit.type === 'ground') { const water = this.terrain.isWater(hit.wx, hit.wy); return { title: water ? 'Вода или вне карты' : 'Городская площадка', lines: [water ? 'Выберите сушу в границах города.' : 'Клик — установить станцию или замерить сигнал.', 'Рельеф и доступность участка не проверены.'] }; }
+    if (state.city && hit.type === 'station') return { title: hit.station.name, lines: [`${formatFor(hit.station).label} · опора ${hit.station.mastH} м`, 'Клик — настройки и смета.'] };
     if (hit.type === 'station') {
       const s = hit.station;
       const bh = s.backhaul;
