@@ -54,7 +54,7 @@ document.addEventListener('keydown', e => {
   }
 });
 
-export function showMissions(progress, { onStart, onHelp, onTraining, onCareer, onPitch, onReset, onHome, canClose = false, initialId = null }) {
+export function showMissions(progress, { onStart, onSandbox, onHelp, onTraining, onCareer, onPitch, onReset, onHome, canClose = false, initialId = null }) {
   const doneIds = Object.keys(progress || {}).filter(k => progress[k] && progress[k].stars > 0);
   let selected = initialId || MISSIONS.find(m => !doneIds.includes(m.id) && m.id !== 'sandbox')?.id || 'm1';
   const starsTxt = id => {
@@ -77,11 +77,12 @@ export function showMissions(progress, { onStart, onHelp, onTraining, onCareer, 
       <div class="mission-meta"><span>⏱ ${m.time}</span>${m.tags.map(t => `<span>${t}</span>`).join('')}</div>
     </button>`).join('')}</div>
     <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:12px">
+      ${onSandbox ? '<button class="btn btn-ghost btn-small" data-sub="sandbox">◮ Учебный полигон</button>' : ''}
       <button class="btn btn-accent btn-small" data-sub="training">▶ Обучение · 9–11 классы</button>
       <button class="btn btn-ghost btn-small" data-sub="help">? Как играть за 20 секунд</button>
       <button class="btn btn-ghost btn-small" data-sub="career">▤ Кем работать и где учиться</button>
       <button class="btn btn-ghost btn-small" data-sub="pitch">▤ Концепция и распространение (для жюри)</button>
-      ${isDampsUnlocked(progress) ? '<span class="pill-inline mono" style="align-self:center;color:#c8a76a">Владивосток и ретро · открыты</span>' : ''}
+      ${isDampsUnlocked(progress) ? '<span class="pill-inline mono" style="align-self:center;color:#c8a76a">Регион и ретро · открыты</span>' : ''}
       ${onHome ? '<button class="btn btn-ghost btn-small" data-sub="home" style="margin-left:auto">⌂ На старт</button>' : ''}
       ${Object.keys(progress || {}).length ? '<button class="btn btn-ghost btn-small" data-reset-progress="1">Сбросить звёзды</button>' : ''}
     </div>`;
@@ -104,7 +105,9 @@ export function showMissions(progress, { onStart, onHelp, onTraining, onCareer, 
         });
         card.addEventListener('dblclick', () => { closeModal(); onStart(selected); });
       });
-      back.querySelector('[data-sub="help"]').addEventListener('click', () => showHelp(() => showMissions(progress, { onStart, onHelp, onTraining, onCareer, onPitch, canClose, initialId: selected })));
+      back.querySelector('[data-sub="help"]').addEventListener('click', () => showHelp(() => showMissions(progress, { onStart, onSandbox, onHelp, onTraining, onCareer, onPitch, canClose, initialId: selected })));
+      const sandboxBtn = back.querySelector('[data-sub="sandbox"]');
+      if (sandboxBtn) sandboxBtn.addEventListener('click', () => { closeModal(); onSandbox(); });
       const trBtn = back.querySelector('[data-sub="training"]');
       if (trBtn) trBtn.addEventListener('click', () => { if (onTraining) onTraining(); });
       back.querySelector('[data-sub="career"]').addEventListener('click', () => showCareer());
@@ -116,7 +119,7 @@ export function showMissions(progress, { onStart, onHelp, onTraining, onCareer, 
         try { localStorage.removeItem('efir_progress_v1'); } catch { /* ignore */ }
         if (onReset) onReset();
         closeModal();
-        showMissions({}, { onStart, onHelp, onTraining, onCareer, onPitch, onReset, onHome, canClose, initialId: selected });
+        showMissions({}, { onStart, onSandbox, onHelp, onTraining, onCareer, onPitch, onReset, onHome, canClose, initialId: selected });
         toast('Прогресс сброшен: пройдите три уровня обучения заново', 'ok');
       });
     },
@@ -341,7 +344,7 @@ export function showDebrief(data) {
       <div><h3 class="debrief-title">${data.headline}</h3><div class="debrief-sub">Ранг: <b style="color:#fff">${data.rankTitle}</b> · ${data.starsText} · время ${data.timeText}</div></div>
     </div>
     <div class="score-bars">${bars}</div>
-    ${data.unlockedModes ? '<div class="unlock-banner"><b>Обучение завершено!</b><span>Открыты полноценная карта Владивостока и отдельный ретро-режим.</span></div>' : ''}
+    ${data.unlockedModes ? '<div class="unlock-banner"><b>Обучение завершено!</b><span>Открыты полноценная карта Южного Приморья и отдельный ретро-режим.</span></div>' : ''}
     <div class="fact-grid">
       <div class="fact-card"><span class="tag">ЧТО ТЫ ПОНЯЛ(А) ДЕЙСТВИЕМ</span><h4>${data.learnedTitle}</h4><p>${data.learnedText}</p></div>
       <div class="fact-card"><span class="tag">КЕМ ЭТО РАБОТА</span><h4>${data.careerTitle}</h4><p>${data.careerText}</p><p style="margin-top:6px;color:#c9d3dd"><b>Старт в колледже:</b> ${data.careerStudy}</p></div>
@@ -352,7 +355,7 @@ export function showDebrief(data) {
     { label: '↺ Ещё раз', kind: 'btn-ghost', onClick: () => { closeModal(); data.onReplay(); } },
     { label: '▦ Уровни', kind: 'btn-ghost', onClick: () => { closeModal(); data.onMissions(); } },
     ...(data.unlockedModes && data.onRetro ? [{ label: '☎ Ретро-режим', kind: 'btn-ghost', onClick: () => { closeModal(); data.onRetro(); } }] : []),
-    ...(data.unlockedModes && data.onCity && data.missionId !== 'm3' ? [{ label: '🗺 Владивосток', kind: 'btn-ghost', onClick: () => { closeModal(); data.onCity(); } }] : []),
+    ...(data.unlockedModes && data.onCity && data.missionId !== 'm3' ? [{ label: '🗺 Южное Приморье', kind: 'btn-ghost', onClick: () => { closeModal(); data.onCity(); } }] : []),
     ...(data.onNext ? [{ label: data.nextLabel || 'Следующий уровень →', kind: 'btn-accent', onClick: () => { closeModal(); data.onNext(); } }] : []),
   ];
   openModal({ title: `Смена закрыта · ${data.missionTitle}`, sub: data.subline || 'Дебрифинг со старшим инженером', html, wide: true, actions });

@@ -78,7 +78,7 @@ def main():
         n_rules = page.evaluate("document.styleSheets[0].cssRules.length")
         assert n_rules > 400, f"CSS silently truncated: {n_rules} rules"
         assert "0/3" in page.locator("#start-damps-pill").inner_text()
-        assert page.locator("#start-sandbox").is_visible(), "start screen sandbox entry missing"
+        assert page.locator("#start-sandbox").count() == 0 and page.locator("#start-levels").is_visible(), "sandbox should be accessed through levels"
         shot(page, "01_start.png", audit)
 
         # Static backdrop should NOT redraw every frame by default; framed monitor stays live.

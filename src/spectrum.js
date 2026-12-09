@@ -190,7 +190,7 @@ export class SpectrumEngine {
           const spikeF = s.fcMHz + bw * 0.42 + Math.sin(tSec * 1.3) * 0.18;
           const sd = Math.abs(f - spikeF);
           if (sd < Math.max(0.18, df * 1.6)) lvl = Math.max(lvl, s.levelDbm + 4.5 - sd * 9 + wob);
-        } else if (s.kind === 'tone' || s.kind === 'gsm' || s.kind === 'damps' || s.kind === 'ssb') {
+        } else if (s.kind === 'tone' || s.kind === 'gsm' || s.kind === 'damps' || s.kind === 'nmt' || s.kind === 'ssb') {
           const sd = Math.abs(f - s.fcMHz);
           const isGsm = s.kind === 'gsm', isDa = s.kind === 'damps';
           // Keep narrow carriers >= ~3 bins wide so 3-bin dB smoothing does not erase them on the waterfall.
