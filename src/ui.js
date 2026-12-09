@@ -81,7 +81,7 @@ export function showMissions(progress, { onStart, onHelp, onTraining, onCareer, 
       <button class="btn btn-ghost btn-small" data-sub="help">? Как играть за 20 секунд</button>
       <button class="btn btn-ghost btn-small" data-sub="career">▤ Кем работать и где учиться</button>
       <button class="btn btn-ghost btn-small" data-sub="pitch">▤ Концепция и распространение (для жюри)</button>
-      ${isDampsUnlocked(progress) ? '<span class="pill-inline mono" style="align-self:center;color:#c8a76a">D-AMPS · архив открыт</span>' : ''}
+      ${isDampsUnlocked(progress) ? '<span class="pill-inline mono" style="align-self:center;color:#c8a76a">Владивосток и ретро · открыты</span>' : ''}
       ${onHome ? '<button class="btn btn-ghost btn-small" data-sub="home" style="margin-left:auto">⌂ На старт</button>' : ''}
       ${Object.keys(progress || {}).length ? '<button class="btn btn-ghost btn-small" data-reset-progress="1">Сбросить звёзды</button>' : ''}
     </div>`;
@@ -117,7 +117,7 @@ export function showMissions(progress, { onStart, onHelp, onTraining, onCareer, 
         if (onReset) onReset();
         closeModal();
         showMissions({}, { onStart, onHelp, onTraining, onCareer, onPitch, onReset, onHome, canClose, initialId: selected });
-        toast('Звёзды сброшены — архив D-AMPS снова закрыт до 3/3 смен', 'ok');
+        toast('Прогресс сброшен: пройдите три уровня обучения заново', 'ok');
       });
     },
   });
@@ -180,7 +180,7 @@ export function showWhy({ mission, evalRes, selectedBs, pointInfo }) {
   const selFmt = s ? formatFor(s) : null;
   const html = `
     <div class="fact-grid">
-      <div class="fact-card"><span class="tag">ПОКРЫТИЕ · RSRP / RSSI</span><h4>Насколько громко слышно вышку</h4><p>Для 4G/5G: ≥ −95 дБм — отлично · до −108 дБм — рабочий уровень. Узкополосные 2G (−115 дБм) и D-AMPS (−117 дБм) чувствительнее за счёт узкой полосы: голос слышно дальше, но мобильный интернет это не даёт.${selFmt ? ` Выбрана <b>${selFmt.label}</b>: порог ${selFmt.minRsrp} дБм.` : ''}</p></div>
+      <div class="fact-card"><span class="tag">ПОКРЫТИЕ · RSRP / RSSI</span><h4>Насколько громко слышно вышку</h4><p>Для 4G/5G: ≥ −95 дБм — отлично · до −108 дБм — рабочий уровень. Узкополосный 2G (−115 дБм) чувствительнее за счёт узкой полосы: голос слышно дальше, но мобильный интернет это не даёт.${selFmt ? ` Выбрана <b>${selFmt.label}</b>: порог ${selFmt.minRsrp} дБм.` : ''}</p></div>
       <div class="fact-card"><span class="tag">ЧИСТОТА · SINR</span><h4>Насколько полезный сигнал громче шума</h4><p>Соседние соты <b>того же диапазона</b> и чужой усилитель складываются по мощности: <span class="mono">SINR = RSRP − 10·lg(Σ помехи + шум)</span>. Соты на 900, 1800, 2100, 2600 и 3500 МГц друг другу в прямую помеху не создают. ≥ 12 дБ — отлично · &lt; −3 дБ — сбои даже при «полных палочках».</p></div>
       <div class="fact-card"><span class="tag">ЁМКОСТЬ И СТОИМОСТЬ</span><h4>Частота против полосы</h4><p>${BS_FORMATS.map(f => `<b>${f.short}</b> ${f.voiceOnly ? `голос/SMS (экв. ${f.capMbps} Мбит/с)` : `≈${f.capMbps} Мбит/с`} · ${f.costDelta > 0 ? '+' + f.costDelta : f.costDelta} б.`).join('<br>')}<br>Широкополосные абоненты выбирают лучшую слышимую широкополосную соту; если её нет, телефон падает в 2G только для голоса.</p></div>
       <div class="fact-card"><span class="tag">СРЕДА</span><h4>Что забирает децибелы</h4><p>Сопка проверяется лучом каждые ~35 м (с запасом до зоны Френеля для радиомоста); лес добавляет ~9 дБ/км на 1,8 ГГц и ~15 дБ/км на 3,5 ГГц (мокрый — в 1,3–1,5 раза больше); стекло-металл ЖК — повышенные потери проникания.</p></div>
@@ -264,7 +264,7 @@ export function makeScorecardPng(data) {
 
   ctx.font = '600 15px "JetBrains Mono", Consolas, monospace'; ctx.fillStyle = '#c9d3dd';
   ctx.fillText('SIGNAL ENGINEER · Т2 × ШКОЛА 21 ПРИМОРЬЕ', 46, 54);
-  ctx.fillStyle = '#b4bbc4'; ctx.textAlign = 'right'; ctx.fillText(data.unlockDamps ? 'ВЛАДИВОСТОК · 3/3 СМЕН · D-AMPS ОТКРЫТ' : 'ВЛАДИВОСТОК · 08.12.2026', 914, 54); ctx.textAlign = 'left';
+  ctx.fillStyle = '#b4bbc4'; ctx.textAlign = 'right'; ctx.fillText(data.unlockedModes ? 'ВЛАДИВОСТОК · ОБУЧЕНИЕ ПРОЙДЕНО' : 'ВЛАДИВОСТОК · 08.12.2026', 914, 54); ctx.textAlign = 'left';
 
   const headline = data.headline || 'Смена закрыта: связь работает!';
   let hSize = 34;
@@ -341,7 +341,7 @@ export function showDebrief(data) {
       <div><h3 class="debrief-title">${data.headline}</h3><div class="debrief-sub">Ранг: <b style="color:#fff">${data.rankTitle}</b> · ${data.starsText} · время ${data.timeText}</div></div>
     </div>
     <div class="score-bars">${bars}</div>
-    ${data.unlockDamps ? '<div class="unlock-banner"><b>Архив частот открыт: D-AMPS 800/1900 МГц</b><span>Все 3 смены пройдены. Ранний цифровой стандарт TDMA/IS-54/IS-136 доступен в песочнице и в «3 · Диапазон» — голос и SMS с дальним радиусом, без современного мобильного интернета.</span></div>' : ''}
+    ${data.unlockedModes ? '<div class="unlock-banner"><b>Обучение завершено!</b><span>Открыты полноценная карта Владивостока и отдельный ретро-режим.</span></div>' : ''}
     <div class="fact-grid">
       <div class="fact-card"><span class="tag">ЧТО ТЫ ПОНЯЛ(А) ДЕЙСТВИЕМ</span><h4>${data.learnedTitle}</h4><p>${data.learnedText}</p></div>
       <div class="fact-card"><span class="tag">КЕМ ЭТО РАБОТА</span><h4>${data.careerTitle}</h4><p>${data.careerText}</p><p style="margin-top:6px;color:#c9d3dd"><b>Старт в колледже:</b> ${data.careerStudy}</p></div>
@@ -351,7 +351,8 @@ export function showDebrief(data) {
     { label: '⧉ Скопировать вызов', kind: 'btn-ghost', onClick: () => copyText(data.shareText).then(ok => { if (ok) toast('Вызов скопирован — отправляй в чат класса', 'ok'); }) },
     { label: '↺ Ещё раз', kind: 'btn-ghost', onClick: () => { closeModal(); data.onReplay(); } },
     { label: '▦ Уровни', kind: 'btn-ghost', onClick: () => { closeModal(); data.onMissions(); } },
-    ...(data.unlockDamps && data.onSandbox ? [{ label: 'D-AMPS в песочнице', kind: 'btn-ghost', onClick: () => { closeModal(); data.onSandbox(); } }] : []),
+    ...(data.unlockedModes && data.onRetro ? [{ label: '☎ Ретро-режим', kind: 'btn-ghost', onClick: () => { closeModal(); data.onRetro(); } }] : []),
+    ...(data.unlockedModes && data.onCity && data.missionId !== 'm3' ? [{ label: '🗺 Владивосток', kind: 'btn-ghost', onClick: () => { closeModal(); data.onCity(); } }] : []),
     ...(data.onNext ? [{ label: data.nextLabel || 'Следующий уровень →', kind: 'btn-accent', onClick: () => { closeModal(); data.onNext(); } }] : []),
   ];
   openModal({ title: `Смена закрыта · ${data.missionTitle}`, sub: data.subline || 'Дебрифинг со старшим инженером', html, wide: true, actions });

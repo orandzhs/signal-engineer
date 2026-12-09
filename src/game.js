@@ -164,9 +164,18 @@ export class Game {
     this.startMission('sandbox', { silent, formatId, preset: preset || 'pair' });
   }
 
-  openCity() { this.startMission('sandbox', { preset: 'empty', city: true }); }
+  _trainingComplete() { return shiftsCompleted(this.progress) >= 3; }
+
+  _requireTraining() {
+    if (this._trainingComplete()) return true;
+    toast(`Сначала завершите обучение: ${shiftsCompleted(this.progress)}/3 уровней`, 'info', 'После трёх уровней откроются карта Владивостока и ретро-режим.');
+    return false;
+  }
+
+  openCity() { if (this._requireTraining()) this.startMission('sandbox', { preset: 'empty', city: true }); }
 
   openRetro() {
+    if (!this._requireTraining()) return;
     this.startMission('sandbox', { preset: 'empty', formatId: 'damps', retro: true });
   }
 
@@ -208,6 +217,7 @@ export class Game {
       const a = b.dataset.action;
       const on = (a === 'open-city' && this.state?.city) || (a === 'open-retro' && this.state?.retro) || (a === 'open-sandbox' && mid === 'sandbox' && !this.state?.city && !this.state?.retro) || (a === 'open-missions' && ['m1', 'm2', 'm3'].includes(mid));
       b.classList.toggle('active', on);
+      if (a === 'open-city' || a === 'open-retro') { const locked = !this._trainingComplete(); b.setAttribute('aria-disabled', String(locked)); b.title = locked ? `Завершите обучение: ${shiftsCompleted(this.progress)}/3 уровней` : 'Обучение завершено'; }
       if (a === 'open-sandbox') b.setAttribute('aria-pressed', String(mid === 'sandbox'));
     });
   }
@@ -308,7 +318,7 @@ export class Game {
       this.updateMeters();
     });
     document.getElementById('restart-btn').addEventListener('click', () => {
-      this.state.retro ? this.openRetro() : this.startMission(this.state.missionId);
+      this.state.city ? this.openCity() : this.state.retro ? this.openRetro() : this.startMission(this.state.missionId);
       toast('Смена начата заново', 'ok');
     });
     document.getElementById('hint-btn').addEventListener('click', () => this.giveHint());
@@ -424,8 +434,7 @@ export class Game {
     const band = sdrBandById(id);
     if (band.archive && !this.state?.retro) {
       this.audio.blip('warn');
-      if (this.startScreen) this.startScreen.openArchive();
-      else showFact('damps');
+      toast('Этот диапазон доступен только в ретро-режиме', 'info');
       return false;
     }
     const st = this.state;
@@ -539,15 +548,17 @@ export class Game {
   }
 
   startMission(id, { silent = false, formatId = null, preset = 'pair', retro = false, city = false } = {}) {
+    if ((city || retro) && !this._requireTraining()) return;
     if (city && !this.cityTerrain) this.cityTerrain = new CityTerrain();
     this.terrain = city ? this.cityTerrain : this.trainingTerrain;
     this.mapView.terrain = this.terrain;
+    this.mapView.minZoom = city ? 0.12 : 1;
     if (city) this.mapView.showCity(); else this.mapView.resetView();
     this.clearTimers();
     closeModal();
     if (this.startScreen) this.startScreen.close({ silent: true });
     const baseMission = MISSIONS.find(m => m.id === id) || MISSIONS[0];
-    const mission = city ? { ...baseMission, level: 'ГОРОД', title: 'Владивосток · планирование сети', goal: 'Строй сеть по всему городу', coach: 'Выбери стандарт справа и поставь станцию на суше. Масштаб — колесом; перемещение — перетаскиванием.', tabs: [{ id: 'map', label: '🗺 Владивосток' }] } : baseMission;
+    const mission = city ? { ...baseMission, level: 'ГОРОД', title: 'Владивосток · планирование сети', goal: 'Строй сеть по всему городу', coach: 'Выбери стандарт справа и поставь станцию на суше. Масштаб — колесом; перемещение — перетаскиванием.', tabs: [{ id: 'map', label: '🗺 Владивосток' }] } : retro ? { ...baseMission, level: 'РЕТРО', title: 'Ретро-режим · история связи', goal: 'Построй сеть ретро-стандартов и телефонные линии', coach: 'Выбирай стандарты справа и ставь станции на полигоне. Телефонные линии подключаются отдельно.' } : baseMission;
     storage.set('efir_last_mission', mission.id);
     this.bsCounter = 0;
     this.logs = [];
@@ -930,7 +941,7 @@ export class Game {
         ? (ev.qualPct < 85 ? 'Часть точек слышит только голосовую соту — добавь 4G/5G рядом' : `Спрос ~${ev.demandMbps || 0} из ${ev.capacityMbps || 0} Мбит/с широкополосной ёмкости`)
         : (ev.stations.some(s => s.overloaded && !formatFor(s).voiceOnly)
           ? `Широкополосная БС перегружена (${ev.demandMbps || 0}/${ev.capacityMbps || 0} Мбит/с) — 2-я БС, полоса шире или трафик ниже`
-          : '2G / D-AMPS несут голос и SMS, не интернет — переведи узел на 4G/5G или добавь широкополосную БС'),
+          : 'Голосовые стандарты несут голос и SMS, не интернет — переведи узел на 4G/5G или добавь широкополосную БС'),
         done: st.stations.length > 0 && ev.covPct >= 90 && ev.qualPct >= 85 && ev.capOk },
       { label: activeFx.length ? `Активно: ${activeFx.length} усл.` : 'Проведи эксперимент «что если?»', sub: activeFx.length ? activeFx.join(' · ') : 'Вкладка «Нагрузка и аварии»: трафик, точка репитера, погода, кран, свет, КСВ, оптика', done: activeFx.length > 0, current: activeFx.length === 0 },
     ];
@@ -1119,7 +1130,7 @@ export class Game {
     const st = this.state, ev = st.evalRes;
     if (st.city) { this._renderCityTools(title, body); return; }
     const sel = ev.stations.find(s => s.id === st.selectedBsId) || null;
-    title.textContent = st.retro ? 'РЕТРО · СЕТЬ ПЕРВОЙ РЕЧКИ' : sandbox ? 'ПЕСОЧНИЦА · КОНСТРУКТОР СЕТИ' : 'АНТЕННЫ · УСТАНОВКА И НАСТРОЙКА';
+    title.textContent = st.retro ? 'РЕТРО · СЕТЬ ПЕРВОЙ РЕЧКИ' : sandbox ? 'ОБУЧЕНИЕ · КОНСТРУКТОР СЕТИ' : 'АНТЕННЫ · УСТАНОВКА И НАСТРОЙКА';
     let html = '';
 
     const renderAntennaPane = () => {
@@ -1438,7 +1449,7 @@ export class Game {
         <div class="tool-group" aria-label="Масштаб карты" title="Колесо мыши или жест двумя пальцами — масштаб; перетаскивание — перемещение">
           <button class="tool-btn" data-map-zoom="out" aria-label="Отдалить карту" title="Отдалить">−</button>
           <button class="tool-btn" data-map-zoom="in" aria-label="Приблизить карту" title="Приблизить">＋</button>
-          <button class="tool-btn" data-map-zoom="city" title="Показать Владивосток целиком">Весь город</button>
+          ${st.city ? '<button class="tool-btn" data-map-zoom="city" title="Показать Владивосток целиком">Весь город</button>' : ''}
           <button class="tool-btn" data-map-zoom="reset" title="${st.city ? 'Приблизить Первую Речку' : 'Вернуться к учебному полигону'}">${st.city ? 'Первая Речка' : 'Полигон'}</button>
         </div>
         <div class="tool-group">
@@ -1637,7 +1648,7 @@ export class Game {
     }
     const sch = ev.clusters.find(c => c.id === 'school'), fap = ev.clusters.find(c => c.id === 'fap');
     if (sch.centerRes.voiceOnly || fap.centerRes.voiceOnly || ev.qualPct < 40 && ev.covPct >= 85) {
-      return `2G / D-AMPS дают дальний голос и SMS, но качество данных ${ev.qualPct}%. Переключи ключевые опоры на 4G/5G в «3 · Диапазон» или добавь широкополосную БС у школы, ФАПа и ЖК.`;
+      return `Голосовые стандарты дают дальний голос и SMS, но качество данных ${ev.qualPct}%. Переключи ключевые опоры на 4G/5G в «3 · Диапазон» или добавь широкополосную БС у школы, ФАПа и ЖК.`;
     }
     if (!fap.ok) return `ФАП на востоке ещё закрыт: ${fap.centerRes.reason}. Гребень Сопки Ветров или восточная опора смотрят по обе стороны хребта.`;
     if (!sch.ok) return `Школе не хватает уверенного сигнала: ${sch.centerRes.reason}. Проверь западную сопку рядом со школой.`;
@@ -2156,7 +2167,7 @@ export class Game {
       if (this.terrain.isWater(cx, cy)) { notes.push(`БС №${i + 1}: точка в бухте — пропущена`); continue; }
       if (accepted.some(a => Math.hypot(a.x - cx, a.y - cy) < 0.08)) { notes.push(`БС №${i + 1}: дублирует соседнюю точку — пропущена`); continue; }
       let fmt = formatById(e.formatId || 'lte1800');
-      if (fmt.archive && !unlocked) { fmt = formatById('lte1800'); dampsReplaced++; }
+      if (fmt.retro) { fmt = formatById('lte1800'); dampsReplaced++; }
       const pad = e.padId ? PADS.find(o => o.id === e.padId) : null;
       const mastH = Number(e.mastH) >= 35 ? 40 : 30;
       const forceType = e.forceType === 'rrl' || e.forceType === 'fiber' ? e.forceType : null;
@@ -2173,9 +2184,9 @@ export class Game {
         batteryPct: Number.isFinite(Number(e.batteryPct)) ? clamp(Number(e.batteryPct), 0, 100) : 100,
       });
     }
-    if (dampsReplaced) notes.push(`D-AMPS ещё закрыт (${shiftsCompleted(this.progress)}/3 смен) — ${dampsReplaced} БС переведены на 4G 1800`);
+    if (dampsReplaced) notes.push(`Архивный формат недоступен на учебном полигоне — ${dampsReplaced} БС переведены на 4G 1800`);
     let nextFmt = formatById(data.nextFormatId || 'lte1800');
-    if (nextFmt.archive && !unlocked) nextFmt = formatById('lte1800');
+    if (nextFmt.retro) nextFmt = formatById('lte1800');
     let rpData = null;
     if (data.repeater && data.repeater.active !== false) {
       const rx = Number(data.repeater.x), ry = Number(data.repeater.y);
@@ -2258,7 +2269,7 @@ export class Game {
         <label class="field-label" for="sb-import-text" style="margin-top:10px">2 · Или вставить JSON текстом</label>
         <textarea id="sb-import-text" class="sb-textarea mono" rows="9" spellcheck="false" placeholder='{"kind":"sandbox-layout","v":1,"stations":[…]}'></textarea>
         <div id="sb-import-err" class="info-box warn hidden" style="margin:8px 0 0"></div>
-        <div class="cat-note">Проверяются координаты (только суша), лимит до ${SANDBOX_MAX_STATIONS} БС и форматы. Если архивный <b>D-AMPS</b> ещё закрыт (нужно 3/3 смен), такие станции безопасно заменяются на 4G 1800.</div>`,
+        <div class="cat-note">Проверяются координаты (только суша), лимит до ${SANDBOX_MAX_STATIONS} БС и форматы. Архивные форматы на учебном полигоне заменяются на 4G 1800.</div>`,
       actions: [
         { label: 'Отмена', kind: 'btn-ghost', onClick: () => closeModal() },
         {
@@ -2362,14 +2373,14 @@ export class Game {
     const grade = pts >= 360 ? 'S' : (pts >= 300 ? 'A' : (pts >= 235 ? 'B' : 'C'));
     const stars = grade === 'S' || grade === 'A' ? 3 : (grade === 'B' ? 2 : 1);
     const rankTitle = { S: 'Ведущий инженер эфира', A: 'Инженер сети связи', B: 'Инженер-стажёр сети', C: 'Техник полевой группы' }[grade];
-    const wasDamps = isDampsUnlocked(this.progress);
+    const wasComplete = this._trainingComplete();
     if (!opts.noSave) {
       const prev = this.progress[st.missionId] || { stars: 0, points: 0 };
       this.progress[st.missionId] = { stars: Math.max(prev.stars, stars), points: Math.max(prev.points, pts) };
       storage.set('efir_progress_v1', this.progress);
     }
-    const unlockDamps = !opts.noSave && !wasDamps && isDampsUnlocked(this.progress);
-    if (unlockDamps) this.log('Архив частот: все 3 смены пройдены — открыт ретро-формат D-AMPS 800/1900 МГц', 'ok');
+    const unlockedModes = !opts.noSave && !wasComplete && this._trainingComplete();
+    if (unlockedModes) this.log('Обучение завершено: открыты Владивосток и ретро-режим', 'ok');
     const shareText = `Signal Engineer — ${st.mission.title}\nРанг: ${rankTitle} (${grade} · ${pts} баллов)\n${opts.insight}\nВызов: ${opts.challenge}\n#СвязьВИгре #Т2 #Школа21Приморье`;
     this.audio.blip('ok');
     const nextMission = opts.nextId ? MISSIONS.find(m => m.id === opts.nextId) : null;
@@ -2386,16 +2397,17 @@ export class Game {
       careerTitle: opts.careerTitle, careerText: opts.careerText, careerStudy: opts.careerStudy,
       insight: opts.insight, challenge: opts.challenge, role: opts.roleLine,
       accent: '#e8edf2',
-      unlockDamps,
+      unlockedModes: this._trainingComplete() && ['m1', 'm2', 'm3'].includes(st.missionId),
       stats: st.missionId === 'm3'
         ? [['Дел раскрыто', `${st.caseState.resolved.length}/3`], ['Ложных ходов', String(st.caseState.wrongTries)], ['Время смены', fmtTime(st.elapsed)]]
         : [['Покрытие', `${st.evalRes.covPct}%`], ['Качество', `${st.evalRes.qualPct}%`], ['Остаток б.', String(Math.max(0, st.mission.budget - this.spent()))]],
       shareText,
-      nextLabel: opts.nextLabel,
-      onNext: nextMission ? () => this.startMission(nextMission.id) : null,
+      nextLabel: st.missionId === 'm3' ? (this._trainingComplete() ? '🗺 Играть · Владивосток →' : '▶ Продолжить обучение →') : opts.nextLabel,
+      onNext: st.missionId === 'm3' ? (this._trainingComplete() ? () => this.openCity() : () => this.startMission(['m1', 'm2', 'm3'].find(id => !(this.progress[id] && this.progress[id].stars > 0)))) : (nextMission ? () => this.startMission(nextMission.id) : null),
       onReplay: () => this.startMission(st.missionId),
       onMissions: () => this.openMissions({ canClose: true }),
-      onSandbox: () => this.tryFormatFromMonitor('damps'),
+      onRetro: () => this.openRetro(),
+      onCity: () => this.openCity(),
     });
   }
 
@@ -2518,7 +2530,7 @@ export class Game {
       }
       // Archive D-AMPS 800/1900: hidden until all 3 shifts are done (same lock as BS placement).
       const on = onlineFmt('damps');
-      if (!on && !isDampsUnlocked(this.progress)) return { signals: [], noiseDbm: -106 };
+      if (!st?.retro) return { signals: [], noiseDbm: -106 };
       signals.push({ id: 'da1', kind: 'damps', audioKind: 'damps', own: on, tag: 'D-AMPS', fcMHz: 880.3, bwMHz: 0.06, levelDbm: on ? -75 : -81, label: on ? 'D-AMPS · наша БС' : 'D-AMPS · архивный канал' });
       signals.push({ id: 'da0', kind: 'damps', audioKind: 'damps', own: on, tag: 'DCC', fcMHz: 879.2, bwMHz: 0.06, levelDbm: on ? -79 : -85, label: 'D-AMPS · цифровой контроль' });
       signals.push({ id: 'da2', kind: 'damps', audioKind: 'damps', own: false, tag: 'TDMA', fcMHz: 881.1, bwMHz: 0.06, levelDbm: on ? -81 : -86, label: 'TDMA слот' });
@@ -2613,7 +2625,7 @@ export class Game {
             '3500': '<b>3500 МГц · широкая несущая 5G NR n78 + пунктир SSB.</b> Максимум ёмкости там, куда достаёт луч; дождь и мокрый снег заметнее съедают запас.',
             '800': '<b>800 МГц · архив D-AMPS (IS-54/136).</b> Узкие TDMA-каналы 30 кГц: цифровой голос и SMS ранней сотовой эпохи Приморья, без современного мобильного интернета.',
           };
-          const extra = (bandId === '800' && !isDampsUnlocked(this.progress)) ? '<b>Ниже 910 МГц — край обзора.</b> Архивные несущие D-AMPS 800/1900 открываются после 3/3 смен.' : byBand[bandId];
+          const extra = (bandId === '800' && !this.state.retro) ? '<b>Ниже 910 МГц — край обзора.</b> Здесь нет доступных современных диапазонов.' : byBand[bandId];
           note.innerHTML = `${extra}<br><span class="dim">Учебная модель эфира и синтез тембра по вашим БС и сетям района — не запись реальной сети оператора. Прослушка VFO при старте замьючена.</span>`;
         }
       }

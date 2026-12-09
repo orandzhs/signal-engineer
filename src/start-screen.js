@@ -4,7 +4,7 @@
 
 // Title / network-monitor screen inspired by the «СЕВЕР // T2» concept, rebuilt in calm monochrome Tele2 graphite.
 // The waterfall backdrop is procedural (canvas, ~0 KB) instead of embedding a multi-MB GIF.
-import { BS_FORMATS, MISSIONS, KNOWLEDGE, formatById, shiftsCompleted, isDampsUnlocked } from './data.js';
+import { MISSIONS, formatById, shiftsCompleted, isDampsUnlocked } from './data.js';
 import { clamp, lerp, escapeHtml, storage, mulberry32 } from './utils.js';
 import { openModal, closeModal, isModalOpen, toast, showHelp, showCareer, showPitch, showFact } from './ui.js';
 import { showTraining } from './academy.js';
@@ -83,14 +83,11 @@ export class StartScreen {
     on('start-help', () => showHelp());
     on('start-career', () => showCareer());
     on('start-pitch', () => showPitch());
-    on('start-archive', () => this.openArchive());
-    on('start-damps-pill', () => this.openArchive());
     on('start-settings-btn', () => this.openSettings());
     on('start-crt', () => { this.crt = !this.crt; storage.set('efir_crt', this.crt); this._applyPrefs(); this.game.audio.blip('click'); });
     on('start-sound', async () => { await this.game.toggleAudio(); this.syncChrome(); });
     on('start-try-format', () => {
       const fmt = formatById(this.selectedId);
-      if (fmt.archive && !isDampsUnlocked(this.game.progress)) { this.openArchive(); return; }
       this.game.tryFormatFromMonitor(fmt.id);
     });
   }
@@ -133,12 +130,13 @@ export class StartScreen {
   }
 
   nextMissionId() {
-    return ['m1', 'm2', 'm3'].find(id => !(this.game.progress[id] && this.game.progress[id].stars > 0)) || 'sandbox';
+    return ['m1', 'm2', 'm3'].find(id => !(this.game.progress[id] && this.game.progress[id].stars > 0)) || 'city';
   }
 
   startPath() {
     const st = this.game.state;
     const next = this.nextMissionId();
+    if (next === 'city') { this.game.openCity(); return; }
     // Fresh untouched shift already matches the next step -> just walk into the console.
     if (st && st.missionId === next && !st.finished && st.elapsed < 4 && !st.stations.length && st.build.placed.size === 0) {
       this.close();
@@ -154,12 +152,11 @@ export class StartScreen {
     const prog = g.progress || {};
     const done = shiftsCompleted(prog);
     const unlocked = isDampsUnlocked(prog);
-    if (this.selectedId === 'damps' && !unlocked) { /* keep visible as locked preview */ }
     const next = this.nextMissionId();
     const primary = document.getElementById('start-primary');
     if (primary) {
-      primary.innerHTML = done === 0 ? '▶ Начать · Уровень 1'
-        : (done < 3 ? `▶ Дальше · Уровень ${done + 1}` : '▶ В песочницу · D-AMPS открыт');
+      primary.innerHTML = done === 0 ? '▶ Начать обучение · Уровень 1'
+        : (done < 3 ? `▶ Продолжить обучение · Уровень ${next.slice(1)}` : '▶ Играть · Владивосток');
       primary.dataset.next = next;
     }
     const st = g.state;
@@ -170,18 +167,13 @@ export class StartScreen {
         ? `↺ Повторить: ${escapeHtml(st.mission.title)}`
         : `▣ В пульт: ${escapeHtml(st.mission.title)}${rec && rec.stars ? ` · ${'★'.repeat(rec.stars)}` : ''}`;
     }
+    for (const id of ['start-city', 'start-retro']) { const b = document.getElementById(id); if (b) { b.classList.toggle('locked', !unlocked); b.setAttribute('aria-disabled', String(!unlocked)); b.title = unlocked ? 'Обучение завершено' : `Завершите обучение: ${done}/3 уровней`; const label = id === 'start-city' ? '🗺 Весь Владивосток' : '☎ Ретро-режим'; b.textContent = unlocked ? label : `${label} · после обучения ${done}/3`; } }
     const sbBtn = document.getElementById('start-sandbox');
-    if (sbBtn) sbBtn.classList.toggle('active', !!(st && st.missionId === 'sandbox'));
+    if (sbBtn) sbBtn.classList.toggle('active', !!(st && st.missionId === 'sandbox' && !st.city && !st.retro));
     const closeLink = document.getElementById('start-close-link');
     if (closeLink) closeLink.classList.toggle('hidden', !this.hasEntered);
     const escHint = document.getElementById('start-esc-hint');
     if (escHint) escHint.textContent = this.hasEntered ? 'ВЕРНУТЬСЯ В СМЕНУ' : 'ЗАКРЫТЬ ОКНО';
-
-    const pill = document.getElementById('start-damps-pill');
-    if (pill) {
-      pill.classList.toggle('unlocked', unlocked);
-      pill.innerHTML = unlocked ? 'D-AMPS · 3/3 · ОТКРЫТ' : `${LOCK_SVG} D-AMPS · ${done}/3 СМЕН`;
-    }
 
     const progBox = document.getElementById('start-progress');
     if (progBox) {
@@ -201,15 +193,11 @@ export class StartScreen {
   renderBands() {
     const box = document.getElementById('start-bands');
     if (!box) return;
-    const unlocked = isDampsUnlocked(this.game.progress);
-    const done = shiftsCompleted(this.game.progress);
     box.innerHTML = MONITOR_CHIPS.map(ch => {
-      const locked = ch.fmt === 'damps' && !unlocked;
       const active = ch.fmt === this.selectedId;
-      return `<button type="button" class="st-band ${ch.fmt === 'damps' ? 'archive' : ''} ${locked ? 'locked' : ''} ${active ? 'active' : ''}" data-mon-fmt="${ch.fmt}" aria-pressed="${active}">
-        <span class="st-band-tag mono">${locked ? LOCK_SVG + ' ' : ''}${ch.tag}</span>
+      return `<button type="button" class="st-band ${active ? 'active' : ''}" data-mon-fmt="${ch.fmt}" aria-pressed="${active}">
+        <span class="st-band-tag mono">${ch.tag}</span>
         <strong class="mono">${ch.big} <small>${ch.unit}</small></strong>
-        ${ch.fmt === 'damps' ? `<small class="st-band-sub">${locked ? `после 3 смен · ${done}/3` : 'сигнал из прошлого'}</small>` : ''}
       </button>`;
     }).join('');
     box.querySelectorAll('[data-mon-fmt]').forEach(b => b.addEventListener('click', () => {
@@ -232,56 +220,18 @@ export class StartScreen {
 
   _updateReadout() {
     const fmt = formatById(this.selectedId);
-    const unlocked = isDampsUnlocked(this.game.progress);
-    const locked = !!fmt.archive && !unlocked;
     const freq = document.getElementById('start-freq');
-    if (freq) freq.innerHTML = fmt.archive ? `800<small> / 1900 МГц</small>` : `${fmt.freqMHz} <small>МГц</small>`;
-    const stEl = document.getElementById('start-status');
-    if (stEl) {
-      stEl.textContent = `${fmt.gen} · ${fmt.band}`;
-      stEl.classList.toggle('st-amber', !!fmt.archive);
-    }
-    const det = document.getElementById('start-detail');
-    if (det) det.textContent = locked ? 'ЗАКРЫТО · ПРОЙДИ ВСЕ 3 СМЕНЫ' : fmt.rxNote;
+    if (freq) freq.innerHTML = `${fmt.freqMHz} <small>МГц</small>`;
+    const status = document.getElementById('start-status');
+    if (status) status.textContent = `${fmt.gen} · ${fmt.band}`;
+    const detail = document.getElementById('start-detail');
+    if (detail) detail.textContent = fmt.rxNote;
     const peak = document.getElementById('start-peak-label');
-    if (peak) {
-      peak.textContent = fmt.archive ? (locked ? 'АРХИВ · ПОСЛЕ 3 СМЕН' : 'МАРКЕР · D-AMPS') : `МАРКЕР · ${fmt.freqMHz} МГц`;
-      peak.classList.toggle('st-amber', !!fmt.archive);
-    }
+    if (peak) peak.textContent = `МАРКЕР · ${fmt.freqMHz} МГц`;
     const role = document.getElementById('start-role');
     if (role) role.innerHTML = `<b>${escapeHtml(fmt.role)}</b> · ${escapeHtml(fmt.sub)}<br>${escapeHtml(fmt.note)}`;
-    const tryBtn = document.getElementById('start-try-format');
-    if (tryBtn) {
-      tryBtn.classList.toggle('btn-amber', !!fmt.archive && !locked);
-      tryBtn.innerHTML = locked
-        ? `${LOCK_SVG} Открыть D-AMPS: пройдено ${shiftsCompleted(this.game.progress)}/3 смен`
-        : (fmt.archive ? '◮ Поставить архивную D-AMPS на полигоне →' : `◮ Испытать «${escapeHtml(fmt.label)}» на карте →`);
-    }
-  }
-
-  openArchive() {
-    const done = shiftsCompleted(this.game.progress);
-    const unlocked = isDampsUnlocked(this.game.progress);
-    const rows = BS_FORMATS.map(f => `<tr><td><b>${escapeHtml(f.label)}</b></td><td>${escapeHtml(f.role)}</td><td class="mono">${f.costDelta > 0 ? '+' + f.costDelta : f.costDelta} б.</td><td class="mono">${f.voiceOnly ? 'голос/SMS' : `~${f.capMbps} Мбит/с`}</td></tr>`).join('');
-    openModal({
-      title: 'Архив частот · Приморье',
-      sub: unlocked ? 'D-AMPS открыт: все три смены пройдены' : `До архивного режима D-AMPS: пройдено ${done} из 3 смен`,
-      wide: true,
-      html: `
-        <div class="info-box ${unlocked ? 'ok' : 'warn'}" style="margin-top:0">
-          <b style="color:#c8a76a">D-AMPS · 800 / 1900 МГц</b> — ${unlocked
-            ? 'архивный формат разблокирован: выбирай его чипом на стартовом мониторе или в категории «3 · Диапазон» на карте.'
-            : 'откроется автоматически после полного прохождения смен 01, 02 и 03 (хотя бы по одной звезде в каждой).'}
-        </div>
-        <p style="color:#dee2e7;line-height:1.55;font-size:13px">${escapeHtml(KNOWLEDGE.damps.text)}</p>
-        <div class="subhead">Форматы базовых станций в игре</div>
-        <table class="simple-table"><tr><th>Формат</th><th>Роль</th><th>Смета</th><th>Данные</th></tr>${rows}</table>`,
-      actions: [
-        { label: 'Закрыть', kind: 'btn-ghost', onClick: () => closeModal() },
-        ...(unlocked ? [{ label: '◮ Поставить D-AMPS на полигоне', kind: 'btn-accent', onClick: () => { closeModal(); this.game.tryFormatFromMonitor('damps'); } }]
-          : [{ label: '▦ К сменам', kind: 'btn-accent', onClick: () => { closeModal(); this.game.openMissions({ canClose: true }); } }]),
-      ],
-    });
+    const button = document.getElementById('start-try-format');
+    if (button) button.innerHTML = `◮ Испытать «${escapeHtml(fmt.label)}» на учебной карте →`;
   }
 
   openSettings() {
@@ -413,7 +363,6 @@ export class StartScreen {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     const white = true;
-    const unlocked = isDampsUnlocked(this.game.progress);
     const fmt = formatById(this.selectedId);
 
     ctx.lineWidth = 1;
@@ -432,7 +381,6 @@ export class StartScreen {
       { f: 2640, wd: 0.024, lv: 0.20 },
       { f: 3520, wd: 0.032, lv: 0.30 },
     ];
-    if (unlocked) peaks.push({ f: 880, wd: 0.005, lv: 0.19 }, { f: 1940, wd: 0.005, lv: 0.13 });
     const base = h * 0.76;
     const traceY = px => {
       const xr = px / w;
@@ -456,13 +404,6 @@ export class StartScreen {
     ctx.lineWidth = 1.4;
     ctx.stroke();
 
-    if (unlocked) {
-      for (const f of [880, 1940]) {
-        const x = fToX(f) * w;
-        ctx.fillStyle = 'rgba(200,167,106,.7)';
-        ctx.fillRect(x - 1, traceY(x) - 4, 2, h - traceY(x) - 12);
-      }
-    }
     const chip = MONITOR_CHIPS.find(ch => ch.fmt === fmt.id) || MONITOR_CHIPS[1];
     const mx = fToX(chip.x) * w;
     ctx.strokeStyle = fmt.archive ? 'rgba(200,167,106,.85)' : 'rgba(232,237,242,.8)';
