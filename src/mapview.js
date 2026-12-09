@@ -174,6 +174,21 @@ export class MapView {
       ctx.restore();
     }
 
+    // Telephone lines are wired connections, not radio coverage.
+    if (state.retro && state.telephoneLines) {
+      const origin = this.toScreen(CORE.x, CORE.y);
+      ctx.save(); ctx.strokeStyle = '#e7bb72'; ctx.lineWidth = 2; ctx.setLineDash([5, 3]);
+      for (const id of state.telephoneLines) {
+        const c = CLUSTERS.find(item => item.id === id); if (!c) continue;
+        const p = this.toScreen(c.x, c.y);
+        ctx.beginPath(); ctx.moveTo(origin.x, origin.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+      }
+      ctx.restore();
+    }
+    ctx.save(); ctx.fillStyle = 'rgba(225,232,238,.68)'; ctx.font = 'bold 12px sans-serif';
+    let label = this.toScreen(5.5, 0.65); ctx.fillText('ВЛАДИВОСТОК · ПЕРВАЯ РЕЧКА', label.x, label.y);
+    ctx.font = '10px sans-serif'; label = this.toScreen(5.5, 0.85); ctx.fillText('Схематическая учебная карта', label.x, label.y); ctx.restore();
+
     // Roads (static)
     for (const line of ROADS) {
       ctx.beginPath();

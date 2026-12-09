@@ -62,11 +62,14 @@ export const BS_FORMATS = [
   {
     id: 'damps', group: 'archive', short: 'D-AMPS', gen: 'Архив · D-AMPS', band: '800/1900', freqMHz: 800, altFreqMHz: 1900, interf: '900',
     label: 'D-AMPS · 800/1900', role: 'ретро-режим Приморья', costDelta: -4, capMbps: 6, bwMHz: 0.6,
-    rxMHz: 880, spanMHz: 24, fanKm: 2.3, minRsrp: -117, voiceOnly: true, archive: true,
+    rxMHz: 880, spanMHz: 24, fanKm: 2.3, minRsrp: -117, voiceOnly: true, archive: true, retro: true,
     sub: '800/1900 МГц · −4 б. · после 3 смен',
     note: 'Цифровой TDMA-стандарт ранней сотовой эпохи (каналы по 30 кГц). Памятный режим после всех 3 смен: голос и SMS далеко, современного мобильного интернета нет.',
     rxNote: 'АРХИВ · TDMA 30 кГц · ГОЛОС/SMS',
   },
+  { id: 'nmt450', group: 'retro', short: 'NMT-450', gen: 'Ретро · NMT-450', band: '450', freqMHz: 450, interf: 'nmt450', label: 'NMT-450 · 450', role: 'Аналоговая сотовая связь, голос', costDelta: -3, capMbps: 6, bwMHz: 1, rxMHz: 450, spanMHz: 24, fanKm: 4.0, minRsrp: -119, voiceOnly: true, retro: true, sub: '450 МГц · голос', note: 'Аналоговая сотовая связь, голос. Учебная модель покрытия.', rxNote: 'РЕТРО · ГОЛОС' },
+  { id: 'dect', group: 'retro', short: 'DECT', gen: 'Ретро · DECT', band: '1900', freqMHz: 1900, interf: 'dect', label: 'DECT · 1900', role: 'Цифровая беспроводная телефония малого радиуса', costDelta: -3, capMbps: 6, bwMHz: 1, rxMHz: 1900, spanMHz: 24, fanKm: 0.35, minRsrp: -105, voiceOnly: true, retro: true, sub: '1900 МГц · голос', note: 'Цифровая беспроводная телефония малого радиуса. Учебная модель покрытия.', rxNote: 'РЕТРО · ГОЛОС' },
+  { id: 'cdmaone', group: 'retro', short: 'cdmaOne', gen: 'Ретро · cdmaOne', band: '800', freqMHz: 800, interf: 'cdmaone', label: 'cdmaOne · 800', role: 'Цифровая сотовая связь CDMA, голос', costDelta: -3, capMbps: 6, bwMHz: 1, rxMHz: 800, spanMHz: 24, fanKm: 2.2, minRsrp: -115, voiceOnly: true, retro: true, sub: '800 МГц · голос', note: 'Цифровая сотовая связь CDMA, голос. Учебная модель покрытия.', rxNote: 'РЕТРО · ГОЛОС' },
 ];
 
 export function formatById(id) { return BS_FORMATS.find(f => f.id === id) || BS_FORMATS[0]; }

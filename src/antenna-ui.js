@@ -55,7 +55,7 @@ export function formatPickerHtml(game, activeId, { next = false } = {}) {
     <div class="field-label-row"><span class="field-label">${title}</span>${ids.includes('damps') ? '<button type="button" class="link-btn" data-fact="damps">архив D-AMPS</button>' : ''}</div>
     <div class="fmt-grid">${ids.map(id => {
       const f = BS_FORMATS.find(x => x.id === id);
-      const locked = !!f.archive && !unlocked;
+      const locked = !!f.archive && !unlocked && !game.state?.retro;
       const cost = f.costDelta > 0 ? `+${f.costDelta}` : String(f.costDelta);
       const cap = f.voiceOnly ? (f.archive ? (locked ? `${done}/3 смен` : 'голос · 30 кГц') : 'голос · SMS') : `~${f.capMbps} Мбит/с`;
       const attr = next ? `data-next-fmt="${f.id}"` : `data-fmt="${f.id}" data-freq="${f.freqMHz}"`;
@@ -63,8 +63,9 @@ export function formatPickerHtml(game, activeId, { next = false } = {}) {
         ${locked ? MINI_LOCK : ''}<b>${f.short} · ${f.freqMHz}</b><small>${cost} б. · ${cap}</small>
       </button>`;
     }).join('')}</div>`;
+  if (game.state?.retro) return row('Ретро-стандарты · голос', ['damps', 'nmt450', 'dect', 'cdmaone']);
   return row('Широкополосный интернет', ['lte1800', 'lte2600', 'nr3500'])
-    + row(next ? 'Голос / архив для новой БС' : 'Голос, дальность и архив', ['gsm900', 'umts2100', 'damps']);
+    + row(next ? 'Голос / архив для новой БС' : 'Голос, дальность и архив', ['gsm900', 'umts2100']);
 }
 
 export function renderCategoryBody(game, bs, catId, { compact = false } = {}) {
@@ -125,7 +126,7 @@ export function renderCategoryBody(game, bs, catId, { compact = false } = {}) {
     const loadBox = fmt.voiceOnly
       ? `<div class="load-box ${fmt.archive ? 'retro-load' : ''}">
           <div class="load-head"><span>${fmt.archive ? 'Архивный TDMA · каналы 30 кГц' : 'Голосовой формат · узкая полоса'}</span><b class="mono ${fmt.archive ? 'st-amber' : ''}">${fmt.voiceOnly ? 'голос / SMS' : ''}</b></div>
-          <small>${fmt.archive ? 'D-AMPS держит дальний голос и SMS — как ранние цифровые сети Приморья. Для уроков онлайн и ЖК поставь рядом 4G/5G.' : 'Телефон сам возьмёт 4G/5G там, где их сигнала хватает, а на краю карты откатится на 2G для звонка.'}</small>
+          <small>${fmt.retro ? 'Учебная модель голосовой сети: радиус и качество зависят от стандарта и местности.' : 'Телефон сам возьмёт 4G/5G там, где их сигнала хватает, а на краю карты откатится на 2G для звонка.'}</small>
         </div>`
       : `<div class="load-box ${bs.overloaded ? 'bad' : ''}">
           <div class="load-head"><span>Вечерняя нагрузка · ${fmt.short}${sandbox && (st.env.trafficScale || 1) !== 1 ? ` · ×${(st.env.trafficScale || 1).toFixed(2).replace(/0$/, '')}` : ''}</span><b class="mono ${loadCol}">${bs.loadMbps || 0} / ${bs.capMbps || '—'} Мбит/с</b></div>

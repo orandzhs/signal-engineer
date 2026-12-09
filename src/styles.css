@@ -777,3 +777,8 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .sdr-toolbar-bands { flex-wrap: wrap; }
   .sdr-band-inline { min-width: 34px; padding: 4px 5px; }
 }
+
+/* Give the map more room while retaining both control docks. */
+@media (min-width: 1100px) { .app { --dock-l: 230px; --dock-r: 300px; } }
+
+[hidden] { display: none !important; }
