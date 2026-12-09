@@ -25,7 +25,7 @@
         <button class="menu-btn" data-action="open-missions">▦ Уровни</button>
         <button class="menu-btn" data-action="open-city">🗺 Владивосток</button>
         <button class="menu-btn" data-action="open-retro">☎ Ретро</button>
-        <button class="menu-btn menu-btn-sandbox" data-action="open-sandbox" title="Песочница: до 6 БС без потолка сметы, нагрузка, репитер на карте, сохранение">◮ Учебный полигон</button>
+        <button class="menu-btn menu-btn-sandbox" data-action="open-sandbox" title="Учебный полигон: настройка сети, нагрузка и помехи">◮ Учебный полигон</button>
         <button class="menu-btn menu-btn-learn" data-action="open-training">▶ Обучение</button>
         <button class="menu-btn" data-action="open-help">? Как играть</button>
         <button class="menu-btn" data-action="open-career">▤ Профессия</button>
@@ -193,7 +193,6 @@
           </div>
           <div class="st-live mono"><i></i>ВЛАДИВОСТОК · БУХТОВО · SIM</div>
           <div class="st-top-actions">
-            <button hidden type="button" id="start-damps-pill" class="st-archive-pill mono" title="Архив частот D-AMPS">D-AMPS · 0/3 СМЕН</button>
             <span id="start-clock" class="mono dim">00:00:00 UTC</span>
             <button type="button" id="start-sound" class="st-icon-btn">Звук: выкл</button>
             <button type="button" id="start-settings-btn" class="st-icon-btn st-gear" aria-label="Настройки приёмника" title="Настройки приёмника">
@@ -222,7 +221,7 @@
               <button type="button" id="start-help" class="btn btn-ghost btn-small">? Как играть</button>
             </div>
             <div class="st-keyhint mono"><kbd>ENTER</kbd> В ПУЛЬТ <kbd>ESC</kbd> <span id="start-esc-hint">ЗАКРЫТЬ ОКНО</span></div>
-            <div id="start-progress" class="st-progress" aria-label="Прогресс смен и архив D-AMPS"></div>
+            <div id="start-progress" class="st-progress" aria-label="Прогресс обучения"></div>
           </div>
 
           <section class="st-analyzer" aria-label="Монитор сотовых частот">
@@ -251,7 +250,6 @@
 
         <footer class="start-footer mono">
           <div class="st-foot-links">
-            <button type="button" id="start-archive" hidden>АРХИВ ЧАСТОТ</button>
             <button type="button" id="start-pitch">О ПРОЕКТЕ</button>
             <button type="button" id="start-crt" aria-pressed="false">ЛИНИИ ЭЛТ: ВЫКЛ</button>
             <button type="button" id="start-close-link" class="hidden">ВЕРНУТЬСЯ В СМЕНУ →</button>

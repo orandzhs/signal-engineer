@@ -19,6 +19,7 @@ export class MapView {
     this.heat.width = WORLD.nx; this.heat.height = WORLD.ny;
     this.heatKey = '';
     this.box = { x: 0, y: 0, w: 1, h: 1, s: 1 };
+    this.minZoom = 1;
     this.zoom = 1;
     this.center = { x: WORLD.w / 2, y: WORLD.h / 2 };
     this.hover = null;
@@ -101,7 +102,7 @@ export class MapView {
   zoomAt(factor, px, py) {
     if (!this.viewport) return;
     const before = this.toWorld(px, py);
-    this.zoom = clamp(this.zoom * factor, 0.12, 4);
+    this.zoom = clamp(this.zoom * factor, this.minZoom ?? 0.12, 4);
     this.layout(this.viewport.w, this.viewport.h);
     const after = this.toWorld(px, py);
     this.center.x += before.x - after.x;
@@ -207,8 +208,8 @@ export class MapView {
 
   draw(ctx, w, h, state, tSec) {
     const b = this.layout(w, h);
-    this.drawCity(ctx, w, h);
-    if (state.city) { this.drawPlayableCity(ctx, state); return; }
+    if (state.city) { this.drawCity(ctx, w, h); this.drawPlayableCity(ctx, state); return; }
+    ctx.fillStyle = '#0b0e12'; ctx.fillRect(0, 0, w, h);
     // Frame shadow + base
     ctx.save();
     ctx.beginPath(); ctx.rect(b.x, b.y, b.w, b.h); ctx.clip();
@@ -537,7 +538,7 @@ export class MapView {
   describe(hit, state) {
     const t = this.terrain;
     if (!hit) return null;
-    if (hit.type === 'city') return { title: 'Владивосток · обзор города', lines: ['Улицы OpenStreetMap; игровой полигон выделен отдельно.', 'Приблизьте полигон, чтобы устанавливать станции.'] };
+    if (hit.type === 'city') return { title: 'За пределами учебного полигона', lines: ['Вернитесь на карту полигона, чтобы установить станцию.'] };
     if (state.city && hit.type === 'ground') { const water = this.terrain.isWater(hit.wx, hit.wy); return { title: water ? 'Вода или вне карты' : 'Городская площадка', lines: [water ? 'Выберите сушу в границах города.' : 'Клик — установить станцию или замерить сигнал.', 'Рельеф и доступность участка не проверены.'] }; }
     if (state.city && hit.type === 'station') return { title: hit.station.name, lines: [`${formatFor(hit.station).label} · опора ${hit.station.mastH} м`, 'Клик — настройки и смета.'] };
     if (hit.type === 'station') {

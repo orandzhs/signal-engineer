@@ -796,6 +796,9 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 @media (min-width: 1100px) { .app { --dock-l: 230px; --dock-r: 300px; } }
 
 [hidden] { display: none !important; }
+/* Locked destinations remain clickable so the game can explain the requirement. */
+#start-city[aria-disabled="true"], #start-retro[aria-disabled="true"],
+.menu-btn[aria-disabled="true"] { opacity: .62; }
 
 </style>
 </head>
@@ -811,7 +814,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
         <button class="menu-btn" data-action="open-missions">▦ Уровни</button>
         <button class="menu-btn" data-action="open-city">🗺 Владивосток</button>
         <button class="menu-btn" data-action="open-retro">☎ Ретро</button>
-        <button class="menu-btn menu-btn-sandbox" data-action="open-sandbox" title="Песочница: до 6 БС без потолка сметы, нагрузка, репитер на карте, сохранение">◮ Учебный полигон</button>
+        <button class="menu-btn menu-btn-sandbox" data-action="open-sandbox" title="Учебный полигон: настройка сети, нагрузка и помехи">◮ Учебный полигон</button>
         <button class="menu-btn menu-btn-learn" data-action="open-training">▶ Обучение</button>
         <button class="menu-btn" data-action="open-help">? Как играть</button>
         <button class="menu-btn" data-action="open-career">▤ Профессия</button>
@@ -979,7 +982,6 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
           </div>
           <div class="st-live mono"><i></i>ВЛАДИВОСТОК · БУХТОВО · SIM</div>
           <div class="st-top-actions">
-            <button hidden type="button" id="start-damps-pill" class="st-archive-pill mono" title="Архив частот D-AMPS">D-AMPS · 0/3 СМЕН</button>
             <span id="start-clock" class="mono dim">00:00:00 UTC</span>
             <button type="button" id="start-sound" class="st-icon-btn">Звук: выкл</button>
             <button type="button" id="start-settings-btn" class="st-icon-btn st-gear" aria-label="Настройки приёмника" title="Настройки приёмника">
@@ -1008,7 +1010,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
               <button type="button" id="start-help" class="btn btn-ghost btn-small">? Как играть</button>
             </div>
             <div class="st-keyhint mono"><kbd>ENTER</kbd> В ПУЛЬТ <kbd>ESC</kbd> <span id="start-esc-hint">ЗАКРЫТЬ ОКНО</span></div>
-            <div id="start-progress" class="st-progress" aria-label="Прогресс смен и архив D-AMPS"></div>
+            <div id="start-progress" class="st-progress" aria-label="Прогресс обучения"></div>
           </div>
 
           <section class="st-analyzer" aria-label="Монитор сотовых частот">
@@ -1037,7 +1039,6 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
         <footer class="start-footer mono">
           <div class="st-foot-links">
-            <button type="button" id="start-archive" hidden>АРХИВ ЧАСТОТ</button>
             <button type="button" id="start-pitch">О ПРОЕКТЕ</button>
             <button type="button" id="start-crt" aria-pressed="false">ЛИНИИ ЭЛТ: ВЫКЛ</button>
             <button type="button" id="start-close-link" class="hidden">ВЕРНУТЬСЯ В СМЕНУ →</button>
@@ -1072,7 +1073,7 @@ const ANTENNA_CATEGORIES = [
   { id: 'aim', num: '2', short: 'Секторы', title: 'Антенны: направление и наклон', icon: '◮',
     hint: 'Три панели делят круг на сектора по 120°. Азимут поворачивает веер к домам, электронаклон опускает луч с опоры к абонентам.' },
   { id: 'band', num: '3', short: 'Диапазон', title: 'Диапазон и мощность', icon: '∿',
-    hint: '4G 1800 — баланс, 4G 2600 и 5G 3500 — ёмкость, 2G 900 и 3G 2100 — голос и разгрузка; D-AMPS 800/1900 открывается после всех 3 смен.' },
+    hint: '4G 1800 — баланс, 4G 2600 и 5G 3500 — ёмкость, 2G 900 и 3G 2100 — голос и разгрузка.' },
   { id: 'link', num: '4', short: 'Канал', title: 'Канал до ядра и питание', icon: '⇄',
     hint: 'Даже идеально настроенные антенны молчат без транспорта до ядра (РРЛ или оптика) и питания с резервом АКБ −48 В.' },
 ];
@@ -1294,7 +1295,7 @@ const MISSIONS = [
   },
   {
     id: 'sandbox', level: 'ПЕСОЧНИЦА', code: 'КОНСТРУКТОР ЭФИРА',
-    title: 'Песочница · свободный стенд', goal: 'До 6 БС без потолка сметы, вечерняя нагрузка и помеха в любой точке',
+    title: 'Обучение · свободный полигон', goal: 'До 6 БС без потолка сметы, вечерняя нагрузка и помеха в любой точке',
     desc: 'Конструктор экспериментов: старт с 2 БС, пустой карты или города на 4 БС; смета справочно без лимита, ползунок трафика 50–200%, перенос «серого» репитера по карте на 1800 / 2600 / 3500 МГц, погода, аварии и сохранение раскладки.',
     time: 'без таймера', role: 'Исследователь радиоэфира',
     tags: ['До 6 вышек', 'Смета без лимита', 'Нагрузка 50–200%', 'Сохранение JSON'],
@@ -1325,7 +1326,7 @@ const KNOWLEDGE = {
   hill: { title: 'Сопка, лес и стеклянный фасад', tag: 'Физика волны', text: 'Радиоволна близка к свету: за горой возникает тень. Деревья (особенно мокрые), дождь и мокрый снег забирают часть энергии, а металлизированное энергосберегающее стекло и металлические фасады отражают и экранируют сигнал.', role: 'Инженер радиопланирования' },
   sectors: { title: 'Азимут и наклон: куда смотрит антенна', tag: 'Настройка антенн', text: 'Панельная антенна светит «фонариком» шириной около 65° по половинной мощности. Три панели с шагом 120° закрывают круг: азимут поворачивает весь веер к улицам. Электрический наклон вниз (даун-тилт) опускает луч с высокой опоры к домам: малый наклон бьёт дальше, но может «перелететь» ближние дворы и добавить помех соседям; большой — прижимает соту к подножию сопки.', role: 'Инженер радиодоступа / оптимизации RAN' },
   mount: { title: 'Как выбирают площадку и высоту опоры', tag: 'Установка антенн', text: 'Опору 30–40 м ставят на подготовленной площадке с подъездом, заземлением и молниезащитой. Панели и RRH монтируют с площадки по лестнице или с автовышки, в каске и со страховкой. Высота помогает перекрыть гребень сопки, лес и крыши, но лишняя высота увеличивает смету и дальность помех соседним сотам.', role: 'Инженер строительства · техник антенно-мачтовых сооружений' },
-  bands: { title: 'Форматы БС: дальность, голос или «труба»?', tag: '2G · 3G · 4G · 5G · D-AMPS', text: 'Чем ниже частота, тем дальше и легче волна проходит лес и стены: 2G GSM 900 дёшево держит голос и SMS на дачах и трассе, но узкой полосы мало для вечернего интернета. 3G UMTS 2100 (5 МГц) даёт умеренные данные и разгружает соседей. 4G LTE 1800 — баланс дальности и ~190 Мбит/с; 4G LTE 2600 — ~300 Мбит/с для кварталов ближе к опоре; 5G NR 3500 — до ~450 Мбит/с там, куда достаёт луч. Телефон выбирает широкополосную соту, когда её сигнала хватает, и откатывается на 2G на краю покрытия.', role: 'Инженер радиодоступа (RAN)' },
+  bands: { title: 'Форматы БС: дальность, голос или «труба»?', tag: '2G · 3G · 4G · 5G', text: 'Чем ниже частота, тем дальше и легче волна проходит лес и стены: 2G GSM 900 дёшево держит голос и SMS на дачах и трассе, но узкой полосы мало для вечернего интернета. 3G UMTS 2100 (5 МГц) даёт умеренные данные и разгружает соседей. 4G LTE 1800 — баланс дальности и ~190 Мбит/с; 4G LTE 2600 — ~300 Мбит/с для кварталов ближе к опоре; 5G NR 3500 — до ~450 Мбит/с там, куда достаёт луч. Телефон выбирает широкополосную соту, когда её сигнала хватает, и откатывается на 2G на краю покрытия.', role: 'Инженер радиодоступа (RAN)' },
   damps: { title: 'D-AMPS · архив частот Приморья', tag: '800 / 1900 МГц · открывается после 3 смен', text: 'D-AMPS (IS-54 / IS-136) — цифровой сотовый стандарт второго поколения на основе TDMA: в несущей 30 кГц работали тайм-слоты речевых каналов в диапазонах 800 и 1900 МГц. В конце 1990-х — начале 2000-х такие сети были частью ранней сотовой истории России и Приморья, позже уступив место GSM, UMTS, LTE и NR. В игре это памятный ретро-режим после прохождения всех трёх смен: дальний голос и SMS, но не современный мобильный интернет. Спектр на мониторе — учебная симуляция, не эфирные данные оператора.', role: 'Инженер эксплуатации сетей связи · история радиодоступа' },
   rrl: { title: 'Зачем «тарелке» пустой коридор?', tag: 'Радиомост', text: 'Между радиорелейными антеннами нужна не просто линия на карте, а свободный «коридор» вокруг луча — зона Френеля. Поднятая стрела автокрана, новая высотка или сопка перекрывают путь: уровень на входе (RSL) падает, и станция теряет связь с ядром.', role: 'Инженер транспортной сети' },
   repeater: { title: 'Чем вреден купленный «усилитель связи»', tag: 'Помехи', text: 'Незаконно установленный репитер усиливает всё подряд, включая шум, или начинает «звенеть» сам на себя. Вышка «оглохнет» на входе: страдают десятки соседей. Решение — найти источник по спектру и направлению (пеленгу) и отключить его через уполномоченную проверку, а не крутить мощность вышки.', role: 'Инженер эксплуатации · специалист радиоконтроля' },
@@ -1344,7 +1345,7 @@ const CAREER_CARDS = [
 const HELP_STEPS = [
   { icon: '◎', title: 'Смотри на одну цель сверху', text: 'Никаких длинных правил: в правой колонке всегда 2–4 простых шага, а внизу — короткая подсказка наставника.' },
   { icon: '🖱️', title: 'Кликай по карточкам и по карте', text: 'На уровне 1 выбирай деталь и ставь её в пунктирный контур. На уровне 2 тыкай в кружки «+» на сопках. На уровне 3 сначала осмотри прибором, потом выбери действие.' },
-  { icon: '∿', title: 'Спектр слева — живой', text: 'Чипы 900 / 1800 / 2100 / 2600 / 3500 (и 800 · D-AMPS после 3/3 смен) переключают диапазон, список «Сигналы в полосе» или перетаскивание по графику наводит VFO. Верх — спектр сейчас, низ — водопад последних 4 с. Кнопка «Прослушка» у приёмника по умолчанию на мьюте: включи её, чтобы услышать учебный тембр сигнала под VFO.' },
+  { icon: '∿', title: 'Спектр слева — живой', text: 'Чипы 900 / 1800 / 2100 / 2600 / 3500 переключают диапазон, список «Сигналы в полосе» или перетаскивание по графику наводит VFO. Верх — спектр сейчас, низ — водопад последних 4 с. Кнопка «Прослушка» у приёмника по умолчанию на мьюте: включи её, чтобы услышать учебный тембр сигнала под VFO.' },
   { icon: '💡', title: 'Ошибиться можно', text: 'Жёсткого «проигрыша» нет: игра объяснит, почему не сработало, и предложит попробовать иначе. Кнопка «Почему так?» раскрывает инженерный смысл простыми словами. А в «◮ Песочнице» можно свободно ставить до 6 БС без лимита сметы, менять вечернюю нагрузку 50–200%, переносить репитер кликом по карте и сохранять раскладку в браузере или JSON.' },
 ];
 
@@ -1352,7 +1353,7 @@ const PITCH = {
   title: 'Signal Engineer — концепция для жюри',
   subtitle: 'Хакатон «Связь в игре» · Минцифры Приморского края · 8 декабря 2026',
   concept: 'Браузерная 2D-игра для старшеклассников, в которую можно втянуться за 10 секунд у стенда без инструкции. Школьник не читает лекцию о телекоме: он <b>собирает вышку</b>, <b>ставит станции между сопками</b> и видит, как над домами загораются «палочки», а затем <b>расследует три реальные аварии</b>.',
-  hook: 'Визуальный крючок — спокойный инженерный пульт <b>SDR</b> в монохромной гамме (<b>графит, чёрный и белый</b>), где цвет работает только как функциональный статус (приглушённый зелёный — норма, янтарь — граница/архив, кирпичный — сбой). После разбора хакатона интерфейс намеренно очищен от неона, розовых подсветок, бегущих бликов и пульсаций: водопад заполнен на 100%, ровно 4 секунды истории и контраст от шумовой дорожки, а фон стартового экрана по умолчанию статичен. Сложные ручки не мешают новичку: крупный интерфейс <b>A− / 100–130% / A+</b>, переключатель высокого контраста, карточки действий и одна главная кнопка, а под капотом — честная модель рельефа, бюджета линии, помех и многодиапазонной сети (2G–5G + архивный D-AMPS после 3/3 смен). Чипы SDR <b>900 / 1800 / 2100 / 2600 / 3500</b> (и <b>800</b> после 3/3 смен) переключают обзор между гребёнкой узких каналов GSM, блоками 3G/4G и широкой несущей NR, список «Сигналы в полосе» наводит VFO кликом, а кнопка <b>«Прослушка»</b> при каждом запуске остаётся <b>на мьюте</b> и по явному клику включает мягкий учебный синтез тембра под VFO (OFDM, WCDMA, пачки TDMA ~217 Гц у GSM и 50 Гц у D-AMPS, тон маяка, шум и тихий звон репитера).',
+  hook: 'Визуальный крючок — спокойный инженерный пульт <b>SDR</b> в монохромной гамме (<b>графит, чёрный и белый</b>), где цвет работает только как функциональный статус (приглушённый зелёный — норма, янтарь — граница/архив, кирпичный — сбой). После разбора хакатона интерфейс намеренно очищен от неона, розовых подсветок, бегущих бликов и пульсаций: водопад заполнен на 100%, ровно 4 секунды истории и контраст от шумовой дорожки, а фон стартового экрана по умолчанию статичен. Сложные ручки не мешают новичку: крупный интерфейс <b>A− / 100–130% / A+</b>, переключатель высокого контраста, карточки действий и одна главная кнопка, а под капотом — честная модель рельефа, бюджета линии, помех и многодиапазонной сети (2G–5G). Чипы SDR <b>900 / 1800 / 2100 / 2600 / 3500</b> переключают обзор между гребёнкой узких каналов GSM, блоками 3G/4G и широкой несущей NR, список «Сигналы в полосе» наводит VFO кликом, а кнопка <b>«Прослушка»</b> при каждом запуске остаётся <b>на мьюте</b> и по явному клику включает мягкий учебный синтез тембра под VFO (OFDM, WCDMA, пачки TDMA ~217 Гц у GSM, тон маяка, шум и тихий звон репитера).',
   loop: [
     '<b>Вызов:</b> короткое сообщение наставника («В Бухтово пропала связь» / «Палочки есть, интернета нет»).',
     '<b>Действие одним кликом:</b> поставить деталь в пунктирный слот, ткнуть в площадку на сопке, навести приёмник на чужой пик или выбрать бригаду.',
@@ -1366,15 +1367,15 @@ const PITCH = {
     ['Погода и среда', 'Листва, дождь, мокрый снег и туман добавляют затухание (заметнее на 3,5 ГГц). Масштаб карты: плотная застройка ≈ 1 км от БС, открытый загородный участок — до ~3 км.'],
     ['Реальные причины сбоев', 'Нелегальный репитер (RSRP высокий, SINR низкий, шум на входе БС вырос), автокран в створе радиомоста / зоне Френеля, обрыв оптики с дистанцией по OTDR, отключение света с часами резерва АКБ, рост КСВ из-за разъёма / гнезда.'],
     ['4G и 5G', 'Выбор «4G дальше (1800 МГц)» против «5G быстрее (3500 МГц)»: дальность и прохождение препятствий против ёмкости для школы и ЖК; рядом доступны 2G 900, 3G 2100 и 4G 2600; ручная надбавка мощности до 49 дБм требует усиленного питания (+2 б.).'],
-    ['Песочница-конструктор', 'Прямой вход со стартового экрана, из меню «◮ Песочница» и по #sandbox: раскладки «2 БС / пустая / город 4 БС», до 6 БС со справочной сметой без верхнего лимита, вечерний трафик 50–200%, перенос репитера точкой на карте (1800 / 2600 / 3500 МГц, 26–38 дБм), сброс аварий с АКБ 100%, сохранение в браузере и экспорт/импорт JSON. Замок D-AMPS (после 3/3 смен) действует и здесь, включая импорт чужого JSON.'],
+    ['Песочница-конструктор', 'Прямой вход со стартового экрана, из меню «◮ Песочница» и по #sandbox: раскладки «2 БС / пустая / город 4 БС», до 6 БС со справочной сметой без верхнего лимита, вечерний трафик 50–200%, перенос репитера точкой на карте (1800 / 2600 / 3500 МГц, 26–38 дБм), сброс аварий с АКБ 100%, сохранение в браузере и экспорт/импорт JSON. Ретро-стандарты доступны в отдельном режиме после обучения.'],
     ['Обучение 9–11 классы', 'Кнопка «▶ Обучение» (на телефоне — «▶ Учёба»): короткие темы по 2–4 минуты «идея → формула/числа для 10–11 класса → самопроверка → кнопка проверки в Бухтово → роль и СПО». Прогресс и галочки уроков сохраняются локально; структура меню вынесена в данные (src/training.js).'],
   ],
   scenario: [
     ['0:00–0:20', 'Видит спокойный графитовый стартовый экран с монитором 700–3800 МГц → жмёт «▶ Начать» (или сразу «◮ Песочница» / «◮ Испытать формат на карте →») → первая смена сразу подсвечивает первую деталь.'],
     ['0:20–3:30', 'Уровень 1: ставит 6 узлов на мачту, собирает цепочку «антенна → RRH → оптика → BBU → ядро / питание», жмёт «Проверить и включить». Дома вокруг загораются связью.'],
-    ['3:30–8:30', 'Смена 2: ставит 1–3 станции в бюджете 100 б. и настраивает их по <b>4 категориям</b> — <b>1 · Установка</b> (площадка, высота 30/40 м), <b>2 · Секторы</b> (3 × 120°, азимут ±15°, «К домам», наклон 2°/5°/8°), <b>3 · Диапазон</b> (2G 900 / 3G 2100 / 4G 1800 / 4G 2600 / 5G 3500, 43/46/49 дБм; D-AMPS — после 3/3 смен) и <b>4 · Канал</b> (авто / РРЛ / оптика / обход, резерв) — справа или прямо в карточке БС на карте (клик по вышке).'],
+    ['3:30–8:30', 'Смена 2: ставит 1–3 станции в бюджете 100 б. и настраивает их по <b>4 категориям</b> — <b>1 · Установка</b> (площадка, высота 30/40 м), <b>2 · Секторы</b> (3 × 120°, азимут ±15°, «К домам», наклон 2°/5°/8°), <b>3 · Диапазон</b> (2G 900 / 3G 2100 / 4G 1800 / 4G 2600 / 5G 3500, 43/46/49 дБм) и <b>4 · Канал</b> (авто / РРЛ / оптика / обход, резерв) — справа или прямо в карточке БС на карте (клик по вышке).'],
     ['8:30–14:00', 'Уровень 3: находит чужой пик репитера в водопаде, видит кран под лучом радиомоста, читает простой график OTDR («обрыв 1,8 км») и спасает узел генератором + бригадой сварки.'],
-    ['Финал', 'Получает ранг и монохромную PNG-карточку Signal Engineer (после 3/3 смен — с отметкой «D-AMPS ОТКРЫТ»), переходит в песочницу (трафик 100% → 200%, перенос репитера к дачам: RSRP прежний, SINR в минусе, выгрузка JSON-задачи для класса), открывает «▶ Обучение» и «▤ Профессия».'],
+    ['Финал', 'Получает ранг и монохромную PNG-карточку Signal Engineer, переходит в песочницу (трафик 100% → 200%, перенос репитера к дачам: RSRP прежний, SINR в минусе, выгрузка JSON-задачи для класса), открывает «▶ Обучение» и «▤ Профессия».'],
   ],
   distribution: [
     '<b>QR на перемене и классном часе:</b> короткая ссылка + QR для уроков физики («волны»), информатики и профориентации. Работает в браузере без установки; единый HTML-файл запускается даже офлайн со школьного ПК.',
@@ -2317,6 +2318,7 @@ class MapView {
     this.heat.width = WORLD.nx; this.heat.height = WORLD.ny;
     this.heatKey = '';
     this.box = { x: 0, y: 0, w: 1, h: 1, s: 1 };
+    this.minZoom = 1;
     this.zoom = 1;
     this.center = { x: WORLD.w / 2, y: WORLD.h / 2 };
     this.hover = null;
@@ -2399,7 +2401,7 @@ class MapView {
   zoomAt(factor, px, py) {
     if (!this.viewport) return;
     const before = this.toWorld(px, py);
-    this.zoom = clamp(this.zoom * factor, 0.12, 4);
+    this.zoom = clamp(this.zoom * factor, this.minZoom ?? 0.12, 4);
     this.layout(this.viewport.w, this.viewport.h);
     const after = this.toWorld(px, py);
     this.center.x += before.x - after.x;
@@ -2505,8 +2507,8 @@ class MapView {
 
   draw(ctx, w, h, state, tSec) {
     const b = this.layout(w, h);
-    this.drawCity(ctx, w, h);
-    if (state.city) { this.drawPlayableCity(ctx, state); return; }
+    if (state.city) { this.drawCity(ctx, w, h); this.drawPlayableCity(ctx, state); return; }
+    ctx.fillStyle = '#0b0e12'; ctx.fillRect(0, 0, w, h);
     // Frame shadow + base
     ctx.save();
     ctx.beginPath(); ctx.rect(b.x, b.y, b.w, b.h); ctx.clip();
@@ -2835,7 +2837,7 @@ class MapView {
   describe(hit, state) {
     const t = this.terrain;
     if (!hit) return null;
-    if (hit.type === 'city') return { title: 'Владивосток · обзор города', lines: ['Улицы OpenStreetMap; игровой полигон выделен отдельно.', 'Приблизьте полигон, чтобы устанавливать станции.'] };
+    if (hit.type === 'city') return { title: 'За пределами учебного полигона', lines: ['Вернитесь на карту полигона, чтобы установить станцию.'] };
     if (state.city && hit.type === 'ground') { const water = this.terrain.isWater(hit.wx, hit.wy); return { title: water ? 'Вода или вне карты' : 'Городская площадка', lines: [water ? 'Выберите сушу в границах города.' : 'Клик — установить станцию или замерить сигнал.', 'Рельеф и доступность участка не проверены.'] }; }
     if (state.city && hit.type === 'station') return { title: hit.station.name, lines: [`${formatFor(hit.station).label} · опора ${hit.station.mastH} м`, 'Клик — настройки и смета.'] };
     if (hit.type === 'station') {
@@ -4571,7 +4573,7 @@ function showMissions(progress, { onStart, onHelp, onTraining, onCareer, onPitch
       <button class="btn btn-ghost btn-small" data-sub="help">? Как играть за 20 секунд</button>
       <button class="btn btn-ghost btn-small" data-sub="career">▤ Кем работать и где учиться</button>
       <button class="btn btn-ghost btn-small" data-sub="pitch">▤ Концепция и распространение (для жюри)</button>
-      ${isDampsUnlocked(progress) ? '<span class="pill-inline mono" style="align-self:center;color:#c8a76a">D-AMPS · архив открыт</span>' : ''}
+      ${isDampsUnlocked(progress) ? '<span class="pill-inline mono" style="align-self:center;color:#c8a76a">Владивосток и ретро · открыты</span>' : ''}
       ${onHome ? '<button class="btn btn-ghost btn-small" data-sub="home" style="margin-left:auto">⌂ На старт</button>' : ''}
       ${Object.keys(progress || {}).length ? '<button class="btn btn-ghost btn-small" data-reset-progress="1">Сбросить звёзды</button>' : ''}
     </div>`;
@@ -4607,7 +4609,7 @@ function showMissions(progress, { onStart, onHelp, onTraining, onCareer, onPitch
         if (onReset) onReset();
         closeModal();
         showMissions({}, { onStart, onHelp, onTraining, onCareer, onPitch, onReset, onHome, canClose, initialId: selected });
-        toast('Звёзды сброшены — архив D-AMPS снова закрыт до 3/3 смен', 'ok');
+        toast('Прогресс сброшен: пройдите три уровня обучения заново', 'ok');
       });
     },
   });
@@ -4670,7 +4672,7 @@ function showWhy({ mission, evalRes, selectedBs, pointInfo }) {
   const selFmt = s ? formatFor(s) : null;
   const html = `
     <div class="fact-grid">
-      <div class="fact-card"><span class="tag">ПОКРЫТИЕ · RSRP / RSSI</span><h4>Насколько громко слышно вышку</h4><p>Для 4G/5G: ≥ −95 дБм — отлично · до −108 дБм — рабочий уровень. Узкополосные 2G (−115 дБм) и D-AMPS (−117 дБм) чувствительнее за счёт узкой полосы: голос слышно дальше, но мобильный интернет это не даёт.${selFmt ? ` Выбрана <b>${selFmt.label}</b>: порог ${selFmt.minRsrp} дБм.` : ''}</p></div>
+      <div class="fact-card"><span class="tag">ПОКРЫТИЕ · RSRP / RSSI</span><h4>Насколько громко слышно вышку</h4><p>Для 4G/5G: ≥ −95 дБм — отлично · до −108 дБм — рабочий уровень. Узкополосный 2G (−115 дБм) чувствительнее за счёт узкой полосы: голос слышно дальше, но мобильный интернет это не даёт.${selFmt ? ` Выбрана <b>${selFmt.label}</b>: порог ${selFmt.minRsrp} дБм.` : ''}</p></div>
       <div class="fact-card"><span class="tag">ЧИСТОТА · SINR</span><h4>Насколько полезный сигнал громче шума</h4><p>Соседние соты <b>того же диапазона</b> и чужой усилитель складываются по мощности: <span class="mono">SINR = RSRP − 10·lg(Σ помехи + шум)</span>. Соты на 900, 1800, 2100, 2600 и 3500 МГц друг другу в прямую помеху не создают. ≥ 12 дБ — отлично · &lt; −3 дБ — сбои даже при «полных палочках».</p></div>
       <div class="fact-card"><span class="tag">ЁМКОСТЬ И СТОИМОСТЬ</span><h4>Частота против полосы</h4><p>${BS_FORMATS.map(f => `<b>${f.short}</b> ${f.voiceOnly ? `голос/SMS (экв. ${f.capMbps} Мбит/с)` : `≈${f.capMbps} Мбит/с`} · ${f.costDelta > 0 ? '+' + f.costDelta : f.costDelta} б.`).join('<br>')}<br>Широкополосные абоненты выбирают лучшую слышимую широкополосную соту; если её нет, телефон падает в 2G только для голоса.</p></div>
       <div class="fact-card"><span class="tag">СРЕДА</span><h4>Что забирает децибелы</h4><p>Сопка проверяется лучом каждые ~35 м (с запасом до зоны Френеля для радиомоста); лес добавляет ~9 дБ/км на 1,8 ГГц и ~15 дБ/км на 3,5 ГГц (мокрый — в 1,3–1,5 раза больше); стекло-металл ЖК — повышенные потери проникания.</p></div>
@@ -4754,7 +4756,7 @@ function makeScorecardPng(data) {
 
   ctx.font = '600 15px "JetBrains Mono", Consolas, monospace'; ctx.fillStyle = '#c9d3dd';
   ctx.fillText('SIGNAL ENGINEER · Т2 × ШКОЛА 21 ПРИМОРЬЕ', 46, 54);
-  ctx.fillStyle = '#b4bbc4'; ctx.textAlign = 'right'; ctx.fillText(data.unlockDamps ? 'ВЛАДИВОСТОК · 3/3 СМЕН · D-AMPS ОТКРЫТ' : 'ВЛАДИВОСТОК · 08.12.2026', 914, 54); ctx.textAlign = 'left';
+  ctx.fillStyle = '#b4bbc4'; ctx.textAlign = 'right'; ctx.fillText(data.unlockedModes ? 'ВЛАДИВОСТОК · ОБУЧЕНИЕ ПРОЙДЕНО' : 'ВЛАДИВОСТОК · 08.12.2026', 914, 54); ctx.textAlign = 'left';
 
   const headline = data.headline || 'Смена закрыта: связь работает!';
   let hSize = 34;
@@ -4831,7 +4833,7 @@ function showDebrief(data) {
       <div><h3 class="debrief-title">${data.headline}</h3><div class="debrief-sub">Ранг: <b style="color:#fff">${data.rankTitle}</b> · ${data.starsText} · время ${data.timeText}</div></div>
     </div>
     <div class="score-bars">${bars}</div>
-    ${data.unlockDamps ? '<div class="unlock-banner"><b>Архив частот открыт: D-AMPS 800/1900 МГц</b><span>Все 3 смены пройдены. Ранний цифровой стандарт TDMA/IS-54/IS-136 доступен в песочнице и в «3 · Диапазон» — голос и SMS с дальним радиусом, без современного мобильного интернета.</span></div>' : ''}
+    ${data.unlockedModes ? '<div class="unlock-banner"><b>Обучение завершено!</b><span>Открыты полноценная карта Владивостока и отдельный ретро-режим.</span></div>' : ''}
     <div class="fact-grid">
       <div class="fact-card"><span class="tag">ЧТО ТЫ ПОНЯЛ(А) ДЕЙСТВИЕМ</span><h4>${data.learnedTitle}</h4><p>${data.learnedText}</p></div>
       <div class="fact-card"><span class="tag">КЕМ ЭТО РАБОТА</span><h4>${data.careerTitle}</h4><p>${data.careerText}</p><p style="margin-top:6px;color:#c9d3dd"><b>Старт в колледже:</b> ${data.careerStudy}</p></div>
@@ -4841,7 +4843,8 @@ function showDebrief(data) {
     { label: '⧉ Скопировать вызов', kind: 'btn-ghost', onClick: () => copyText(data.shareText).then(ok => { if (ok) toast('Вызов скопирован — отправляй в чат класса', 'ok'); }) },
     { label: '↺ Ещё раз', kind: 'btn-ghost', onClick: () => { closeModal(); data.onReplay(); } },
     { label: '▦ Уровни', kind: 'btn-ghost', onClick: () => { closeModal(); data.onMissions(); } },
-    ...(data.unlockDamps && data.onSandbox ? [{ label: 'D-AMPS в песочнице', kind: 'btn-ghost', onClick: () => { closeModal(); data.onSandbox(); } }] : []),
+    ...(data.unlockedModes && data.onRetro ? [{ label: '☎ Ретро-режим', kind: 'btn-ghost', onClick: () => { closeModal(); data.onRetro(); } }] : []),
+    ...(data.unlockedModes && data.onCity && data.missionId !== 'm3' ? [{ label: '🗺 Владивосток', kind: 'btn-ghost', onClick: () => { closeModal(); data.onCity(); } }] : []),
     ...(data.onNext ? [{ label: data.nextLabel || 'Следующий уровень →', kind: 'btn-accent', onClick: () => { closeModal(); data.onNext(); } }] : []),
   ];
   openModal({ title: `Смена закрыта · ${data.missionTitle}`, sub: data.subline || 'Дебрифинг со старшим инженером', html, wide: true, actions });
@@ -5279,7 +5282,7 @@ const TRAINING_MENU = {
           id: 'band', title: 'От 2G 900 до 5G 3500: дальность, мощность и «труба»', tag: 'Категория 3 · Диапазон · информатика', minutes: 3,
           summary: 'Почему дальний голосовой сигнал и быстрый вечерний интернет — разные задачи для сети.',
           points: [
-            'Ниже частота и уже канал — дальше слышно голос: 2G 900 (−3 б.) и архивный D-AMPS 800/1900 (после 3/3 смен) держат звонки и SMS за сопками, но не дают современный интернет.',
+            'Ниже частота и уже канал — дальше слышно голос: 2G 900 держит звонки и SMS за сопками, но не даёт современный интернет.',
             '4G 1800 (+0 б., ~190 Мбит/с) — баланс дальности и «трубы»; 3G 2100 (−2 б., ~84 Мбит/с) разгружает голос и базовые данные, но быстро упирается в вечернюю нагрузку.',
             '4G 2600 (+2 б., ~300 Мбит/с) и 5G 3500 (+4 б., ~450 Мбит/с) дают больше скорости там, куда достаёт луч, но быстрее теряют запас на рельефе, фасадах и в мокрый снег.',
             '+3 дБ мощности помогает на границе соты, но усиливает помехи соседям в том же диапазоне; перегруз по трафику мощностью не лечится.',
@@ -5480,7 +5483,7 @@ const __exports = {};
 
 // Title / network-monitor screen inspired by the «СЕВЕР // T2» concept, rebuilt in calm monochrome Tele2 graphite.
 // The waterfall backdrop is procedural (canvas, ~0 KB) instead of embedding a multi-MB GIF.
-const { BS_FORMATS: BS_FORMATS, MISSIONS: MISSIONS, KNOWLEDGE: KNOWLEDGE, formatById: formatById, shiftsCompleted: shiftsCompleted, isDampsUnlocked: isDampsUnlocked } = __load("data.js");
+const { MISSIONS: MISSIONS, formatById: formatById, shiftsCompleted: shiftsCompleted, isDampsUnlocked: isDampsUnlocked } = __load("data.js");
 const { clamp: clamp, lerp: lerp, escapeHtml: escapeHtml, storage: storage, mulberry32: mulberry32 } = __load("utils.js");
 const { openModal: openModal, closeModal: closeModal, isModalOpen: isModalOpen, toast: toast, showHelp: showHelp, showCareer: showCareer, showPitch: showPitch, showFact: showFact } = __load("ui.js");
 const { showTraining: showTraining } = __load("academy.js");
@@ -5558,14 +5561,11 @@ class StartScreen {
     on('start-help', () => showHelp());
     on('start-career', () => showCareer());
     on('start-pitch', () => showPitch());
-    on('start-archive', () => this.openArchive());
-    on('start-damps-pill', () => this.openArchive());
     on('start-settings-btn', () => this.openSettings());
     on('start-crt', () => { this.crt = !this.crt; storage.set('efir_crt', this.crt); this._applyPrefs(); this.game.audio.blip('click'); });
     on('start-sound', async () => { await this.game.toggleAudio(); this.syncChrome(); });
     on('start-try-format', () => {
       const fmt = formatById(this.selectedId);
-      if (fmt.archive && !isDampsUnlocked(this.game.progress)) { this.openArchive(); return; }
       this.game.tryFormatFromMonitor(fmt.id);
     });
   }
@@ -5608,12 +5608,13 @@ class StartScreen {
   }
 
   nextMissionId() {
-    return ['m1', 'm2', 'm3'].find(id => !(this.game.progress[id] && this.game.progress[id].stars > 0)) || 'sandbox';
+    return ['m1', 'm2', 'm3'].find(id => !(this.game.progress[id] && this.game.progress[id].stars > 0)) || 'city';
   }
 
   startPath() {
     const st = this.game.state;
     const next = this.nextMissionId();
+    if (next === 'city') { this.game.openCity(); return; }
     // Fresh untouched shift already matches the next step -> just walk into the console.
     if (st && st.missionId === next && !st.finished && st.elapsed < 4 && !st.stations.length && st.build.placed.size === 0) {
       this.close();
@@ -5629,12 +5630,11 @@ class StartScreen {
     const prog = g.progress || {};
     const done = shiftsCompleted(prog);
     const unlocked = isDampsUnlocked(prog);
-    if (this.selectedId === 'damps' && !unlocked) { /* keep visible as locked preview */ }
     const next = this.nextMissionId();
     const primary = document.getElementById('start-primary');
     if (primary) {
-      primary.innerHTML = done === 0 ? '▶ Начать · Уровень 1'
-        : (done < 3 ? `▶ Дальше · Уровень ${done + 1}` : '▶ В песочницу · D-AMPS открыт');
+      primary.innerHTML = done === 0 ? '▶ Начать обучение · Уровень 1'
+        : (done < 3 ? `▶ Продолжить обучение · Уровень ${next.slice(1)}` : '▶ Играть · Владивосток');
       primary.dataset.next = next;
     }
     const st = g.state;
@@ -5645,18 +5645,13 @@ class StartScreen {
         ? `↺ Повторить: ${escapeHtml(st.mission.title)}`
         : `▣ В пульт: ${escapeHtml(st.mission.title)}${rec && rec.stars ? ` · ${'★'.repeat(rec.stars)}` : ''}`;
     }
+    for (const id of ['start-city', 'start-retro']) { const b = document.getElementById(id); if (b) { b.classList.toggle('locked', !unlocked); b.setAttribute('aria-disabled', String(!unlocked)); b.title = unlocked ? 'Обучение завершено' : `Завершите обучение: ${done}/3 уровней`; const label = id === 'start-city' ? '🗺 Весь Владивосток' : '☎ Ретро-режим'; b.textContent = unlocked ? label : `${label} · после обучения ${done}/3`; } }
     const sbBtn = document.getElementById('start-sandbox');
-    if (sbBtn) sbBtn.classList.toggle('active', !!(st && st.missionId === 'sandbox'));
+    if (sbBtn) sbBtn.classList.toggle('active', !!(st && st.missionId === 'sandbox' && !st.city && !st.retro));
     const closeLink = document.getElementById('start-close-link');
     if (closeLink) closeLink.classList.toggle('hidden', !this.hasEntered);
     const escHint = document.getElementById('start-esc-hint');
     if (escHint) escHint.textContent = this.hasEntered ? 'ВЕРНУТЬСЯ В СМЕНУ' : 'ЗАКРЫТЬ ОКНО';
-
-    const pill = document.getElementById('start-damps-pill');
-    if (pill) {
-      pill.classList.toggle('unlocked', unlocked);
-      pill.innerHTML = unlocked ? 'D-AMPS · 3/3 · ОТКРЫТ' : `${LOCK_SVG} D-AMPS · ${done}/3 СМЕН`;
-    }
 
     const progBox = document.getElementById('start-progress');
     if (progBox) {
@@ -5676,15 +5671,11 @@ class StartScreen {
   renderBands() {
     const box = document.getElementById('start-bands');
     if (!box) return;
-    const unlocked = isDampsUnlocked(this.game.progress);
-    const done = shiftsCompleted(this.game.progress);
     box.innerHTML = MONITOR_CHIPS.map(ch => {
-      const locked = ch.fmt === 'damps' && !unlocked;
       const active = ch.fmt === this.selectedId;
-      return `<button type="button" class="st-band ${ch.fmt === 'damps' ? 'archive' : ''} ${locked ? 'locked' : ''} ${active ? 'active' : ''}" data-mon-fmt="${ch.fmt}" aria-pressed="${active}">
-        <span class="st-band-tag mono">${locked ? LOCK_SVG + ' ' : ''}${ch.tag}</span>
+      return `<button type="button" class="st-band ${active ? 'active' : ''}" data-mon-fmt="${ch.fmt}" aria-pressed="${active}">
+        <span class="st-band-tag mono">${ch.tag}</span>
         <strong class="mono">${ch.big} <small>${ch.unit}</small></strong>
-        ${ch.fmt === 'damps' ? `<small class="st-band-sub">${locked ? `после 3 смен · ${done}/3` : 'сигнал из прошлого'}</small>` : ''}
       </button>`;
     }).join('');
     box.querySelectorAll('[data-mon-fmt]').forEach(b => b.addEventListener('click', () => {
@@ -5707,56 +5698,18 @@ class StartScreen {
 
   _updateReadout() {
     const fmt = formatById(this.selectedId);
-    const unlocked = isDampsUnlocked(this.game.progress);
-    const locked = !!fmt.archive && !unlocked;
     const freq = document.getElementById('start-freq');
-    if (freq) freq.innerHTML = fmt.archive ? `800<small> / 1900 МГц</small>` : `${fmt.freqMHz} <small>МГц</small>`;
-    const stEl = document.getElementById('start-status');
-    if (stEl) {
-      stEl.textContent = `${fmt.gen} · ${fmt.band}`;
-      stEl.classList.toggle('st-amber', !!fmt.archive);
-    }
-    const det = document.getElementById('start-detail');
-    if (det) det.textContent = locked ? 'ЗАКРЫТО · ПРОЙДИ ВСЕ 3 СМЕНЫ' : fmt.rxNote;
+    if (freq) freq.innerHTML = `${fmt.freqMHz} <small>МГц</small>`;
+    const status = document.getElementById('start-status');
+    if (status) status.textContent = `${fmt.gen} · ${fmt.band}`;
+    const detail = document.getElementById('start-detail');
+    if (detail) detail.textContent = fmt.rxNote;
     const peak = document.getElementById('start-peak-label');
-    if (peak) {
-      peak.textContent = fmt.archive ? (locked ? 'АРХИВ · ПОСЛЕ 3 СМЕН' : 'МАРКЕР · D-AMPS') : `МАРКЕР · ${fmt.freqMHz} МГц`;
-      peak.classList.toggle('st-amber', !!fmt.archive);
-    }
+    if (peak) peak.textContent = `МАРКЕР · ${fmt.freqMHz} МГц`;
     const role = document.getElementById('start-role');
     if (role) role.innerHTML = `<b>${escapeHtml(fmt.role)}</b> · ${escapeHtml(fmt.sub)}<br>${escapeHtml(fmt.note)}`;
-    const tryBtn = document.getElementById('start-try-format');
-    if (tryBtn) {
-      tryBtn.classList.toggle('btn-amber', !!fmt.archive && !locked);
-      tryBtn.innerHTML = locked
-        ? `${LOCK_SVG} Открыть D-AMPS: пройдено ${shiftsCompleted(this.game.progress)}/3 смен`
-        : (fmt.archive ? '◮ Поставить архивную D-AMPS на полигоне →' : `◮ Испытать «${escapeHtml(fmt.label)}» на карте →`);
-    }
-  }
-
-  openArchive() {
-    const done = shiftsCompleted(this.game.progress);
-    const unlocked = isDampsUnlocked(this.game.progress);
-    const rows = BS_FORMATS.map(f => `<tr><td><b>${escapeHtml(f.label)}</b></td><td>${escapeHtml(f.role)}</td><td class="mono">${f.costDelta > 0 ? '+' + f.costDelta : f.costDelta} б.</td><td class="mono">${f.voiceOnly ? 'голос/SMS' : `~${f.capMbps} Мбит/с`}</td></tr>`).join('');
-    openModal({
-      title: 'Архив частот · Приморье',
-      sub: unlocked ? 'D-AMPS открыт: все три смены пройдены' : `До архивного режима D-AMPS: пройдено ${done} из 3 смен`,
-      wide: true,
-      html: `
-        <div class="info-box ${unlocked ? 'ok' : 'warn'}" style="margin-top:0">
-          <b style="color:#c8a76a">D-AMPS · 800 / 1900 МГц</b> — ${unlocked
-            ? 'архивный формат разблокирован: выбирай его чипом на стартовом мониторе или в категории «3 · Диапазон» на карте.'
-            : 'откроется автоматически после полного прохождения смен 01, 02 и 03 (хотя бы по одной звезде в каждой).'}
-        </div>
-        <p style="color:#dee2e7;line-height:1.55;font-size:13px">${escapeHtml(KNOWLEDGE.damps.text)}</p>
-        <div class="subhead">Форматы базовых станций в игре</div>
-        <table class="simple-table"><tr><th>Формат</th><th>Роль</th><th>Смета</th><th>Данные</th></tr>${rows}</table>`,
-      actions: [
-        { label: 'Закрыть', kind: 'btn-ghost', onClick: () => closeModal() },
-        ...(unlocked ? [{ label: '◮ Поставить D-AMPS на полигоне', kind: 'btn-accent', onClick: () => { closeModal(); this.game.tryFormatFromMonitor('damps'); } }]
-          : [{ label: '▦ К сменам', kind: 'btn-accent', onClick: () => { closeModal(); this.game.openMissions({ canClose: true }); } }]),
-      ],
-    });
+    const button = document.getElementById('start-try-format');
+    if (button) button.innerHTML = `◮ Испытать «${escapeHtml(fmt.label)}» на учебной карте →`;
   }
 
   openSettings() {
@@ -5888,7 +5841,6 @@ class StartScreen {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     const white = true;
-    const unlocked = isDampsUnlocked(this.game.progress);
     const fmt = formatById(this.selectedId);
 
     ctx.lineWidth = 1;
@@ -5907,7 +5859,6 @@ class StartScreen {
       { f: 2640, wd: 0.024, lv: 0.20 },
       { f: 3520, wd: 0.032, lv: 0.30 },
     ];
-    if (unlocked) peaks.push({ f: 880, wd: 0.005, lv: 0.19 }, { f: 1940, wd: 0.005, lv: 0.13 });
     const base = h * 0.76;
     const traceY = px => {
       const xr = px / w;
@@ -5931,13 +5882,6 @@ class StartScreen {
     ctx.lineWidth = 1.4;
     ctx.stroke();
 
-    if (unlocked) {
-      for (const f of [880, 1940]) {
-        const x = fToX(f) * w;
-        ctx.fillStyle = 'rgba(200,167,106,.7)';
-        ctx.fillRect(x - 1, traceY(x) - 4, 2, h - traceY(x) - 12);
-      }
-    }
     const chip = MONITOR_CHIPS.find(ch => ch.fmt === fmt.id) || MONITOR_CHIPS[1];
     const mx = fToX(chip.x) * w;
     ctx.strokeStyle = fmt.archive ? 'rgba(200,167,106,.85)' : 'rgba(232,237,242,.8)';
@@ -6121,9 +6065,18 @@ class Game {
     this.startMission('sandbox', { silent, formatId, preset: preset || 'pair' });
   }
 
-  openCity() { this.startMission('sandbox', { preset: 'empty', city: true }); }
+  _trainingComplete() { return shiftsCompleted(this.progress) >= 3; }
+
+  _requireTraining() {
+    if (this._trainingComplete()) return true;
+    toast(`Сначала завершите обучение: ${shiftsCompleted(this.progress)}/3 уровней`, 'info', 'После трёх уровней откроются карта Владивостока и ретро-режим.');
+    return false;
+  }
+
+  openCity() { if (this._requireTraining()) this.startMission('sandbox', { preset: 'empty', city: true }); }
 
   openRetro() {
+    if (!this._requireTraining()) return;
     this.startMission('sandbox', { preset: 'empty', formatId: 'damps', retro: true });
   }
 
@@ -6165,6 +6118,7 @@ class Game {
       const a = b.dataset.action;
       const on = (a === 'open-city' && this.state?.city) || (a === 'open-retro' && this.state?.retro) || (a === 'open-sandbox' && mid === 'sandbox' && !this.state?.city && !this.state?.retro) || (a === 'open-missions' && ['m1', 'm2', 'm3'].includes(mid));
       b.classList.toggle('active', on);
+      if (a === 'open-city' || a === 'open-retro') { const locked = !this._trainingComplete(); b.setAttribute('aria-disabled', String(locked)); b.title = locked ? `Завершите обучение: ${shiftsCompleted(this.progress)}/3 уровней` : 'Обучение завершено'; }
       if (a === 'open-sandbox') b.setAttribute('aria-pressed', String(mid === 'sandbox'));
     });
   }
@@ -6265,7 +6219,7 @@ class Game {
       this.updateMeters();
     });
     document.getElementById('restart-btn').addEventListener('click', () => {
-      this.state.retro ? this.openRetro() : this.startMission(this.state.missionId);
+      this.state.city ? this.openCity() : this.state.retro ? this.openRetro() : this.startMission(this.state.missionId);
       toast('Смена начата заново', 'ok');
     });
     document.getElementById('hint-btn').addEventListener('click', () => this.giveHint());
@@ -6381,8 +6335,7 @@ class Game {
     const band = sdrBandById(id);
     if (band.archive && !this.state?.retro) {
       this.audio.blip('warn');
-      if (this.startScreen) this.startScreen.openArchive();
-      else showFact('damps');
+      toast('Этот диапазон доступен только в ретро-режиме', 'info');
       return false;
     }
     const st = this.state;
@@ -6496,15 +6449,17 @@ class Game {
   }
 
   startMission(id, { silent = false, formatId = null, preset = 'pair', retro = false, city = false } = {}) {
+    if ((city || retro) && !this._requireTraining()) return;
     if (city && !this.cityTerrain) this.cityTerrain = new CityTerrain();
     this.terrain = city ? this.cityTerrain : this.trainingTerrain;
     this.mapView.terrain = this.terrain;
+    this.mapView.minZoom = city ? 0.12 : 1;
     if (city) this.mapView.showCity(); else this.mapView.resetView();
     this.clearTimers();
     closeModal();
     if (this.startScreen) this.startScreen.close({ silent: true });
     const baseMission = MISSIONS.find(m => m.id === id) || MISSIONS[0];
-    const mission = city ? { ...baseMission, level: 'ГОРОД', title: 'Владивосток · планирование сети', goal: 'Строй сеть по всему городу', coach: 'Выбери стандарт справа и поставь станцию на суше. Масштаб — колесом; перемещение — перетаскиванием.', tabs: [{ id: 'map', label: '🗺 Владивосток' }] } : baseMission;
+    const mission = city ? { ...baseMission, level: 'ГОРОД', title: 'Владивосток · планирование сети', goal: 'Строй сеть по всему городу', coach: 'Выбери стандарт справа и поставь станцию на суше. Масштаб — колесом; перемещение — перетаскиванием.', tabs: [{ id: 'map', label: '🗺 Владивосток' }] } : retro ? { ...baseMission, level: 'РЕТРО', title: 'Ретро-режим · история связи', goal: 'Построй сеть ретро-стандартов и телефонные линии', coach: 'Выбирай стандарты справа и ставь станции на полигоне. Телефонные линии подключаются отдельно.' } : baseMission;
     storage.set('efir_last_mission', mission.id);
     this.bsCounter = 0;
     this.logs = [];
@@ -6887,7 +6842,7 @@ class Game {
         ? (ev.qualPct < 85 ? 'Часть точек слышит только голосовую соту — добавь 4G/5G рядом' : `Спрос ~${ev.demandMbps || 0} из ${ev.capacityMbps || 0} Мбит/с широкополосной ёмкости`)
         : (ev.stations.some(s => s.overloaded && !formatFor(s).voiceOnly)
           ? `Широкополосная БС перегружена (${ev.demandMbps || 0}/${ev.capacityMbps || 0} Мбит/с) — 2-я БС, полоса шире или трафик ниже`
-          : '2G / D-AMPS несут голос и SMS, не интернет — переведи узел на 4G/5G или добавь широкополосную БС'),
+          : 'Голосовые стандарты несут голос и SMS, не интернет — переведи узел на 4G/5G или добавь широкополосную БС'),
         done: st.stations.length > 0 && ev.covPct >= 90 && ev.qualPct >= 85 && ev.capOk },
       { label: activeFx.length ? `Активно: ${activeFx.length} усл.` : 'Проведи эксперимент «что если?»', sub: activeFx.length ? activeFx.join(' · ') : 'Вкладка «Нагрузка и аварии»: трафик, точка репитера, погода, кран, свет, КСВ, оптика', done: activeFx.length > 0, current: activeFx.length === 0 },
     ];
@@ -7076,7 +7031,7 @@ class Game {
     const st = this.state, ev = st.evalRes;
     if (st.city) { this._renderCityTools(title, body); return; }
     const sel = ev.stations.find(s => s.id === st.selectedBsId) || null;
-    title.textContent = st.retro ? 'РЕТРО · СЕТЬ ПЕРВОЙ РЕЧКИ' : sandbox ? 'ПЕСОЧНИЦА · КОНСТРУКТОР СЕТИ' : 'АНТЕННЫ · УСТАНОВКА И НАСТРОЙКА';
+    title.textContent = st.retro ? 'РЕТРО · СЕТЬ ПЕРВОЙ РЕЧКИ' : sandbox ? 'ОБУЧЕНИЕ · КОНСТРУКТОР СЕТИ' : 'АНТЕННЫ · УСТАНОВКА И НАСТРОЙКА';
     let html = '';
 
     const renderAntennaPane = () => {
@@ -7395,7 +7350,7 @@ class Game {
         <div class="tool-group" aria-label="Масштаб карты" title="Колесо мыши или жест двумя пальцами — масштаб; перетаскивание — перемещение">
           <button class="tool-btn" data-map-zoom="out" aria-label="Отдалить карту" title="Отдалить">−</button>
           <button class="tool-btn" data-map-zoom="in" aria-label="Приблизить карту" title="Приблизить">＋</button>
-          <button class="tool-btn" data-map-zoom="city" title="Показать Владивосток целиком">Весь город</button>
+          ${st.city ? '<button class="tool-btn" data-map-zoom="city" title="Показать Владивосток целиком">Весь город</button>' : ''}
           <button class="tool-btn" data-map-zoom="reset" title="${st.city ? 'Приблизить Первую Речку' : 'Вернуться к учебному полигону'}">${st.city ? 'Первая Речка' : 'Полигон'}</button>
         </div>
         <div class="tool-group">
@@ -7594,7 +7549,7 @@ class Game {
     }
     const sch = ev.clusters.find(c => c.id === 'school'), fap = ev.clusters.find(c => c.id === 'fap');
     if (sch.centerRes.voiceOnly || fap.centerRes.voiceOnly || ev.qualPct < 40 && ev.covPct >= 85) {
-      return `2G / D-AMPS дают дальний голос и SMS, но качество данных ${ev.qualPct}%. Переключи ключевые опоры на 4G/5G в «3 · Диапазон» или добавь широкополосную БС у школы, ФАПа и ЖК.`;
+      return `Голосовые стандарты дают дальний голос и SMS, но качество данных ${ev.qualPct}%. Переключи ключевые опоры на 4G/5G в «3 · Диапазон» или добавь широкополосную БС у школы, ФАПа и ЖК.`;
     }
     if (!fap.ok) return `ФАП на востоке ещё закрыт: ${fap.centerRes.reason}. Гребень Сопки Ветров или восточная опора смотрят по обе стороны хребта.`;
     if (!sch.ok) return `Школе не хватает уверенного сигнала: ${sch.centerRes.reason}. Проверь западную сопку рядом со школой.`;
@@ -8113,7 +8068,7 @@ class Game {
       if (this.terrain.isWater(cx, cy)) { notes.push(`БС №${i + 1}: точка в бухте — пропущена`); continue; }
       if (accepted.some(a => Math.hypot(a.x - cx, a.y - cy) < 0.08)) { notes.push(`БС №${i + 1}: дублирует соседнюю точку — пропущена`); continue; }
       let fmt = formatById(e.formatId || 'lte1800');
-      if (fmt.archive && !unlocked) { fmt = formatById('lte1800'); dampsReplaced++; }
+      if (fmt.retro) { fmt = formatById('lte1800'); dampsReplaced++; }
       const pad = e.padId ? PADS.find(o => o.id === e.padId) : null;
       const mastH = Number(e.mastH) >= 35 ? 40 : 30;
       const forceType = e.forceType === 'rrl' || e.forceType === 'fiber' ? e.forceType : null;
@@ -8130,9 +8085,9 @@ class Game {
         batteryPct: Number.isFinite(Number(e.batteryPct)) ? clamp(Number(e.batteryPct), 0, 100) : 100,
       });
     }
-    if (dampsReplaced) notes.push(`D-AMPS ещё закрыт (${shiftsCompleted(this.progress)}/3 смен) — ${dampsReplaced} БС переведены на 4G 1800`);
+    if (dampsReplaced) notes.push(`Архивный формат недоступен на учебном полигоне — ${dampsReplaced} БС переведены на 4G 1800`);
     let nextFmt = formatById(data.nextFormatId || 'lte1800');
-    if (nextFmt.archive && !unlocked) nextFmt = formatById('lte1800');
+    if (nextFmt.retro) nextFmt = formatById('lte1800');
     let rpData = null;
     if (data.repeater && data.repeater.active !== false) {
       const rx = Number(data.repeater.x), ry = Number(data.repeater.y);
@@ -8215,7 +8170,7 @@ class Game {
         <label class="field-label" for="sb-import-text" style="margin-top:10px">2 · Или вставить JSON текстом</label>
         <textarea id="sb-import-text" class="sb-textarea mono" rows="9" spellcheck="false" placeholder='{"kind":"sandbox-layout","v":1,"stations":[…]}'></textarea>
         <div id="sb-import-err" class="info-box warn hidden" style="margin:8px 0 0"></div>
-        <div class="cat-note">Проверяются координаты (только суша), лимит до ${SANDBOX_MAX_STATIONS} БС и форматы. Если архивный <b>D-AMPS</b> ещё закрыт (нужно 3/3 смен), такие станции безопасно заменяются на 4G 1800.</div>`,
+        <div class="cat-note">Проверяются координаты (только суша), лимит до ${SANDBOX_MAX_STATIONS} БС и форматы. Архивные форматы на учебном полигоне заменяются на 4G 1800.</div>`,
       actions: [
         { label: 'Отмена', kind: 'btn-ghost', onClick: () => closeModal() },
         {
@@ -8319,14 +8274,14 @@ class Game {
     const grade = pts >= 360 ? 'S' : (pts >= 300 ? 'A' : (pts >= 235 ? 'B' : 'C'));
     const stars = grade === 'S' || grade === 'A' ? 3 : (grade === 'B' ? 2 : 1);
     const rankTitle = { S: 'Ведущий инженер эфира', A: 'Инженер сети связи', B: 'Инженер-стажёр сети', C: 'Техник полевой группы' }[grade];
-    const wasDamps = isDampsUnlocked(this.progress);
+    const wasComplete = this._trainingComplete();
     if (!opts.noSave) {
       const prev = this.progress[st.missionId] || { stars: 0, points: 0 };
       this.progress[st.missionId] = { stars: Math.max(prev.stars, stars), points: Math.max(prev.points, pts) };
       storage.set('efir_progress_v1', this.progress);
     }
-    const unlockDamps = !opts.noSave && !wasDamps && isDampsUnlocked(this.progress);
-    if (unlockDamps) this.log('Архив частот: все 3 смены пройдены — открыт ретро-формат D-AMPS 800/1900 МГц', 'ok');
+    const unlockedModes = !opts.noSave && !wasComplete && this._trainingComplete();
+    if (unlockedModes) this.log('Обучение завершено: открыты Владивосток и ретро-режим', 'ok');
     const shareText = `Signal Engineer — ${st.mission.title}\nРанг: ${rankTitle} (${grade} · ${pts} баллов)\n${opts.insight}\nВызов: ${opts.challenge}\n#СвязьВИгре #Т2 #Школа21Приморье`;
     this.audio.blip('ok');
     const nextMission = opts.nextId ? MISSIONS.find(m => m.id === opts.nextId) : null;
@@ -8343,16 +8298,17 @@ class Game {
       careerTitle: opts.careerTitle, careerText: opts.careerText, careerStudy: opts.careerStudy,
       insight: opts.insight, challenge: opts.challenge, role: opts.roleLine,
       accent: '#e8edf2',
-      unlockDamps,
+      unlockedModes: this._trainingComplete() && ['m1', 'm2', 'm3'].includes(st.missionId),
       stats: st.missionId === 'm3'
         ? [['Дел раскрыто', `${st.caseState.resolved.length}/3`], ['Ложных ходов', String(st.caseState.wrongTries)], ['Время смены', fmtTime(st.elapsed)]]
         : [['Покрытие', `${st.evalRes.covPct}%`], ['Качество', `${st.evalRes.qualPct}%`], ['Остаток б.', String(Math.max(0, st.mission.budget - this.spent()))]],
       shareText,
-      nextLabel: opts.nextLabel,
-      onNext: nextMission ? () => this.startMission(nextMission.id) : null,
+      nextLabel: st.missionId === 'm3' ? (this._trainingComplete() ? '🗺 Играть · Владивосток →' : '▶ Продолжить обучение →') : opts.nextLabel,
+      onNext: st.missionId === 'm3' ? (this._trainingComplete() ? () => this.openCity() : () => this.startMission(['m1', 'm2', 'm3'].find(id => !(this.progress[id] && this.progress[id].stars > 0)))) : (nextMission ? () => this.startMission(nextMission.id) : null),
       onReplay: () => this.startMission(st.missionId),
       onMissions: () => this.openMissions({ canClose: true }),
-      onSandbox: () => this.tryFormatFromMonitor('damps'),
+      onRetro: () => this.openRetro(),
+      onCity: () => this.openCity(),
     });
   }
 
@@ -8475,7 +8431,7 @@ class Game {
       }
       // Archive D-AMPS 800/1900: hidden until all 3 shifts are done (same lock as BS placement).
       const on = onlineFmt('damps');
-      if (!on && !isDampsUnlocked(this.progress)) return { signals: [], noiseDbm: -106 };
+      if (!st?.retro) return { signals: [], noiseDbm: -106 };
       signals.push({ id: 'da1', kind: 'damps', audioKind: 'damps', own: on, tag: 'D-AMPS', fcMHz: 880.3, bwMHz: 0.06, levelDbm: on ? -75 : -81, label: on ? 'D-AMPS · наша БС' : 'D-AMPS · архивный канал' });
       signals.push({ id: 'da0', kind: 'damps', audioKind: 'damps', own: on, tag: 'DCC', fcMHz: 879.2, bwMHz: 0.06, levelDbm: on ? -79 : -85, label: 'D-AMPS · цифровой контроль' });
       signals.push({ id: 'da2', kind: 'damps', audioKind: 'damps', own: false, tag: 'TDMA', fcMHz: 881.1, bwMHz: 0.06, levelDbm: on ? -81 : -86, label: 'TDMA слот' });
@@ -8570,7 +8526,7 @@ class Game {
             '3500': '<b>3500 МГц · широкая несущая 5G NR n78 + пунктир SSB.</b> Максимум ёмкости там, куда достаёт луч; дождь и мокрый снег заметнее съедают запас.',
             '800': '<b>800 МГц · архив D-AMPS (IS-54/136).</b> Узкие TDMA-каналы 30 кГц: цифровой голос и SMS ранней сотовой эпохи Приморья, без современного мобильного интернета.',
           };
-          const extra = (bandId === '800' && !isDampsUnlocked(this.progress)) ? '<b>Ниже 910 МГц — край обзора.</b> Архивные несущие D-AMPS 800/1900 открываются после 3/3 смен.' : byBand[bandId];
+          const extra = (bandId === '800' && !this.state.retro) ? '<b>Ниже 910 МГц — край обзора.</b> Здесь нет доступных современных диапазонов.' : byBand[bandId];
           note.innerHTML = `${extra}<br><span class="dim">Учебная модель эфира и синтез тембра по вашим БС и сетям района — не запись реальной сети оператора. Прослушка VFO при старте замьючена.</span>`;
         }
       }
