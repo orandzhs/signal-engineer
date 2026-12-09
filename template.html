@@ -1,0 +1,265 @@
+<!doctype html>
+<!--
+  SPDX-License-Identifier: AGPL-3.0-or-later
+  SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
+  Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE and NOTICE.
+  Corresponding Source: src/, template.html, build.mjs, package.json (build: node build.mjs).
+-->
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0e12">
+  <title>Signal Engineer — 2D игра о профессии телеком-инженера · Приморье × Т2</title>
+  <link rel="stylesheet" href="./src/styles.css">
+</head>
+<body>
+  <div id="app" class="app" data-accent="white" data-mobile-dock="center">
+    <header id="menubar" class="menubar">
+      <button class="brand" id="brand-btn" title="Стартовый экран и монитор диапазонов">
+        <span class="brand-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <span class="brand-name">Signal <span class="brand-sub">Engineer</span></span>
+      </button>
+      <nav class="menu-items" aria-label="Главное меню">
+        <button class="menu-btn" data-action="open-start">⌂ Старт</button>
+        <button class="menu-btn" data-action="open-missions">▦ Уровни</button>
+        <button class="menu-btn menu-btn-sandbox" data-action="open-sandbox" title="Песочница: до 6 БС без потолка сметы, нагрузка, репитер на карте, сохранение">◮ Песочница</button>
+        <button class="menu-btn menu-btn-learn" data-action="open-training">▶ Обучение</button>
+        <button class="menu-btn" data-action="open-help">? Как играть</button>
+        <button class="menu-btn" data-action="open-career">▤ Профессия</button>
+        <button class="menu-btn" data-action="open-pitch">О проекте</button>
+      </nav>
+      <div class="menu-spacer"></div>
+      <div class="menu-status">
+        <button id="accent-btn" class="pill pill-t2" title="Монохромная тема / высокий контраст">Монохром</button>
+        <div class="ui-size" role="group" aria-label="Масштаб интерфейса">
+          <button id="ui-zoom-out" class="icon-btn" title="Уменьшить интерфейс">A−</button>
+          <button id="ui-zoom-label" class="icon-btn mono" title="Переключить масштаб интерфейса">115%</button>
+          <button id="ui-zoom-in" class="icon-btn" title="Увеличить интерфейс">A+</button>
+        </div>
+        <span id="clock-label" class="mono dim">08.12 · Владивосток</span>
+        <button id="audio-btn" class="icon-btn" title="Звуки пульта (M) · прослушка эфира включается отдельно у SDR">Звук: выкл</button>
+        <button id="restart-btn" class="icon-btn" title="Начать текущий уровень заново">↺</button>
+      </div>
+    </header>
+
+    <div id="workspace" class="workspace">
+      <!-- Left: SDR++ signature visual, kept deliberately simple -->
+      <aside id="left-dock" class="dock dock-left" aria-label="Радиоприёмник SDR">
+        <section class="module module-sdr">
+          <div class="module-head">
+            <span class="module-dot live"></span>РАДИОЭФИР · SDR
+            <span class="module-head-right mono" id="sdr-band-label">1800 МГц</span>
+          </div>
+          <div class="sdr-box">
+            <div class="sdr-bands" id="sdr-bands" role="group" aria-label="Диапазон обзора SDR"></div>
+            <canvas id="spectrum-mini" class="spectrum-mini" title="Потяни по спектру, чтобы навести приёмник на сигнал"></canvas>
+            <div class="sdr-tune-row">
+              <button id="tune-left" class="tune-btn" title="Чуть левее по частоте">◀</button>
+              <div class="vfo-readout">
+                <div id="vfo-label" class="vfo-freq mono">1805.200 <small>МГц</small></div>
+                <div id="vfo-caption" class="vfo-caption">Частота приёмника · тяни по спектру</div>
+              </div>
+              <button id="tune-right" class="tune-btn" title="Чуть правее по частоте">▶</button>
+            </div>
+            <div class="sdr-actions">
+              <button id="snap-signal-btn" class="mini-btn">◎ Навести на пик</button>
+              <button id="zoom-out-btn" class="mini-btn" title="Шире обзор частот">−</button>
+              <button id="zoom-in-btn" class="mini-btn" title="Ближе рассмотреть пик">＋</button>
+              <button id="mark-peak-btn" class="mini-btn accent hidden">⌖ Это помеха!</button>
+            </div>
+            <div class="sdr-rx">
+              <button type="button" id="sdr-audio-btn" class="mini-btn rx-btn" aria-pressed="false" title="Слушать текущую частоту VFO · при запуске замьючено">
+                <span class="rx-ico" aria-hidden="true"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.2v3.6h2.6L8.5 12V4L5.1 6.2H2.5Z"/><path d="M11 6.3l3 3.4M14 6.3l-3 3.4"/></svg></span><span id="sdr-audio-label">Прослушка: мьют</span>
+              </button>
+              <div id="sdr-audio-sub" class="sdr-rx-sub">Звук VFO выключен · включается кнопкой</div>
+            </div>
+            <div class="signal-card">
+              <div class="meter-line"><span>Уровень сигнала</span><span id="smeter-val" class="mono val">— dBm</span></div>
+              <div class="meter"><div id="smeter-fill" class="meter-fill"></div></div>
+              <div class="meter-line second"><span>Чистота эфира <span class="hint" data-tip="SNR: насколько полезный сигнал громче помех. «Палки» могут быть полными, а интернет всё равно не работать.">?</span></span><span id="snr-val" class="val">—</span></div>
+              <div class="meter snr"><div id="snr-fill" class="meter-fill"></div></div>
+              <div id="sdr-verdict" class="sdr-verdict">Эфир спокоен</div>
+            </div>
+            <div id="sdr-signals" class="sdr-siglist" aria-label="Сигналы в текущем диапазоне"></div>
+            <div class="sdr-foot">
+              <span class="dim">Подсветка водопада:</span>
+              <div class="swatches" role="group" aria-label="Палитра водопада">
+                <button class="swatch active" data-cmap="graphite" style="--sw:linear-gradient(90deg,#0c1015,#2c3642,#8b9aa9,#edf2f7)" title="Графит · спокойный контраст от шума"></button>
+                <button class="swatch" data-cmap="phosphor" style="--sw:linear-gradient(90deg,#0b110e,#1e3a2d,#5f9478,#d5e8dc)" title="Фосфор · приглушённый зелёный"></button>
+                <button class="swatch" data-cmap="amber" style="--sw:linear-gradient(90deg,#100e0a,#3a2e1c,#9c7e45,#eadbb8)" title="Янтарь · тёплый приборный"></button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="module" id="sdr-note-module">
+          <div class="module-head"><span class="module-dot"></span>ЧТО Я ВИЖУ В ЭФИРЕ</div>
+          <div id="sdr-note" class="module-body sdr-note">
+            <b>Верх — спектр</b> (сейчас), <b>низ — «водопад»</b> (ровно последние 4 с). Яркость отсчитывается от шумовой дорожки.<br>
+            <span class="dim">Учебная модель эфира по состоянию ваших БС, не запись реальной сети оператора.</span>
+          </div>
+        </section>
+
+        <section class="module" id="legend-module">
+          <div class="module-head"><span class="module-dot"></span>ПОДСКАЗКА НА КАРТЕ</div>
+          <div class="module-body legend-list">
+            <div><i class="lg lg-good"></i>Уверенная связь сети</div>
+            <div><i class="lg lg-weak"></i>Слабый сигнал на границе</div>
+            <div><i class="lg lg-none"></i>Помеха / нет устойчивой связи</div>
+            <div><i class="lg lg-hill"></i>Сопка — закрывает луч за собой</div>
+            <button class="mini-btn" data-action="why-colors" style="margin-top:6px">Почему сигнал не везде проходит?</button>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Center: main 2D scene -->
+      <main id="center-stage" class="center-stage">
+        <div class="hud-top">
+          <div class="hud-goal">
+            <span id="hud-level" class="hud-level mono">УРОВЕНЬ 1</span>
+            <div>
+              <div id="hud-title" class="hud-title">Собери базовую станцию</div>
+              <div id="hud-goal" class="hud-sub">Запусти связь вокруг сопки</div>
+            </div>
+          </div>
+          <div class="hud-stats">
+            <div class="stat" title="Доля абонентов с уверенным сигналом"><span class="stat-ico"><svg viewBox="0 0 16 16" fill="none"><rect x="2" y="10" width="2.4" height="4" rx=".6" fill="currentColor"/><rect x="6" y="7" width="2.4" height="7" rx=".6" fill="currentColor"/><rect x="10" y="4" width="2.4" height="10" rx=".6" fill="currentColor" opacity=".85"/><rect x="13.5" y="1.5" width="1.5" height="12.5" rx=".6" fill="currentColor" opacity=".6"/></svg></span><div><small>Покрытие</small><b id="hud-cov" class="mono">0%</b></div></div>
+            <div class="stat" title="Доля абонентов без мешающих помех"><span class="stat-ico"><svg viewBox="0 0 16 16" fill="none"><path d="M8 1.5l1.7 4.8 4.8 1.7-4.8 1.7L8 14.5 6.3 9.7 1.5 8l4.8-1.7L8 1.5z" stroke="currentColor" stroke-width="1.2" fill="currentColor" fill-opacity=".25"/></svg></span><div><small>Качество</small><b id="hud-sinr" class="mono">—</b></div></div>
+            <div class="stat" title="Свободные средства смены"><span class="stat-ico"><svg viewBox="0 0 16 16" fill="none"><rect x="1.5" y="3.5" width="13" height="9.5" rx="1.5" stroke="currentColor" stroke-width="1.3"/><path d="M2 6.5h12" stroke="currentColor" stroke-width="1.4"/><path d="M4 10h3" stroke="currentColor" stroke-width="1.2"/></svg></span><div><small id="hud-budget-k">Бюджет</small><b id="hud-budget" class="mono">95</b></div></div>
+            <div class="stat hidden" id="hud-batt-stat" title="Резерв аккумуляторов или время до проверки"><span class="stat-ico"><svg viewBox="0 0 16 16" fill="none"><rect x="2" y="4" width="11" height="8" rx="1.2" stroke="currentColor" stroke-width="1.3"/><path d="M14.5 6.5v3" stroke="currentColor" stroke-width="1.6"/><rect x="4" y="6" width="6.5" height="4" fill="currentColor"/></svg></span><div><small id="hud-batt-k">АКБ</small><b id="hud-batt" class="mono">—</b></div></div>
+          </div>
+        </div>
+
+        <div id="stage-tabs" class="stage-tabs" role="tablist"></div>
+
+        <div id="viewport" class="viewport">
+          <canvas id="main-canvas" tabindex="0" aria-label="Игровое поле"></canvas>
+          <div id="canvas-toolbar" class="canvas-toolbar"></div>
+          <section id="map-bs-popover" class="map-bs-popover hidden" aria-label="Установка и настройка антенн выбранной станции"></section>
+          <div id="hover-readout" class="hover-readout hidden"></div>
+          <div id="big-callout" class="big-callout hidden"></div>
+        </div>
+
+        <div class="bottom-bar">
+          <div id="coach-card" class="coach-inline">
+            <div class="coach-avatar" aria-hidden="true">ТМ</div>
+            <div class="coach-text">
+              <div class="coach-name">Тимур · наставник <button id="hint-btn" class="link-btn">💡 Подсказка</button></div>
+              <div id="coach-msg">Выбери деталь справа — я покажу, куда её поставить.</div>
+            </div>
+          </div>
+          <div id="stage-actions" class="stage-actions"></div>
+        </div>
+      </main>
+
+      <!-- Right: one task + big friendly action cards -->
+      <aside id="right-dock" class="dock dock-right" aria-label="Задача и действия">
+        <section class="module" id="mod-task">
+          <div class="module-head"><span class="module-dot accent"></span>ЗАДАЧА<span id="task-progress-label" class="module-head-right mono">0/3</span></div>
+          <div id="task-body" class="module-body"></div>
+        </section>
+        <section class="module module-grow" id="mod-tools">
+          <div class="module-head"><span class="module-dot"></span><span id="tools-title">ДЕЙСТВИЯ</span></div>
+          <div id="tools-body" class="module-body"></div>
+        </section>
+        <section class="module" id="mod-log">
+          <div class="module-head"><span class="module-dot live"></span>РАДИООБМЕН И СОБЫТИЯ<button id="why-btn" class="module-link" title="Показать простое объяснение расчётов">Почему так?</button></div>
+          <div id="log-body" class="log-body" aria-live="polite"></div>
+        </section>
+      </aside>
+    </div>
+
+    <nav id="mobile-nav" class="mobile-nav" aria-label="Панели">
+      <button data-dock="left">∿ Эфир</button>
+      <button data-dock="center" class="active">▦ Игра</button>
+      <button data-dock="right">⚙ Задача</button>
+      <button data-action="open-training">▶ Учёба</button>
+      <button data-action="open-help" aria-label="Как играть">?</button>
+    </nav>
+
+    <!-- Title screen: «СЕВЕР // T2» monitor concept unified into calm monochrome Tele2, static backdrop + framed monitor -->
+    <section id="start-screen" class="start-screen hidden" aria-label="Signal Engineer — стартовый экран и монитор диапазонов">
+      <canvas id="start-waterfall" class="start-waterfall" aria-hidden="true"></canvas>
+      <div class="start-scroll">
+        <header class="start-topbar">
+          <div class="st-brand">
+            <span class="st-mark" aria-hidden="true">
+              <svg viewBox="0 0 18 18" width="18" height="18" fill="none"><circle cx="9" cy="9" r="5.1" stroke="currentColor" stroke-width="1.1"/><circle cx="9" cy="9" r="1.4" fill="currentColor"/><path d="M9 1v3M9 14v3M1 9h3m10 0h3" stroke="currentColor" stroke-width=".9"/></svg>
+            </span>
+            <div><b>SIGNAL <span>ENGINEER</span></b><small>ПРИМОРЬЕ // T2 · ПУЛЬТ ИНЖЕНЕРА СВЯЗИ</small></div>
+          </div>
+          <div class="st-live mono"><i></i>ВЛАДИВОСТОК · БУХТОВО · SIM</div>
+          <div class="st-top-actions">
+            <button type="button" id="start-damps-pill" class="st-archive-pill mono" title="Архив частот D-AMPS">D-AMPS · 0/3 СМЕН</button>
+            <span id="start-clock" class="mono dim">00:00:00 UTC</span>
+            <button type="button" id="start-sound" class="st-icon-btn">Звук: выкл</button>
+            <button type="button" id="start-settings-btn" class="st-icon-btn st-gear" aria-label="Настройки приёмника" title="Настройки приёмника">
+              <svg viewBox="0 0 16 16" width="15" height="15" fill="none"><path d="M6.4 1.8h3.2l.5 1.7 1.3.7 1.7-.5 1.6 2.8-1.2 1.3v1.5l1.2 1.3-1.6 2.8-1.7-.5-1.3.7-.5 1.7H6.4l-.5-1.7-1.3-.7-1.7.5-1.6-2.8 1.2-1.3V7.8L1.3 6.5l1.6-2.8 1.7.5 1.3-.7.5-1.7Z" stroke="currentColor" stroke-width="1"/><circle cx="8" cy="8.5" r="2.2" stroke="currentColor" stroke-width="1"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="start-main">
+          <div class="start-hero">
+            <div class="st-eyebrow mono">СВЯЗЬ В ИГРЕ <span>/</span> ШКОЛА 21 ПРИМОРЬЕ × T2 <span>/</span> 9–11 КЛАССЫ</div>
+            <div class="st-gametitle">Signal <span>Engineer</span></div>
+            <h1 class="st-title">СВЯЗЬ<br>НЕ ДОЛЖНА<br><span>МОЛЧАТЬ.</span></h1>
+            <p class="st-lead">Собери базовую станцию, проведи устойчивую связь школе и ФАПу среди приморских сопок и раскрой три ночные аварии по спектру, створу радиомоста и OTDR. <strong>Ставь БС разных форматов — 2G, 3G, 4G и 5G,</strong> а после полного прохождения откроется архивный <strong class="st-amber">D-AMPS</strong>.</p>
+            <div class="st-actions">
+              <button type="button" id="start-primary" class="btn btn-accent btn-big">▶ Начать · Уровень 1</button>
+              <button type="button" id="start-continue" class="btn btn-ghost btn-big">▣ В пульт</button>
+            </div>
+            <div class="st-subactions">
+              <button type="button" id="start-training" class="btn btn-primary btn-small">▶ Обучение · 9–11 классы</button>
+              <button type="button" id="start-levels" class="btn btn-ghost btn-small">▦ Уровни</button>
+              <button type="button" id="start-sandbox" class="btn btn-ghost btn-small">◮ Песочница</button>
+              <button type="button" id="start-career" class="btn btn-ghost btn-small">▤ Профессия</button>
+              <button type="button" id="start-help" class="btn btn-ghost btn-small">? Как играть</button>
+            </div>
+            <div class="st-keyhint mono"><kbd>ENTER</kbd> В ПУЛЬТ <kbd>ESC</kbd> <span id="start-esc-hint">ЗАКРЫТЬ ОКНО</span></div>
+            <div id="start-progress" class="st-progress" aria-label="Прогресс смен и архив D-AMPS"></div>
+          </div>
+
+          <section class="st-analyzer" aria-label="Монитор сотовых частот">
+            <div class="st-panel-head">
+              <span class="mono">МОНИТОР СОТОВОЙ СЕТИ <small>— T2 / RX · БУХТОВО</small></span>
+              <span class="st-scan mono"><i></i>СКАН · DEMO</span>
+            </div>
+            <div class="st-chart">
+              <canvas id="start-spectrum" aria-label="Симуляция спектра сотовых диапазонов 700–3800 МГц"></canvas>
+              <span class="st-chart-label mono">УРОВЕНЬ ПРИЁМА / dBm</span>
+              <span id="start-peak-label" class="st-peak mono">МАРКЕР · 1800 МГц</span>
+            </div>
+            <div class="st-scale mono" aria-hidden="true">
+              <span style="left:0%">700 МГц</span><span style="left:10%">900</span><span style="left:38%">1800</span><span style="left:50%">2100</span><span style="left:66%">2600</span><span style="left:90%;transform:translateX(-78%)">3500</span><span style="left:100%">3800</span>
+            </div>
+            <div id="start-bands" class="st-bands" role="group" aria-label="Формат и диапазон базовой станции"></div>
+            <div class="st-note">Учебная симуляция спектра, не эфирные данные оператора. Выбранный формат можно сразу поставить на карте.</div>
+            <div class="st-tuner">
+              <div><small class="mono dim">ВЫБРАННЫЙ ФОРМАТ</small><div id="start-freq" class="st-freq mono">1800 <small>МГц</small></div></div>
+              <div class="st-tuner-status"><b id="start-status" class="mono">4G · LTE · B3</b><span id="start-detail" class="mono">ПРИЁМ · 1805–1880 МГц</span></div>
+            </div>
+            <p id="start-role" class="st-role"></p>
+            <button type="button" id="start-try-format" class="btn btn-primary btn-block">◮ Испытать формат на карте →</button>
+          </section>
+        </div>
+
+        <footer class="start-footer mono">
+          <div class="st-foot-links">
+            <button type="button" id="start-archive">АРХИВ ЧАСТОТ</button>
+            <button type="button" id="start-pitch">О ПРОЕКТЕ</button>
+            <button type="button" id="start-crt" aria-pressed="false">ЛИНИИ ЭЛТ: ВЫКЛ</button>
+            <button type="button" id="start-close-link" class="hidden">ВЕРНУТЬСЯ В СМЕНУ →</button>
+          </div>
+          <div class="st-build">SIGNAL ENGINEER · OFFLINE SINGLE-FILE <span>/</span> 08.12.2026</div>
+        </footer>
+      </div>
+    </section>
+
+    <div id="modal-root"></div>
+    <div id="toast-root" class="toast-root"></div>
+  </div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

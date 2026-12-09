@@ -1,0 +1,592 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
+// Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
+
+// 2D coastal map renderer: calm neutral-graphite hillshade + contours, quiet RF overlay, houses with bars.
+import { WORLD, PADS, CORE, ROADS, BUILDINGS, HOUSES, CLUSTERS, coastY } from './terrain.js';
+import { formatFor } from './data.js';
+import { clamp, lerp, rad, dirVec, wrap180, bearingDeg } from './utils.js';
+
+const SCALE = 7; // offscreen px per 50 m cell -> 840 x 630
+
+export class MapView {
+  constructor(terrain) {
+    this.terrain = terrain;
+    this.base = null;
+    this.heat = document.createElement('canvas');
+    this.heat.width = WORLD.nx; this.heat.height = WORLD.ny;
+    this.heatKey = '';
+    this.box = { x: 0, y: 0, w: 1, h: 1, s: 1 };
+    this.hover = null;
+    this.particles = [];
+    this.cars = [0.08, 0.31, 0.57, 0.82];
+    this._buildBase();
+  }
+
+  _buildBase() {
+    const c = document.createElement('canvas');
+    c.width = WORLD.nx * SCALE; c.height = WORLD.ny * SCALE;
+    const ctx = c.getContext('2d');
+    const t = this.terrain;
+    const img = ctx.createImageData(c.width, c.height);
+    for (let py = 0; py < c.height; py++) {
+      for (let px = 0; px < c.width; px++) {
+        const x = (px + 0.5) / c.width * WORLD.w;
+        const y = (py + 0.5) / c.height * WORLD.h;
+        const h = t.height(x, y);
+        const idx = (py * c.width + px) * 4;
+        if (h <= 0 || y > coastY(x)) {
+          const depth = clamp((y - coastY(x)) / 0.7, 0, 1);
+          img.data[idx] = 11 + (1 - depth) * 6;
+          img.data[idx + 1] = 16 + (1 - depth) * 8;
+          img.data[idx + 2] = 22 + (1 - depth) * 10;
+        } else {
+          const hx = t.height(x + 0.03, y) - t.height(x - 0.03, y);
+          const hy = t.height(x, y + 0.03) - t.height(x, y - 0.03);
+          const shade = clamp(0.88 + (-hx * 0.9 - hy * 0.7) * 0.08, 0.66, 1.24);
+          const e = clamp(h / 115, 0, 1);
+          const land = t.landAt(x, y);
+          let r = lerp(26, 70, e), g = lerp(30, 74, e), b = lerp(33, 76, e);
+          if (land === 2) { r = lerp(22, 44, e); g = lerp(29, 52, e); b = lerp(28, 48, e); }
+          else if (land === 3) { r += 7; g += 7; b += 8; }
+          else if (land === 5) { r += 10; g += 12; b += 15; }
+          const cm = ((h % 12) + 12) % 12;
+          const gradMag = Math.hypot(hx, hy) / 0.06;
+          const contour = cm < Math.max(0.35, gradMag * 0.012) ? 11 : 0;
+          img.data[idx] = clamp(r * shade + contour, 0, 255);
+          img.data[idx + 1] = clamp(g * shade + contour, 0, 255);
+          img.data[idx + 2] = clamp(b * shade + contour, 0, 255);
+        }
+        img.data[idx + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+
+    // Quiet coastline
+    ctx.strokeStyle = 'rgba(185,200,215,.32)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (let i = 0; i <= 120; i++) {
+      const x = i / 120 * WORLD.w, y = coastY(x);
+      const px = x / WORLD.w * c.width, py = y / WORLD.h * c.height;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+
+    // Forest tree marks
+    ctx.fillStyle = 'rgba(150,172,160,.24)';
+    for (let j = 1; j < WORLD.ny; j += 2) for (let i = 1; i < WORLD.nx; i += 2) {
+      if (t.land[j * WORLD.nx + i] !== 2) continue;
+      const px = i * SCALE + ((j * 7) % 5), py = j * SCALE + ((i * 3) % 5);
+      ctx.beginPath(); ctx.moveTo(px, py - 3); ctx.lineTo(px - 2.4, py + 2); ctx.lineTo(px + 2.4, py + 2); ctx.fill();
+    }
+    this.base = c;
+  }
+
+  layout(w, h) {
+    const padX = 14, padTop = 40, padBot = 16;
+    const s = Math.min((w - padX * 2) / WORLD.w, (h - padTop - padBot) / WORLD.h);
+    const bw = WORLD.w * s, bh = WORLD.h * s;
+    this.box = { x: (w - bw) / 2, y: padTop + Math.max(0, (h - padTop - padBot - bh) / 2), w: bw, h: bh, s };
+    return this.box;
+  }
+
+  toScreen(x, y) { return { x: this.box.x + x * this.box.s, y: this.box.y + y * this.box.s }; }
+  toWorld(px, py) { return { x: (px - this.box.x) / this.box.s, y: (py - this.box.y) / this.box.s }; }
+  freePadPoints(state) {
+    const stations = state.evalRes ? state.evalRes.stations : state.stations;
+    return PADS.filter(pad => !stations.some(s => Math.hypot(s.x - pad.x, s.y - pad.y) < 0.08)).map(pad => this.toScreen(pad.x, pad.y));
+  }
+
+  _updateHeat(evalRes, mode) {
+    const key = `${mode}|${evalRes ? evalRes.stations.map(s => `${s.id}:${s.online}:${s.overloaded}:${s.loadMbps}`).join(',') : 'none'}|${evalRes ? evalRes.stamp : ''}`;
+    if (key === this.heatKey) return;
+    this.heatKey = key;
+    const ctx = this.heat.getContext('2d');
+    const img = ctx.createImageData(WORLD.nx, WORLD.ny);
+    if (evalRes && evalRes.stations.some(s => s.online)) {
+      for (let idx = 0; idx < evalRes.grid.length; idx++) {
+        const g = evalRes.grid[idx];
+        if (!g) continue;
+        let r = 0, gg = 0, b = 0, a = 0;
+        const gMin = g.link && g.link.minRsrp != null ? g.link.minRsrp : -108;
+        if (mode === 'quality') {
+          if (g.rsrp < gMin - 4) { r = 150; gg = 160; b = 170; a = 22; }
+          else if (g.sinr >= 12) { r = 150; gg = 208; b = 180; a = 104; }
+          else if (g.sinr >= 3) { r = 125; gg = 180; b = 156; a = 90; }
+          else if (g.sinr >= -3) { r = 205; gg = 168; b = 95; a = 90; }
+          else { r = 217; gg = 130; b = 95; a = 100; }
+        } else if (g.status === 'jammed') { r = 217; gg = 130; b = 95; a = 108; }
+        else if (g.rsrp >= -92 && g.sinr >= 3) { r = 165; gg = 210; b = 190; a = 96; }
+        else if (g.rsrp >= -102 && g.sinr >= -3) { r = 140; gg = 185; b = 165; a = 84; }
+        else if (g.rsrp >= gMin && g.sinr >= -3) { r = 205; gg = 168; b = 95; a = 78; }
+        else if (g.rsrp >= gMin - 5) { r = 175; gg = 145; b = 85; a = 48; }
+        else { r = 140; gg = 150; b = 160; a = 22; }
+        img.data[idx * 4] = r; img.data[idx * 4 + 1] = gg; img.data[idx * 4 + 2] = b; img.data[idx * 4 + 3] = a;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
+  draw(ctx, w, h, state, tSec) {
+    const b = this.layout(w, h);
+    ctx.fillStyle = '#0b0e12';
+    ctx.fillRect(0, 0, w, h);
+    // Frame shadow + base
+    ctx.save();
+    ctx.beginPath(); ctx.rect(b.x, b.y, b.w, b.h); ctx.clip();
+    ctx.drawImage(this.base, b.x, b.y, b.w, b.h);
+
+    // Subtle km grid
+    ctx.strokeStyle = 'rgba(255,255,255,.045)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= WORLD.w; x += 1) { const p = this.toScreen(x, 0); ctx.beginPath(); ctx.moveTo(p.x, b.y); ctx.lineTo(p.x, b.y + b.h); ctx.stroke(); }
+    for (let y = 0; y <= WORLD.h; y += 1) { const p = this.toScreen(0, y); ctx.beginPath(); ctx.moveTo(b.x, p.y); ctx.lineTo(b.x + b.w, p.y); ctx.stroke(); }
+
+    // Static water lines + moored boat: no shimmer or moving traffic in the periphery.
+    ctx.strokeStyle = 'rgba(170,190,210,.07)';
+    for (let k = 0; k < 6; k++) {
+      const yy = 3.86 + k * 0.11;
+      ctx.beginPath();
+      let pen = false;
+      for (let i = 0; i <= 60; i++) {
+        const x = i / 60 * WORLD.w;
+        const y = yy + Math.sin(x * 5 + k) * 0.010;
+        if (y < coastY(x) + 0.06) { pen = false; continue; }
+        const p = this.toScreen(x, y);
+        if (!pen) { ctx.moveTo(p.x, p.y); pen = true; } else ctx.lineTo(p.x, p.y);
+      }
+      ctx.stroke();
+    }
+    const boatX = 3.35, boatY = Math.min(4.35, coastY(boatX) + 0.24);
+    const bp = this.toScreen(boatX, boatY);
+    ctx.fillStyle = '#aebbc8'; ctx.fillRect(bp.x - 3, bp.y - 1, 7, 2.5);
+
+    // Coverage heatmap
+    const evalRes = state.evalRes;
+    if (state.overlay !== 'terrain') {
+      this._updateHeat(evalRes, state.overlay || 'coverage');
+      ctx.save();
+      ctx.imageSmoothingEnabled = true;
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 0.52;
+      ctx.drawImage(this.heat, b.x, b.y, b.w, b.h);
+      ctx.restore();
+    }
+
+    // Roads (static)
+    for (const line of ROADS) {
+      ctx.beginPath();
+      line.forEach(([x, y], i) => { const p = this.toScreen(x, y); if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); });
+      ctx.strokeStyle = 'rgba(10,13,17,.82)'; ctx.lineWidth = Math.max(3, b.s * 0.035); ctx.stroke();
+      ctx.strokeStyle = '#56616d'; ctx.lineWidth = Math.max(1.3, b.s * 0.018); ctx.stroke();
+    }
+
+    // Backhaul links
+    const stations = evalRes ? evalRes.stations : state.stations;
+    for (const s of stations) {
+      if (!s.backhaul) continue;
+      const bh = s.backhaul;
+      const from = this.toScreen(s.x, s.y);
+      const target = bh.targetId === 'core' ? CORE : stations.find(o => o.id === bh.targetId);
+      if (!target) continue;
+      const to = this.toScreen(target.x, target.y);
+      const ok = bh.ok && s.online;
+      ctx.save();
+      ctx.strokeStyle = ok ? (bh.type === 'rrl' ? 'rgba(215,225,235,.75)' : 'rgba(130,190,165,.8)') : 'rgba(212,118,116,0.748)';
+      ctx.lineWidth = bh.type === 'rrl' ? 1.6 : 2.2;
+      ctx.setLineDash(bh.type === 'rrl' ? [6, 5] : []);
+      ctx.lineDashOffset = 0;
+      if (bh.type === 'fiber') {
+        // Draw along road spine for visual honesty.
+        const pts = [[target.x, target.y], ...ROADS[0].filter(([rx]) => rx > Math.min(s.x, target.x) && rx < Math.max(s.x, target.x)), [s.x, s.y]];
+        if (s.x < target.x) pts.reverse();
+        ctx.beginPath(); pts.forEach(([x, y], i) => { const p = this.toScreen(x, y); if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); }); ctx.stroke();
+      } else {
+        ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke();
+        // Fresnel corridor hint when selected or RRL incident active
+        if ((state.selectedBsId === s.id || state.highlightRrl) && bh.type === 'rrl') {
+          ctx.strokeStyle = ok ? 'rgba(220,190,120,.20)' : 'rgba(212,118,116,0.37)';
+          ctx.setLineDash([2, 4]);
+          ctx.lineWidth = Math.max(9, b.s * 0.09);
+          ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke();
+        }
+      }
+      ctx.restore();
+      if (!ok) {
+        const mx = (from.x + to.x) / 2, my = (from.y + to.y) / 2;
+        drawBadge(ctx, mx, my, bh.craneBlock ? '↟' : '✕', '#d9825f', tSec);
+      }
+    }
+
+    // Sector fan: full outline for the selected station; other stations stay quiet to reduce clutter.
+    for (const s of stations) {
+      if (!s.online) continue;
+      const p = this.toScreen(s.x, s.y);
+      const fmt = formatFor(s);
+      const sel = state.selectedBsId === s.id;
+      if (!sel && !state.showSectors) continue;
+      for (let k = 0; k < 3; k++) {
+        const az = s.azimuth + k * 120;
+        const a0 = rad(az - 42), a1 = rad(az + 42);
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        for (let q = 0; q <= 14; q++) {
+          const a = lerp(a0, a1, q / 14);
+          ctx.lineTo(p.x + Math.sin(a) * fmt.fanKm * b.s, p.y - Math.cos(a) * fmt.fanKm * b.s);
+        }
+        ctx.closePath();
+        if (sel) {
+          ctx.fillStyle = fmt.archive ? 'rgba(200,167,106,.07)' : 'rgba(225,233,240,.06)';
+          ctx.fill();
+          ctx.strokeStyle = fmt.archive ? 'rgba(200,167,106,.5)' : 'rgba(220,230,240,.34)';
+        } else {
+          ctx.strokeStyle = 'rgba(200,210,220,.10)';
+        }
+        ctx.lineWidth = 1; ctx.stroke();
+      }
+    }
+
+    // Measurement line + terrain blocker marker
+    if (state.measurePoint && state.selectedBsId) {
+      const s = stations.find(o => o.id === state.selectedBsId);
+      if (s) {
+        const a = this.toScreen(s.x, s.y), m = this.toScreen(state.measurePoint.x, state.measurePoint.y);
+        ctx.save(); ctx.setLineDash([3, 4]); ctx.strokeStyle = '#d8b56e'; ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(m.x, m.y); ctx.stroke(); ctx.restore();
+        ctx.strokeStyle = '#d8b56e'; ctx.beginPath(); ctx.arc(m.x, m.y, 6, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
+
+    // Houses (small 2.5D blocks)
+    for (const hs of HOUSES) {
+      const p = this.toScreen(hs.x, hs.y);
+      const ww = Math.max(3, hs.w * b.s), hh = Math.max(2.5, hs.h * b.s);
+      ctx.fillStyle = hs.mat === 'dacha' ? '#3a424a' : (hs.mat === 'urban' ? '#4b5662' : '#434c56');
+      ctx.fillRect(p.x - ww / 2, p.y - hh / 2 - 2, ww, hh);
+      ctx.fillStyle = '#232a32'; ctx.fillRect(p.x - ww / 2, p.y + hh / 2 - 2, ww, 2);
+    }
+
+    // Key buildings
+    for (const bd of BUILDINGS) {
+      if (bd.id === 'core_b') continue;
+      const p = this.toScreen(bd.x, bd.y);
+      const ww = Math.max(6, bd.w * b.s), hh = Math.max(5, bd.h * b.s);
+      const lift = clamp(bd.height * b.s * 0.0045, 3, 16);
+      ctx.fillStyle = 'rgba(6,8,11,.5)';
+      ctx.fillRect(p.x + 3, p.y + 3, ww, hh);
+      const glass = bd.mat === 'glass';
+      const col = glass ? '#3f4c59' : (bd.mat === 'school' ? '#525c67' : (bd.mat === 'fap' ? '#4c5660' : '#454f59'));
+      ctx.fillStyle = col; ctx.fillRect(p.x, p.y - lift, ww, hh);
+      ctx.fillStyle = glass ? '#5c6b7a' : '#68737f';
+      ctx.beginPath(); ctx.moveTo(p.x, p.y - lift); ctx.lineTo(p.x + 4, p.y - lift - 3); ctx.lineTo(p.x + ww + 4, p.y - lift - 3); ctx.lineTo(p.x + ww, p.y - lift); ctx.fill();
+      ctx.fillStyle = glass ? '#2c3641' : '#303842';
+      ctx.beginPath(); ctx.moveTo(p.x + ww, p.y - lift); ctx.lineTo(p.x + ww + 4, p.y - lift - 3); ctx.lineTo(p.x + ww + 4, p.y + hh - 3); ctx.lineTo(p.x + ww, p.y + hh); ctx.fill();
+      if (glass) {
+        ctx.strokeStyle = 'rgba(215,228,240,.32)'; ctx.lineWidth = 1;
+        for (let q = 3; q < ww; q += 4) { ctx.beginPath(); ctx.moveTo(p.x + q, p.y - lift); ctx.lineTo(p.x + q, p.y + hh); ctx.stroke(); }
+      }
+    }
+
+    // Incident props: rogue repeater, crane, fiber cut
+    const env = state.env || {};
+    if (env.repeater && env.repeater.active) {
+      const rp = env.repeater;
+      const p = this.toScreen(rp.x, rp.y);
+      ctx.save(); ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.arc(p.x, p.y, 16, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(216,181,110,.7)'; ctx.lineWidth = 1.3; ctx.stroke(); ctx.restore();
+      drawBadge(ctx, p.x, p.y - 10, env.repeater.found ? '⌖!' : '?', '#d8b56e', tSec);
+      if (state.missionId === 'sandbox') drawPill(ctx, p.x, p.y + 16, `REP · ${rp.freqMHz || 1800}`, '#d8b56e');
+    }
+    if (env.crane && env.crane.active) {
+      const c = env.crane;
+      const p = this.toScreen(c.x, c.y);
+      drawCrane(ctx, p.x, p.y, b.s, c.boomUp ? 1 : 0.25, tSec, state.highlightRrl);
+    }
+    if (env.fiberCut && env.fiberCut.active) {
+      const pos = pointAlong(ROADS[0], clamp(env.fiberCut.km / roadTotal(ROADS[0]), 0, 1));
+      const p = this.toScreen(pos.x, pos.y);
+      drawBadge(ctx, p.x, p.y - 8, '✕', '#d9825f', tSec);
+    }
+
+    // Core node
+    const cp = this.toScreen(CORE.x, CORE.y);
+    drawNode(ctx, cp.x, cp.y, '#c9d3dd', 'core');
+
+    // Candidate pads
+    if (state.allowPlace) {
+      for (const pad of PADS) {
+        if (stations.some(s => Math.hypot(s.x - pad.x, s.y - pad.y) < 0.08)) continue;
+        const p = this.toScreen(pad.x, pad.y);
+        const hM = Math.round(this.terrain.height(pad.x, pad.y));
+        const isHint = state.hintPads && state.hintPads.includes(pad.id);
+        ctx.beginPath(); ctx.arc(p.x, p.y, isHint ? 15 : 13, 0, Math.PI * 2);
+        ctx.fillStyle = isHint ? 'rgba(216,181,110,.18)' : 'rgba(18,23,29,.88)';
+        ctx.fill();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = isHint ? '#d8b56e' : (this.hover && this.hover.id === pad.id ? '#ffffff' : '#8d9aa8');
+        ctx.lineWidth = 1.4; ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = '#f2f5f8'; ctx.font = 'bold 15px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('+', p.x, p.y + 5);
+        if (b.s > 85 || isHint) {
+          drawPill(ctx, p.x, p.y + 18, `+ ${pad.name} · ${hM} м`, isHint ? '#e3c383' : '#dbe3ec');
+        }
+      }
+    }
+
+    // Stations on top
+    for (const s of stations) {
+      const p = this.toScreen(s.x, s.y);
+      const sel = state.selectedBsId === s.id;
+      const fmt = formatFor(s);
+      const voiceLoad = fmt.voiceOnly;
+      const col = !s.online ? '#d9825f' : (fmt.archive ? '#c8a76a' : (s.overloaded && !voiceLoad ? '#d8b56e' : '#e2e8ef'));
+      if (sel) {
+        ctx.beginPath(); ctx.arc(p.x, p.y, 14, 0, Math.PI * 2);
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5; ctx.stroke();
+      }
+      drawMastIcon(ctx, p.x, p.y, col, s.online);
+      const sub = !s.online ? 'нет канала' : (s.overloaded && !voiceLoad ? 'перегруз' : `${fmt.short} · ${s.mastH}м`);
+      drawPill(ctx, p.x, p.y - 22, `${s.name || s.id.toUpperCase()} · ${sub}`, col);
+      if (s.online && s.capMbps && !voiceLoad) {
+        const ratio = clamp(s.loadMbps / s.capMbps, 0, 1.15);
+        ctx.fillStyle = '#12171d'; ctx.fillRect(p.x - 13, p.y + 8, 26, 4);
+        ctx.fillStyle = ratio > 1 ? '#d9825f' : (ratio > 0.85 ? '#d8b56e' : '#7fb69e');
+        ctx.fillRect(p.x - 13, p.y + 8, clamp(ratio, 0, 1) * 26, 4);
+      }
+    }
+
+    // Cluster labels with signal bars
+    const clusters = evalRes ? evalRes.clusters : CLUSTERS.map(c => ({ ...c, ok: false, onlineRatio: 0, meanRsrp: -140, reason: 'Пока нет сигнала' }));
+    for (const cl of clusters) {
+      const off = clusterLabelOffset(cl.id);
+      const p = this.toScreen(cl.x + off.x, cl.y + off.y);
+      const sel = state.selectedClusterId === cl.id;
+      drawCluster(ctx, p.x, p.y, cl, sel, b.s, tSec);
+    }
+
+    // Weather as a quiet static veil + small tag (no flying particles over the whole map).
+    if (state.env && state.env.weather && state.env.weather !== 'clear') {
+      const snow = state.env.weather === 'wetsnow';
+      const fog = ctx.createLinearGradient(0, b.y, 0, b.y + b.h);
+      fog.addColorStop(0, snow ? 'rgba(205,218,230,.05)' : 'rgba(170,190,205,.03)');
+      fog.addColorStop(1, snow ? 'rgba(205,218,230,.12)' : 'rgba(170,190,205,.08)');
+      ctx.fillStyle = fog; ctx.fillRect(b.x, b.y, b.w, b.h);
+      const wy = state.mapTool === 'repeater' ? b.y + b.h - 38 : b.y + b.h - 18;
+      drawPill(ctx, b.x + b.w - 64, wy, snow ? 'Мокрый снег' : 'Дождь', '#d8e1ea');
+    }
+    if (state.missionId === 'sandbox' && state.mapTool === 'repeater') {
+      drawPill(ctx, b.x + b.w * 0.5, b.y + b.h - 16, 'Репитер: клик по суше — перенести · Esc — назад', '#e8d3a3');
+    }
+
+    ctx.restore();
+    ctx.strokeStyle = '#2d3640'; ctx.lineWidth = 1;
+    ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
+
+    // Scale bar & compass
+    const kmPx = b.s;
+    const sx = b.x + 10, sy = b.y + b.h - 12;
+    ctx.fillStyle = 'rgba(11,14,18,.85)'; ctx.fillRect(sx - 5, sy - 12, kmPx + 34, 18);
+    ctx.strokeStyle = '#aab6c2'; ctx.beginPath(); ctx.moveTo(sx, sy - 6); ctx.lineTo(sx, sy); ctx.lineTo(sx + kmPx, sy); ctx.lineTo(sx + kmPx, sy - 6); ctx.stroke();
+    ctx.fillStyle = '#d7dfe8'; ctx.font = '10.5px "JetBrains Mono", monospace'; ctx.textAlign = 'left';
+    ctx.fillText('1 км', sx + kmPx + 5, sy);
+    const nx = b.x + b.w - 20, ny = b.y + 20;
+    ctx.fillStyle = '#d7dfe8'; ctx.textAlign = 'center'; ctx.fillText('С', nx, ny - 8);
+    ctx.beginPath(); ctx.moveTo(nx, ny - 5); ctx.lineTo(nx - 4, ny + 5); ctx.lineTo(nx + 4, ny + 5); ctx.fill();
+    ctx.textAlign = 'left';
+  }
+
+  pick(px, py, state) {
+    const w = this.toWorld(px, py);
+    const stations = state.evalRes ? state.evalRes.stations : state.stations;
+    const near = (x, y, rKm) => Math.hypot(w.x - x, w.y - y) <= Math.max(rKm, 17 / this.box.s);
+    for (const s of stations) if (near(s.x, s.y, 0.09)) return { type: 'station', id: s.id, station: s, wx: w.x, wy: w.y };
+    if (state.env && state.env.crane && state.env.crane.active && near(state.env.crane.x, state.env.crane.y, 0.12)) return { type: 'crane', wx: w.x, wy: w.y };
+    if (state.env && state.env.repeater && state.env.repeater.active && near(state.env.repeater.x, state.env.repeater.y, 0.12)) return { type: 'repeater', wx: w.x, wy: w.y };
+    if (near(CORE.x, CORE.y, 0.1)) return { type: 'core', wx: w.x, wy: w.y };
+    if (state.allowPlace) {
+      for (const p of PADS) {
+        if (stations.some(s => Math.hypot(s.x - p.x, s.y - p.y) < 0.08)) continue;
+        if (near(p.x, p.y, 0.1)) return { type: 'pad', id: p.id, pad: p, wx: w.x, wy: w.y };
+      }
+    }
+    const clusters = state.evalRes ? state.evalRes.clusters : CLUSTERS;
+    for (const cl of clusters) {
+      const off = clusterLabelOffset(cl.id);
+      if (near(cl.x + off.x, cl.y + off.y, 0.14) || near(cl.x, cl.y, 0.1)) return { type: 'cluster', id: cl.id, cluster: cl, wx: cl.x, wy: cl.y };
+    }
+    return { type: 'ground', wx: clamp(w.x, 0.05, WORLD.w - 0.05), wy: clamp(w.y, 0.05, WORLD.h - 0.05) };
+  }
+
+  describe(hit, state) {
+    const t = this.terrain;
+    if (!hit) return null;
+    if (hit.type === 'station') {
+      const s = hit.station;
+      const bh = s.backhaul;
+      return {
+        title: `${s.name || 'Станция'} · ${formatFor(s).gen} ${formatFor(s).freqMHz}${formatFor(s).altFreqMHz ? '/' + formatFor(s).altFreqMHz : ''} МГц`,
+        lines: [
+          `Опора: ${s.mastH} м · высота места ${Math.round(t.height(s.x, s.y))} м`,
+          `Канал: ${bh ? (bh.ok ? (bh.type === 'rrl' ? `радиомост (${bh.rsl.toFixed(0)} dBm)` : 'оптика вдоль дороги') : `⚠ ${bh.reason}`) : '—'}`,
+          s.capMbps ? (formatFor(s).voiceOnly ? 'Голосовой формат: звонки и SMS; для интернета нужна 4G/5G' : `Вечерняя нагрузка: ${s.loadMbps} из ${s.capMbps} Мбит/с`) : '',
+          'Клик — настройки станции',
+        ].filter(Boolean),
+      };
+    }
+    if (hit.type === 'pad') {
+      const p = hit.pad;
+      return { title: `Площадка: ${p.name}`, lines: [`Высота сопки: ${Math.round(t.height(p.x, p.y))} м`, p.note, `Площадка: ${p.cost} б. + канал до ядра`, 'Клик — поставить станцию'] };
+    }
+    if (hit.type === 'cluster') {
+      const c = hit.cluster;
+      const lines = [];
+      if (c.meanRsrp != null && c.meanRsrp > -135) lines.push(`Сигнал ~${c.meanRsrp.toFixed(0)} dBm · онлайн ${Math.round((c.onlineRatio || 0) * 100)}%`);
+      if (c.reason) lines.push(c.reason);
+      if (c.need) lines.push(`Зачем связь: ${c.need}`);
+      lines.push('Клик — показать профиль луча');
+      return { title: `${c.icon} ${c.name}`, lines };
+    }
+    if (hit.type === 'core') return { title: 'Опорный узел · ядро сети', lines: ['Сюда приходят радиомосты и оптика от вышек.', `Высота площадки: ${Math.round(t.height(CORE.x, CORE.y))} м + опора ${CORE.mastH} м`] };
+    if (hit.type === 'crane') return { title: 'Автокран на стройплощадке', lines: [state.env.crane.boomUp ? 'Стрела поднята прямо в коридор радиомоста!' : 'Стрела опущена — коридор луча свободен.', 'Клик — проверить радиомост'] };
+    if (hit.type === 'repeater') {
+      if (state.missionId === 'sandbox') {
+        const rp = state.env.repeater;
+        return { title: `«Серый» репитер · ${rp.freqMHz || 1800} МГц`, lines: [`Точка ${rp.x.toFixed(2)}, ${rp.y.toFixed(2)} · EIRP ${rp.eirpDbm} дБм`, `Горб на спектре ~${(rp.fcMHz || 1809.4).toFixed(1)} МГц`, 'Кнопка «⌖! Репитер» над картой или «Точка на карте» справа переносит его.'] };
+      }
+      return { title: 'Подозрительный источник у ЖК', lines: ['В этом квартале эфир «звенит» чужим усилителем.', 'Наведи VFO на пик помехи в спектре.'] };
+    }
+    if (hit.type === 'ground') {
+      const h = t.height(hit.wx, hit.wy);
+      if (h <= 0 || hit.wy > coastY(hit.wx)) return { title: 'Бухта', lines: [state.mapTool === 'repeater' ? 'Над водой репитер не стоит — выбери крышу или склон на суше.' : 'Водная гладь — опору тут не поставить.'] };
+      if (state.missionId === 'sandbox' && state.mapTool === 'repeater') {
+        return { title: `Поставить репитер: ${hit.wx.toFixed(2)}, ${hit.wy.toFixed(2)}`, lines: [`Высота места: ${Math.round(h)} м`, 'Клик — включить / перенести сюда «серый» усилитель', 'Esc — вернуться к установке БС'] };
+      }
+      const landNames = { 1: 'Открытый склон / луг', 2: 'Лес (листва ослабляет сигнал)', 3: 'Посёлок', 4: 'Плотная застройка', 5: 'Стекло-металл фасадов' };
+      const g = state.evalRes ? state.evalRes.grid[clamp(Math.floor(hit.wy / 0.05), 0, WORLD.ny - 1) * WORLD.nx + clamp(Math.floor(hit.wx / 0.05), 0, WORLD.nx - 1)] : null;
+      const lines = [`Высота: ${Math.round(h)} м · ${landNames[t.landAt(hit.wx, hit.wy)] || ''}`];
+      if (g && g.link) lines.push(`RSRP ${g.rsrp.toFixed(0)} dBm · SINR ${g.sinr.toFixed(0)} дБ`, g.reason);
+      else if (state.allowPlace) lines.push(state.placeMode ? 'Клик — поставить станцию здесь (дороже площадки)' : 'Включи «Ставить кликом» и кликни сюда, или выбери кружок «+»');
+      return { title: `Точка ${hit.wx.toFixed(2)}, ${hit.wy.toFixed(2)}`, lines };
+    }
+    return null;
+  }
+}
+
+function clusterLabelOffset(id) {
+  return {
+    central: { x: 0.02, y: -0.22 },
+    school: { x: -0.22, y: -0.08 },
+    dacha: { x: -0.16, y: 0.24 },
+    glass: { x: 0.02, y: 0.24 },
+    pier: { x: 0.42, y: 0.10 },
+    fap: { x: 0.08, y: 0.25 },
+    highway: { x: 0.05, y: -0.22 },
+  }[id] || { x: 0, y: 0.2 };
+}
+
+function drawPill(ctx, x, y, text, color) {
+  ctx.font = '600 10.5px Inter, "Segoe UI", sans-serif';
+  const w = ctx.measureText(text).width + 12;
+  ctx.fillStyle = 'rgba(14,18,23,.92)';
+  ctx.strokeStyle = 'rgba(120,135,150,.45)';
+  ctx.beginPath(); ctx.roundRect(x - w / 2, y - 9, w, 17, 4); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = color || '#e4eaf0'; ctx.textAlign = 'center'; ctx.fillText(text, x, y + 3.5);
+  ctx.textAlign = 'left';
+}
+
+function drawCluster(ctx, x, y, cl, selected, scale, tSec) {
+  const online = cl.onlineRatio || 0;
+  const col = cl.ok ? '#55b493' : (online > 0.3 ? '#d0a95c' : '#d9825f');
+  ctx.font = '600 11px Inter, "Segoe UI", sans-serif';
+  const label = `${cl.short}${cl.critical ? ' ★' : ''}`;
+  const tw = ctx.measureText(label).width;
+  const w = tw + 36, h = 22;
+  ctx.fillStyle = 'rgba(14,18,23,.93)';
+  ctx.strokeStyle = selected ? '#ffffff' : (cl.critical && !cl.ok ? 'rgba(217,130,95,.85)' : 'rgba(115,130,145,.7)');
+  ctx.lineWidth = selected ? 1.6 : 1;
+  ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, 4); ctx.fill(); ctx.stroke();
+  const bars = cl.meanRsrp < -113 ? 0 : (cl.meanRsrp < -106 ? 1 : (cl.meanRsrp < -98 ? 2 : (cl.meanRsrp < -90 ? 3 : 4)));
+  const bx = x - w / 2 + 6;
+  for (let i = 0; i < 4; i++) {
+    const bh = 3 + i * 2.6;
+    ctx.fillStyle = i < bars ? col : '#2e3741';
+    ctx.fillRect(bx + i * 3.4, y + 5 - bh, 2.5, bh);
+  }
+  ctx.fillStyle = cl.ok ? '#e3f2ec' : '#e4eaf0';
+  ctx.textAlign = 'left';
+  ctx.fillText(label, bx + 19, y + 4);
+}
+
+function drawMastIcon(ctx, x, y, col, online) {
+  ctx.save();
+  ctx.strokeStyle = online ? col : '#b87a60';
+  ctx.fillStyle = '#14191f';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.moveTo(x, y - 10); ctx.lineTo(x - 5, y + 7); ctx.lineTo(x + 5, y + 7); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x - 3, y - 1); ctx.lineTo(x + 3, y + 3); ctx.moveTo(x + 3, y - 1); ctx.lineTo(x - 3, y + 3); ctx.stroke();
+  ctx.fillStyle = col;
+  ctx.fillRect(x - 6, y - 8, 2.5, 6); ctx.fillRect(x + 3.5, y - 8, 2.5, 6);
+  ctx.beginPath(); ctx.arc(x, y - 10, 2, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+function drawNode(ctx, x, y, col) {
+  ctx.save();
+  ctx.fillStyle = '#171d24'; ctx.strokeStyle = col; ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 - Math.PI / 6; const px = x + Math.cos(a) * 8, py = y + Math.sin(a) * 8; if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py); }
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = col; ctx.fillRect(x - 3, y - 3, 6, 6);
+  drawPill(ctx, x, y + 19, 'Ядро сети', '#d7dfe8');
+  ctx.restore();
+}
+
+function drawBadge(ctx, x, y, txt, col, tSec) {
+  ctx.save();
+  const r = 9;
+  ctx.fillStyle = 'rgba(16,20,26,.94)'; ctx.strokeStyle = col; ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 9.5px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText(txt, x, y + 3.2);
+  ctx.restore();
+}
+
+function drawCrane(ctx, x, y, s, up, tSec, highlight) {
+  ctx.save();
+  const h = 14 + up * 14;
+  ctx.fillStyle = '#3b311d'; ctx.fillRect(x - 9, y + 3, 18, 6);
+  ctx.strokeStyle = highlight ? '#d8b56e' : '#f4bc52'; ctx.lineWidth = 1.6;
+  ctx.strokeRect(x - 3, y - h * 0.45, 6, h * 0.45 + 3);
+  ctx.beginPath(); ctx.moveTo(x, y - h * 0.45);
+  const tipX = x - 16 - up * 6, tipY = y - h;
+  ctx.lineTo(tipX, tipY); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x, y - h * 0.45); ctx.lineTo(x + 8, y - h * 0.45 - 3); ctx.stroke();
+  if (up > 0.6) {
+    ctx.setLineDash([2, 2]); ctx.beginPath(); ctx.moveTo(tipX, tipY); ctx.lineTo(tipX, tipY + 11); ctx.stroke(); ctx.setLineDash([]);
+    if (highlight) drawPill(ctx, x, y - h - 12, 'Стрела в створе луча!', '#d8b56e');
+  }
+  ctx.restore();
+}
+
+export function roadTotal(line) {
+  let d = 0;
+  for (let i = 0; i < line.length - 1; i++) d += Math.hypot(line[i + 1][0] - line[i][0], line[i + 1][1] - line[i][1]);
+  return d;
+}
+
+export function pointAlong(line, t) {
+  const total = roadTotal(line);
+  let target = clamp(t, 0, 1) * total;
+  for (let i = 0; i < line.length - 1; i++) {
+    const [x1, y1] = line[i], [x2, y2] = line[i + 1];
+    const seg = Math.hypot(x2 - x1, y2 - y1);
+    if (target <= seg || i === line.length - 2) {
+      const k = seg ? clamp(target / seg, 0, 1) : 0;
+      return { x: lerp(x1, x2, k), y: lerp(y1, y2, k) };
+    }
+    target -= seg;
+  }
+  return { x: line[0][0], y: line[0][1] };
+}

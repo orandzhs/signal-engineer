@@ -1,0 +1,57 @@
+Signal Engineer
+SPDX-License-Identifier: AGPL-3.0-or-later
+SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
+
+Copyright (C) 2026 orandzhs
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+Полный официальный текст GNU AGPL v3.0 — в файле LICENSE
+(источник: https://www.gnu.org/licenses/agpl-3.0.txt).
+
+1. Состав исходного кода (Corresponding Source) и сборка
+   Предпочтительная форма для изучения и модификации проекта:
+   - src/*.js и src/styles.css — модули игры, модель радиоканала, интерфейс и тема;
+   - template.html — HTML-оболочка;
+   - build.mjs и package.json — сборка автономного index.html;
+   - server.mjs — опциональный локальный статический сервер для разработки
+     (для запуска игры не нужен);
+   - tests/*.py — автопроверки через Playwright (открывают index.html по file://).
+
+   Сборка: Node.js 18+, сторонних зависимостей нет (npm install не требуется):
+       node build.mjs
+
+   index.html — производный собранный артефакт. При передаче изменённой
+   сборки сохраняйте уведомления об авторстве и лицензии, отмечайте свои
+   изменения и дату (раздел 5 AGPLv3) и предоставляйте Corresponding Source
+   вашей версии на условиях AGPLv3. Если изменённая версия поддерживает
+   удалённое взаимодействие пользователей по сети, применяется также
+   раздел 13 AGPLv3 (заметное предложение получить Corresponding Source
+   этой версии бесплатно).
+
+2. Названия и товарные знаки третьих лиц
+   Лицензия AGPLv3 распространяется на код, стили, тексты, сценарии и иные
+   материалы, созданные для Signal Engineer. Названия и знаки третьих лиц —
+   включая название хакатона «Связь в игре», наименования государственных
+   органов (Минцифры Приморского края), упоминаемых компаний, операторов и
+   образовательных организаций, названия стандартов связи (GSM, D-AMPS, UMTS,
+   LTE, 5G NR) и сторонних программ (SDR++) — принадлежат их правообладателям.
+   Эта лицензия не даёт прав на чужие товарные знаки, фирменный стиль или
+   использование чужого имени для заявления об одобрении / аффилированности.
+
+3. Учебный характер модели
+   Расчёты покрытия и SINR, профиль РРЛ, рефлектограмма OTDR, телеметрия,
+   спектр, 4-секундный водопад и прослушка VFO — упрощённая учебная
+   симуляция и локальный синтез звука. Это не данные реального радиоэфира
+   операторов и не инструмент инженерного проектирования действующих сетей.
