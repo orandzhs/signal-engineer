@@ -28,7 +28,6 @@ const MONITOR_CHIPS = [
   { fmt: 'umts2100', tag: 'UMTS / LTE B1', big: '2100', unit: 'МГц', x: 2135 },
   { fmt: 'lte2600', tag: '4G · LTE B7', big: '2600', unit: 'МГц', x: 2640 },
   { fmt: 'nr3500', tag: '5G · NR n78', big: '3500', unit: 'МГц', x: 3520 },
-  { fmt: 'damps', tag: 'АРХИВ · ПРИМОРЬЕ', big: 'D-AMPS', unit: '800/1900', x: 880 },
 ];
 
 export class StartScreen {
@@ -78,6 +77,7 @@ export class StartScreen {
     on('start-close-link', () => this.close());
     on('start-levels', () => this.game.openMissions({ canClose: true }));
     on('start-sandbox', () => this.game.openSandbox());
+    on('start-retro', () => this.game.openRetro());
     on('start-training', () => showTraining(this.game));
     on('start-help', () => showHelp());
     on('start-career', () => showCareer());
@@ -191,12 +191,8 @@ export class StartScreen {
         return `<button type="button" class="st-shift ${r && r.stars ? 'done' : ''} ${id === next ? 'next' : ''}" data-start-mission="${id}">
           <span class="mono">0${i + 1} · ${stars}</span><b>${escapeHtml(m.title)}</b><small>${r && r.points ? `лучший результат: ${r.points} б.` : m.time}</small>
         </button>`;
-      }).join('') + `<button type="button" class="st-shift archive ${unlocked ? 'done' : 'locked'}" data-start-archive="1">
-        <span class="mono">${unlocked ? 'АРХИВ · ОТКРЫТ' : `${done}/3 СМЕН`}</span><b>D-AMPS 800/1900</b><small>${unlocked ? 'ретро-формат на карте' : 'пройди все 3 смены'}</small>
-      </button>`;
-      progBox.querySelectorAll('[data-start-mission]').forEach(b => b.addEventListener('click', () => g.startMission(b.dataset.startMission)));
-      const ar = progBox.querySelector('[data-start-archive]');
-      if (ar) ar.addEventListener('click', () => unlocked ? this.selectFormat('damps') : this.openArchive());
+      }).join('');
+      progBox.querySelectorAll('[data-start-mission]').forEach(b => b.addEventListener('click', () => this.game.startMission(b.dataset.startMission)));
     }
     this.renderBands();
   }

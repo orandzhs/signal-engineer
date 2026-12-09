@@ -23,6 +23,7 @@
       <nav class="menu-items" aria-label="Главное меню">
         <button class="menu-btn" data-action="open-start">⌂ Старт</button>
         <button class="menu-btn" data-action="open-missions">▦ Уровни</button>
+        <button class="menu-btn" data-action="open-retro">☎ Ретро</button>
         <button class="menu-btn menu-btn-sandbox" data-action="open-sandbox" title="Песочница: до 6 БС без потолка сметы, нагрузка, репитер на карте, сохранение">◮ Песочница</button>
         <button class="menu-btn menu-btn-learn" data-action="open-training">▶ Обучение</button>
         <button class="menu-btn" data-action="open-help">? Как играть</button>
@@ -191,7 +192,7 @@
           </div>
           <div class="st-live mono"><i></i>ВЛАДИВОСТОК · БУХТОВО · SIM</div>
           <div class="st-top-actions">
-            <button type="button" id="start-damps-pill" class="st-archive-pill mono" title="Архив частот D-AMPS">D-AMPS · 0/3 СМЕН</button>
+            <button hidden type="button" id="start-damps-pill" class="st-archive-pill mono" title="Архив частот D-AMPS">D-AMPS · 0/3 СМЕН</button>
             <span id="start-clock" class="mono dim">00:00:00 UTC</span>
             <button type="button" id="start-sound" class="st-icon-btn">Звук: выкл</button>
             <button type="button" id="start-settings-btn" class="st-icon-btn st-gear" aria-label="Настройки приёмника" title="Настройки приёмника">
@@ -205,7 +206,7 @@
             <div class="st-eyebrow mono">СВЯЗЬ В ИГРЕ <span>/</span> ШКОЛА 21 ПРИМОРЬЕ × T2 <span>/</span> 9–11 КЛАССЫ</div>
             <div class="st-gametitle">Signal <span>Engineer</span></div>
             <h1 class="st-title">СВЯЗЬ<br>НЕ ДОЛЖНА<br><span>МОЛЧАТЬ.</span></h1>
-            <p class="st-lead">Собери базовую станцию, проведи устойчивую связь школе и ФАПу среди приморских сопок и раскрой три ночные аварии по спектру, створу радиомоста и OTDR. <strong>Ставь БС разных форматов — 2G, 3G, 4G и 5G,</strong> а после полного прохождения откроется архивный <strong class="st-amber">D-AMPS</strong>.</p>
+            <p class="st-lead">Собери базовую станцию, проведи устойчивую связь школе и ФАПу среди приморских сопок и раскрой три ночные аварии по спектру, створу радиомоста и OTDR. <strong>Ставь БС разных форматов — 2G, 3G, 4G и 5G,</strong> а в отдельном ретро-режиме строй сети ранней телефонии.</p>
             <div class="st-actions">
               <button type="button" id="start-primary" class="btn btn-accent btn-big">▶ Начать · Уровень 1</button>
               <button type="button" id="start-continue" class="btn btn-ghost btn-big">▣ В пульт</button>
@@ -213,6 +214,7 @@
             <div class="st-subactions">
               <button type="button" id="start-training" class="btn btn-primary btn-small">▶ Обучение · 9–11 классы</button>
               <button type="button" id="start-levels" class="btn btn-ghost btn-small">▦ Уровни</button>
+              <button type="button" id="start-retro" class="btn btn-ghost btn-small">☎ Ретро-режим</button>
               <button type="button" id="start-sandbox" class="btn btn-ghost btn-small">◮ Песочница</button>
               <button type="button" id="start-career" class="btn btn-ghost btn-small">▤ Профессия</button>
               <button type="button" id="start-help" class="btn btn-ghost btn-small">? Как играть</button>
@@ -247,7 +249,7 @@
 
         <footer class="start-footer mono">
           <div class="st-foot-links">
-            <button type="button" id="start-archive">АРХИВ ЧАСТОТ</button>
+            <button type="button" id="start-archive" hidden>АРХИВ ЧАСТОТ</button>
             <button type="button" id="start-pitch">О ПРОЕКТЕ</button>
             <button type="button" id="start-crt" aria-pressed="false">ЛИНИИ ЭЛТ: ВЫКЛ</button>
             <button type="button" id="start-close-link" class="hidden">ВЕРНУТЬСЯ В СМЕНУ →</button>

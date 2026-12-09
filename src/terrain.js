@@ -3,11 +3,11 @@
 // Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
 
 // Primorye-inspired coastal terrain + transparent RF model.
-// Coordinates are in km: x east [0..6], y south [0..4.5].
+// Coordinates are in km: x east [0..8], y south [0..6].
 import { clamp, lerp, deg, rad, wrap180, bearingDeg, dbSum, mulberry32, smoothstep } from './utils.js';
 import { formatFor } from './data.js';
 
-export const WORLD = { w: 6.0, h: 4.5, nx: 120, ny: 90 };
+export const WORLD = { w: 8.0, h: 6.0, nx: 160, ny: 120 };
 const CELL = WORLD.w / WORLD.nx; // 0.05 km = 50 m
 export const RS_OFFSET_DB = 30; // wideband sector power -> reference-signal level (textbook simplification)
 
@@ -87,6 +87,8 @@ export const ROADS = [
   [[0.52, 2.52], [1.15, 2.62], [2.02, 2.76], [2.55, 3.00], [3.35, 2.98], [4.38, 2.68], [4.72, 2.30], [5.30, 1.82], [5.85, 1.55]],
   [[2.02, 2.76], [2.55, 3.15], [2.80, 3.30], [3.35, 3.52], [3.70, 3.60]],
   [[1.15, 2.62], [1.35, 2.10], [1.48, 1.62]],
+  [[4.72, 2.30], [5.5, 2.6], [6.4, 2.85], [7.6, 3.1]],
+  [[5.3, 1.82], [6.1, 1.4], [7.5, 1.1]],
 ];
 
 export const BUILDINGS = [
@@ -120,13 +122,13 @@ export const HOUSES = (() => {
 })();
 
 export const CLUSTERS = [
-  { id: 'central', name: 'Центр Бухтово', short: 'Центр', icon: '⌂', x: 2.30, y: 2.90, r: 0.36, pop: 190, indoor: 6, kind: 'village' },
+  { id: 'central', name: 'Первая Речка · центр', short: 'Центр', icon: '⌂', x: 2.30, y: 2.90, r: 0.36, pop: 190, indoor: 6, kind: 'village' },
   { id: 'school', name: 'Школа и кружки', short: 'Школа', icon: '★', x: 2.02, y: 2.74, r: 0.13, pop: 90, indoor: 8, kind: 'village', critical: true, need: 'уроки и кружки онлайн' },
-  { id: 'dacha', name: 'Дачи «Сосны» в лесу', short: 'Дачи', icon: '♣', x: 1.35, y: 2.06, r: 0.30, pop: 85, indoor: 5, kind: 'forest' },
+  { id: 'dacha', name: 'Склоны Первой Речки', short: 'Дачи', icon: '♣', x: 1.35, y: 2.06, r: 0.30, pop: 85, indoor: 5, kind: 'forest' },
   { id: 'glass', name: 'ЖК «Меридиан» (стекло-металл)', short: 'ЖК «Меридиан»', icon: '▥', x: 2.79, y: 3.26, r: 0.15, pop: 135, indoor: 15, kind: 'glass' },
-  { id: 'pier', name: 'Набережная и причал', short: 'Причал', icon: '≈', x: 3.55, y: 3.56, r: 0.24, pop: 55, indoor: 1, kind: 'open' },
-  { id: 'fap', name: 'ФАП и восточные улицы', short: 'ФАП', icon: '✚', x: 4.38, y: 2.69, r: 0.26, pop: 95, indoor: 6, kind: 'village', critical: true, need: 'связь с врачом и вызов помощи' },
-  { id: 'highway', name: 'Трасса и остановка', short: 'Трасса', icon: '⇄', x: 5.05, y: 1.88, r: 0.28, pop: 50, indoor: 3, kind: 'open' },
+  { id: 'pier', name: 'Амурский залив · набережная', short: 'Причал', icon: '≈', x: 3.55, y: 3.56, r: 0.24, pop: 55, indoor: 1, kind: 'open' },
+  { id: 'fap', name: 'Вторая Речка · поликлиника', short: 'ФАП', icon: '✚', x: 4.38, y: 2.69, r: 0.26, pop: 95, indoor: 6, kind: 'village', critical: true, need: 'связь с врачом и вызов помощи' },
+  { id: 'highway', name: 'Проспект 100-летия Владивостока', short: 'Трасса', icon: '⇄', x: 5.05, y: 1.88, r: 0.28, pop: 50, indoor: 3, kind: 'open' },
 ];
 
 export function makeSubscribers() {
@@ -369,7 +371,8 @@ export class TerrainModel {
     const openRural = land === 1 && indoorLoss <= 3 && rx.kind !== 'village';
     const excess = dKm > 0.35 ? (openRural ? (lowBand ? 9.5 : 11) : (lowBand ? 14.5 : 16)) * Math.log10(dKm / 0.35) : 0; // Hata-like terrestrial slope
     const eirp = (bs.powerDbm || 46) + 17 - 0.8;
-    const rsrp = eirp + bestGh + gv - fspl - tr.diffLoss - tr.buildLoss - forestLoss - weatherLoss - clutterLoss - indoorLoss - excess - RS_OFFSET_DB;
+    const rangePenalty = fmt.id === 'dect' ? Math.max(0, dKm - 0.3) * 80 : 0;
+    const rsrp = -rangePenalty + eirp + bestGh + gv - fspl - tr.diffLoss - tr.buildLoss - forestLoss - weatherLoss - clutterLoss - indoorLoss - excess - RS_OFFSET_DB;
     return {
       bsId: bs.id, rsrp, dKm, fspl, eirp, gh: bestGh, gv, diffLoss: tr.diffLoss, buildLoss: tr.buildLoss,
       glassBlock: tr.glassBlock || rx.kind === 'glass', forestLoss, weatherLoss, clutterLoss, indoorLoss, excess, los: tr.los,

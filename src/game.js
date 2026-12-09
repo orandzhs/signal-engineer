@@ -153,13 +153,17 @@ export class Game {
       preset = 'pair';
     }
     if (preset && !SANDBOX_PRESETS.some(p => p.id === preset)) preset = 'pair';
-    if (this.state && this.state.missionId === 'sandbox' && !preset && !formatId) {
+    if (this.state && this.state.missionId === 'sandbox' && !this.state.retro && !preset && !formatId) {
       closeModal();
       if (this.startScreen) this.startScreen.close({ silent });
       this.renderAll();
       return;
     }
     this.startMission('sandbox', { silent, formatId, preset: preset || 'pair' });
+  }
+
+  openRetro() {
+    this.startMission('sandbox', { preset: 'empty', formatId: 'damps', retro: true });
   }
 
   setMapTool(tool) {
@@ -249,6 +253,7 @@ export class Game {
       const a = btn.dataset.action;
       if (a === 'open-missions') this.openMissions({ canClose: true });
       else if (a === 'open-sandbox') this.openSandbox();
+      else if (a === 'open-retro') this.openRetro();
       else if (a === 'open-start') this.showStartScreen();
       else if (a === 'open-help') showHelp();
       else if (a === 'open-training') showTraining(this);
@@ -282,7 +287,7 @@ export class Game {
       this.updateMeters();
     });
     document.getElementById('restart-btn').addEventListener('click', () => {
-      this.startMission(this.state.missionId);
+      this.state.retro ? this.openRetro() : this.startMission(this.state.missionId);
       toast('Смена начата заново', 'ok');
     });
     document.getElementById('hint-btn').addEventListener('click', () => this.giveHint());
@@ -389,14 +394,14 @@ export class Game {
   _buildSdrBands() {
     const box = document.getElementById('sdr-bands');
     if (!box) return;
-    box.innerHTML = SDR_BANDS.map(b => `<button type="button" class="sdr-band-chip" data-sdr-band="${b.id}" aria-pressed="false"><span class="sbc-f mono" data-sbc-f></span><span class="sbc-g" data-sbc-g></span></button>`).join('');
+    box.innerHTML = SDR_BANDS.filter(b => !b.archive).map(b => `<button type="button" class="sdr-band-chip" data-sdr-band="${b.id}" aria-pressed="false"><span class="sbc-f mono" data-sbc-f></span><span class="sbc-g" data-sbc-g></span></button>`).join('');
     box.querySelectorAll('[data-sdr-band]').forEach(btn => btn.addEventListener('click', () => this.selectSdrBand(btn.dataset.sdrBand)));
     this._syncSdrChrome(true);
   }
 
   selectSdrBand(id, { vfoMHz = null, silent = false } = {}) {
     const band = sdrBandById(id);
-    if (band.archive && !isDampsUnlocked(this.progress)) {
+    if (band.archive && !this.state?.retro) {
       this.audio.blip('warn');
       if (this.startScreen) this.startScreen.openArchive();
       else showFact('damps');
@@ -425,7 +430,7 @@ export class Game {
       this._sdrChipKey = key;
       document.querySelectorAll('[data-sdr-band]').forEach(el => {
         const b = sdrBandById(el.dataset.sdrBand);
-        const locked = !!b.archive && !unlocked;
+        const locked = !!b.archive && !st?.retro;
         const on = b.id === active;
         el.classList.toggle('active', on);
         el.classList.toggle('locked', locked);
@@ -512,7 +517,7 @@ export class Game {
     return bs;
   }
 
-  startMission(id, { silent = false, formatId = null, preset = 'pair' } = {}) {
+  startMission(id, { silent = false, formatId = null, preset = 'pair', retro = false } = {}) {
     this.clearTimers();
     closeModal();
     if (this.startScreen) this.startScreen.close({ silent: true });
@@ -521,7 +526,7 @@ export class Game {
     this.bsCounter = 0;
     this.logs = [];
     this.state = {
-      missionId: mission.id, mission,
+      missionId: mission.id, mission, retro, telephoneLines: [],
       stage: mission.tabs[0].id,
       stations: [], evalRes: null,
       selectedBsId: null, selectedClusterId: null, measurePoint: null,
@@ -550,7 +555,7 @@ export class Game {
     } else if (mission.id === 'm2') {
       this.state.allowPlace = true;
       this.spectrum.resetView(1805, 40, 1803);
-      this.log('Бухтово на связи с ядром пока нет: выбери площадки на сопках', 'warn');
+      this.log('Первая Речка на связи с ядром пока нет: выбери площадки на сопках', 'warn');
       this.recompute();
     } else if (mission.id === 'm3') {
       this.setupCityNetwork();
@@ -722,11 +727,11 @@ export class Game {
   }
 
   _formatLocked(fmt) {
-    if (!fmt.archive || isDampsUnlocked(this.progress)) return false;
-    const done = ['m1', 'm2', 'm3'].filter(id => this.progress[id] && this.progress[id].stars > 0).length;
-    toast(`D-AMPS откроется после полного прохождения: пройдено ${done}/3 смен`, 'info', 'Голос и SMS из ранней сотовой истории Приморья · 800/1900 МГц.');
-    showFact('damps');
+    if (this.state?.retro) return !fmt.retro;
+    if (!fmt.retro) return false;
+    toast('Ретро-стандарты доступны только в ретро-режиме', 'info');
     return true;
+
   }
 
   setNextFormat(fmtId) {
@@ -1030,7 +1035,7 @@ export class Game {
   _renderPlannerTools(title, body, sandbox) {
     const st = this.state, ev = st.evalRes;
     const sel = ev.stations.find(s => s.id === st.selectedBsId) || null;
-    title.textContent = sandbox ? 'ПЕСОЧНИЦА · КОНСТРУКТОР СЕТИ' : 'АНТЕННЫ · УСТАНОВКА И НАСТРОЙКА';
+    title.textContent = st.retro ? 'РЕТРО · СЕТЬ ПЕРВОЙ РЕЧКИ' : sandbox ? 'ПЕСОЧНИЦА · КОНСТРУКТОР СЕТИ' : 'АНТЕННЫ · УСТАНОВКА И НАСТРОЙКА';
     let html = '';
 
     const renderAntennaPane = () => {
@@ -1066,7 +1071,7 @@ export class Game {
 
     if (sandbox) {
       const tab = st.sandboxTab || 'antenna';
-      html += this._sandboxBenchHtml();
+      html += st.retro ? `<div class="info-box"><b>Ретро-сеть</b><br>Выберите стандарт и поставьте станции на карте. Затем проведите телефонные линии от узла к районам: это отдельная проводная сеть, не радиопокрытие.<br><b>Задача: ${['damps', 'nmt450', 'dect', 'cdmaone'].filter(id => st.stations.some(s => s.formatId === id)).length} / 4 стандартов · линий: ${st.telephoneLines.length} / ${CLUSTERS.length}</b>${['damps', 'nmt450', 'dect', 'cdmaone'].every(id => st.stations.some(s => s.formatId === id)) && st.telephoneLines.length === CLUSTERS.length ? '<br>✓ Ретро-сеть построена!' : ''}<div class="sb-chip-row">${CLUSTERS.map(c => `<button type="button" class="sb-chip ${st.telephoneLines.includes(c.id) ? 'active' : ''}" data-phone-line="${c.id}" aria-pressed="${st.telephoneLines.includes(c.id)}">☎ ${escapeHtml(c.short)}</button>`).join('')}</div></div>` : this._sandboxBenchHtml();
       html += `<div class="sandbox-switch">
         <button type="button" class="seg-btn ${tab === 'antenna' ? 'active' : ''}" data-sbtab="antenna">◮ Антенны<small>${st.stations.length}/${st.maxStations} БС · 4 категории</small></button>
         <button type="button" class="seg-btn ${tab === 'scenarios' ? 'active' : ''}" data-sbtab="scenarios">⚡ Нагрузка и аварии<small>трафик · репитер · погода · сбой</small></button>
@@ -1127,6 +1132,7 @@ export class Game {
     }
 
     body.innerHTML = html;
+    body.querySelectorAll('[data-phone-line]').forEach(b => b.addEventListener('click', () => { const id = b.dataset.phoneLine; st.telephoneLines = st.telephoneLines.includes(id) ? st.telephoneLines.filter(x => x !== id) : [...st.telephoneLines, id]; this.renderTools(); }));
     this._updateSandboxLiveReadout();
     body.querySelectorAll('[data-sbtab]').forEach(b => b.addEventListener('click', () => {
       st.sandboxTab = b.dataset.sbtab;
@@ -1217,7 +1223,7 @@ export class Game {
     return `<div class="sb-bench">
       <div class="sb-bench-top">
         <span><b>Стенд:</b> ${st.stations.length}/${st.maxStations} БС · <span class="mono">${this.spent()} б.</span> <span class="dim">без лимита</span></span>
-        <button type="button" class="link-btn ${unlocked ? 'st-amber' : 'dim'}" data-fact="damps">${unlocked ? 'D-AMPS · 3/3 открыт' : `D-AMPS · ${done}/3 смен`}</button>
+        <span class="dim">Современные стандарты</span>
       </div>
       <div class="sb-chip-row" role="group" aria-label="Стартовая раскладка полигона">
         ${SANDBOX_PRESETS.map(pr => `<button type="button" class="sb-chip ${cur === pr.id ? 'active' : ''}" data-sb-preset="${pr.id}" title="${escapeHtml(pr.sub)}">${escapeHtml(pr.label)}</button>`).join('')}
@@ -1373,7 +1379,7 @@ export class Game {
       const pr = box.querySelector('[data-p="prof"]');
       if (pr) pr.addEventListener('click', () => { st.instrument = 'profile'; });
     } else if (st.stage === 'sdr') {
-      const chips = SDR_BANDS.map(b => `<button type="button" class="tool-btn sdr-band-inline" data-sdr-band="${b.id}" aria-pressed="false">${b.short}</button>`).join('');
+      const chips = SDR_BANDS.filter(b => !b.archive || st?.retro).map(b => `<button type="button" class="tool-btn sdr-band-inline" data-sdr-band="${b.id}" aria-pressed="false">${b.short}</button>`).join('');
       box.innerHTML = `<div class="tool-group sdr-toolbar-bands" role="group" aria-label="Диапазон обзора SDR">${chips}</div><div class="tool-group"><button type="button" class="tool-btn" data-s="rx" aria-pressed="false">Слушать VFO</button><button class="tool-btn" data-s="snap">◎ Навести на пик</button><button class="tool-btn" data-s="zin">＋ Ближе</button><button class="tool-btn" data-s="zout">− Шире</button>${st.missionId === 'm3' && st.caseState.index === 0 && !st.caseState.markerOk ? '<button class="tool-btn accent active" data-s="mark">⌖ Это помеха!</button>' : ''}</div>`;
       box.querySelectorAll('[data-sdr-band]').forEach(b => b.addEventListener('click', () => this.selectSdrBand(b.dataset.sdrBand)));
       box.querySelector('[data-s="rx"]').addEventListener('click', () => this.toggleRxAudio());
@@ -1594,7 +1600,7 @@ export class Game {
         { label: wetPass ? 'Запас на мокрый снег ✓' : 'Запас на непогоду (частично)', pct: marginPts * 2, pts: marginPts },
         { label: 'Самостоятельность', pct: indPts * 2.5, pts: indPts },
       ],
-      headline: wetPass ? 'Бухтово онлайн — и в мокрый снег тоже!' : 'Бухтово получило устойчивую связь!',
+      headline: wetPass ? 'Первая Речка онлайн — и в мокрый снег тоже!' : 'Первая Речка получило устойчивую связь!',
       subline: wetPass ? 'Сеть прошла дополнительную проверку в приморский мокрый снег' : 'Школа и ФАП на связи; для третьей звезды можно добавить запас на мокрый снег',
       learnedTitle: 'Высота решает тень, диапазон — дальность и «трубу»',
       learnedText: 'Сопка закрывает волну, как гора закрывает лампочку: поэтому важны высота опоры (30–40 м) и место на гребне. 4G 1800 МГц достаёт дальше через лес, а 5G 3500 МГц даёт большую вечернюю ёмкость у плотных кварталов. Лес, мокрый снег и стекло-металл съедают запас децибел.',
@@ -1603,7 +1609,7 @@ export class Game {
       careerStudy: '11.02.15 «Инфокоммуникационные сети и системы связи» → практика RAN',
       insight: `Покрытие ${ev.covPct}%, качество ${ev.qualPct}%, смета ${this.spent()}/100${wetPass ? ' · держит мокрый снег!' : '.'}`,
       roleLine: 'Эта роль в телекоме: инженер радиодоступа / планирования 4G·5G (11.02.15 «Инфокоммуникационные сети и системы связи»).',
-      challenge: `я покрыл(а) Бухтово на ${ev.covPct}% за ${this.spent()} из 100 б. — уложишься дешевле?`,
+      challenge: `я покрыл(а) Первая Речка на ${ev.covPct}% за ${this.spent()} из 100 б. — уложишься дешевле?`,
       nextId: 'm3', nextLabel: 'Уровень 3 · Почему пропал сигнал? →',
     });
   }
@@ -1967,7 +1973,7 @@ export class Game {
     return {
       app: 'Signal Engineer', kind: 'sandbox-layout', v: 1,
       savedAt: new Date().toISOString(),
-      title: `Полигон Бухтово · ${st.stations.length} БС · трафик ${trafficPct}%`,
+      title: `Полигон Первая Речка · ${st.stations.length} БС · трафик ${trafficPct}%`,
       nextFormatId: st.nextFormatId || 'lte1800',
       overlay: ['coverage', 'quality', 'terrain'].includes(st.overlay) ? st.overlay : 'coverage',
       weather: ['clear', 'rain', 'wetsnow'].includes(env.weather) ? env.weather : 'clear',

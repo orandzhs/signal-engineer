@@ -792,6 +792,11 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .sdr-band-inline { min-width: 34px; padding: 4px 5px; }
 }
 
+/* Give the map more room while retaining both control docks. */
+@media (min-width: 1100px) { .app { --dock-l: 230px; --dock-r: 300px; } }
+
+[hidden] { display: none !important; }
+
 </style>
 </head>
 <body>
@@ -804,6 +809,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
       <nav class="menu-items" aria-label="Главное меню">
         <button class="menu-btn" data-action="open-start">⌂ Старт</button>
         <button class="menu-btn" data-action="open-missions">▦ Уровни</button>
+        <button class="menu-btn" data-action="open-retro">☎ Ретро</button>
         <button class="menu-btn menu-btn-sandbox" data-action="open-sandbox" title="Песочница: до 6 БС без потолка сметы, нагрузка, репитер на карте, сохранение">◮ Песочница</button>
         <button class="menu-btn menu-btn-learn" data-action="open-training">▶ Обучение</button>
         <button class="menu-btn" data-action="open-help">? Как играть</button>
@@ -972,7 +978,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
           </div>
           <div class="st-live mono"><i></i>ВЛАДИВОСТОК · БУХТОВО · SIM</div>
           <div class="st-top-actions">
-            <button type="button" id="start-damps-pill" class="st-archive-pill mono" title="Архив частот D-AMPS">D-AMPS · 0/3 СМЕН</button>
+            <button hidden type="button" id="start-damps-pill" class="st-archive-pill mono" title="Архив частот D-AMPS">D-AMPS · 0/3 СМЕН</button>
             <span id="start-clock" class="mono dim">00:00:00 UTC</span>
             <button type="button" id="start-sound" class="st-icon-btn">Звук: выкл</button>
             <button type="button" id="start-settings-btn" class="st-icon-btn st-gear" aria-label="Настройки приёмника" title="Настройки приёмника">
@@ -986,7 +992,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
             <div class="st-eyebrow mono">СВЯЗЬ В ИГРЕ <span>/</span> ШКОЛА 21 ПРИМОРЬЕ × T2 <span>/</span> 9–11 КЛАССЫ</div>
             <div class="st-gametitle">Signal <span>Engineer</span></div>
             <h1 class="st-title">СВЯЗЬ<br>НЕ ДОЛЖНА<br><span>МОЛЧАТЬ.</span></h1>
-            <p class="st-lead">Собери базовую станцию, проведи устойчивую связь школе и ФАПу среди приморских сопок и раскрой три ночные аварии по спектру, створу радиомоста и OTDR. <strong>Ставь БС разных форматов — 2G, 3G, 4G и 5G,</strong> а после полного прохождения откроется архивный <strong class="st-amber">D-AMPS</strong>.</p>
+            <p class="st-lead">Собери базовую станцию, проведи устойчивую связь школе и ФАПу среди приморских сопок и раскрой три ночные аварии по спектру, створу радиомоста и OTDR. <strong>Ставь БС разных форматов — 2G, 3G, 4G и 5G,</strong> а в отдельном ретро-режиме строй сети ранней телефонии.</p>
             <div class="st-actions">
               <button type="button" id="start-primary" class="btn btn-accent btn-big">▶ Начать · Уровень 1</button>
               <button type="button" id="start-continue" class="btn btn-ghost btn-big">▣ В пульт</button>
@@ -994,6 +1000,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
             <div class="st-subactions">
               <button type="button" id="start-training" class="btn btn-primary btn-small">▶ Обучение · 9–11 классы</button>
               <button type="button" id="start-levels" class="btn btn-ghost btn-small">▦ Уровни</button>
+              <button type="button" id="start-retro" class="btn btn-ghost btn-small">☎ Ретро-режим</button>
               <button type="button" id="start-sandbox" class="btn btn-ghost btn-small">◮ Песочница</button>
               <button type="button" id="start-career" class="btn btn-ghost btn-small">▤ Профессия</button>
               <button type="button" id="start-help" class="btn btn-ghost btn-small">? Как играть</button>
@@ -1028,7 +1035,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
         <footer class="start-footer mono">
           <div class="st-foot-links">
-            <button type="button" id="start-archive">АРХИВ ЧАСТОТ</button>
+            <button type="button" id="start-archive" hidden>АРХИВ ЧАСТОТ</button>
             <button type="button" id="start-pitch">О ПРОЕКТЕ</button>
             <button type="button" id="start-crt" aria-pressed="false">ЛИНИИ ЭЛТ: ВЫКЛ</button>
             <button type="button" id="start-close-link" class="hidden">ВЕРНУТЬСЯ В СМЕНУ →</button>
@@ -1113,11 +1120,14 @@ const BS_FORMATS = [
   {
     id: 'damps', group: 'archive', short: 'D-AMPS', gen: 'Архив · D-AMPS', band: '800/1900', freqMHz: 800, altFreqMHz: 1900, interf: '900',
     label: 'D-AMPS · 800/1900', role: 'ретро-режим Приморья', costDelta: -4, capMbps: 6, bwMHz: 0.6,
-    rxMHz: 880, spanMHz: 24, fanKm: 2.3, minRsrp: -117, voiceOnly: true, archive: true,
+    rxMHz: 880, spanMHz: 24, fanKm: 2.3, minRsrp: -117, voiceOnly: true, archive: true, retro: true,
     sub: '800/1900 МГц · −4 б. · после 3 смен',
     note: 'Цифровой TDMA-стандарт ранней сотовой эпохи (каналы по 30 кГц). Памятный режим после всех 3 смен: голос и SMS далеко, современного мобильного интернета нет.',
     rxNote: 'АРХИВ · TDMA 30 кГц · ГОЛОС/SMS',
   },
+  { id: 'nmt450', group: 'retro', short: 'NMT-450', gen: 'Ретро · NMT-450', band: '450', freqMHz: 450, interf: 'nmt450', label: 'NMT-450 · 450', role: 'Аналоговая сотовая связь, голос', costDelta: -3, capMbps: 6, bwMHz: 1, rxMHz: 450, spanMHz: 24, fanKm: 4.0, minRsrp: -119, voiceOnly: true, retro: true, sub: '450 МГц · голос', note: 'Аналоговая сотовая связь, голос. Учебная модель покрытия.', rxNote: 'РЕТРО · ГОЛОС' },
+  { id: 'dect', group: 'retro', short: 'DECT', gen: 'Ретро · DECT', band: '1900', freqMHz: 1900, interf: 'dect', label: 'DECT · 1900', role: 'Цифровая беспроводная телефония малого радиуса', costDelta: -3, capMbps: 6, bwMHz: 1, rxMHz: 1900, spanMHz: 24, fanKm: 0.35, minRsrp: -105, voiceOnly: true, retro: true, sub: '1900 МГц · голос', note: 'Цифровая беспроводная телефония малого радиуса. Учебная модель покрытия.', rxNote: 'РЕТРО · ГОЛОС' },
+  { id: 'cdmaone', group: 'retro', short: 'cdmaOne', gen: 'Ретро · cdmaOne', band: '800', freqMHz: 800, interf: 'cdmaone', label: 'cdmaOne · 800', role: 'Цифровая сотовая связь CDMA, голос', costDelta: -3, capMbps: 6, bwMHz: 1, rxMHz: 800, spanMHz: 24, fanKm: 2.2, minRsrp: -115, voiceOnly: true, retro: true, sub: '800 МГц · голос', note: 'Цифровая сотовая связь CDMA, голос. Учебная модель покрытия.', rxNote: 'РЕТРО · ГОЛОС' },
 ];
 
 function formatById(id) { return BS_FORMATS.find(f => f.id === id) || BS_FORMATS[0]; }
@@ -1521,10 +1531,10 @@ const __exports = {};
 // Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
 
 // Primorye-inspired coastal terrain + transparent RF model.
-// Coordinates are in km: x east [0..6], y south [0..4.5].
+// Coordinates are in km: x east [0..8], y south [0..6].
 const { clamp: clamp, lerp: lerp, deg: deg, rad: rad, wrap180: wrap180, bearingDeg: bearingDeg, dbSum: dbSum, mulberry32: mulberry32, smoothstep: smoothstep } = __load("utils.js");
 const { formatFor: formatFor } = __load("data.js");
-const WORLD = { w: 6.0, h: 4.5, nx: 120, ny: 90 };
+const WORLD = { w: 8.0, h: 6.0, nx: 160, ny: 120 };
 const CELL = WORLD.w / WORLD.nx; // 0.05 km = 50 m
 const RS_OFFSET_DB = 30; // wideband sector power -> reference-signal level (textbook simplification)
 
@@ -1604,6 +1614,8 @@ const ROADS = [
   [[0.52, 2.52], [1.15, 2.62], [2.02, 2.76], [2.55, 3.00], [3.35, 2.98], [4.38, 2.68], [4.72, 2.30], [5.30, 1.82], [5.85, 1.55]],
   [[2.02, 2.76], [2.55, 3.15], [2.80, 3.30], [3.35, 3.52], [3.70, 3.60]],
   [[1.15, 2.62], [1.35, 2.10], [1.48, 1.62]],
+  [[4.72, 2.30], [5.5, 2.6], [6.4, 2.85], [7.6, 3.1]],
+  [[5.3, 1.82], [6.1, 1.4], [7.5, 1.1]],
 ];
 
 const BUILDINGS = [
@@ -1637,13 +1649,13 @@ const HOUSES = (() => {
 })();
 
 const CLUSTERS = [
-  { id: 'central', name: 'Центр Бухтово', short: 'Центр', icon: '⌂', x: 2.30, y: 2.90, r: 0.36, pop: 190, indoor: 6, kind: 'village' },
+  { id: 'central', name: 'Первая Речка · центр', short: 'Центр', icon: '⌂', x: 2.30, y: 2.90, r: 0.36, pop: 190, indoor: 6, kind: 'village' },
   { id: 'school', name: 'Школа и кружки', short: 'Школа', icon: '★', x: 2.02, y: 2.74, r: 0.13, pop: 90, indoor: 8, kind: 'village', critical: true, need: 'уроки и кружки онлайн' },
-  { id: 'dacha', name: 'Дачи «Сосны» в лесу', short: 'Дачи', icon: '♣', x: 1.35, y: 2.06, r: 0.30, pop: 85, indoor: 5, kind: 'forest' },
+  { id: 'dacha', name: 'Склоны Первой Речки', short: 'Дачи', icon: '♣', x: 1.35, y: 2.06, r: 0.30, pop: 85, indoor: 5, kind: 'forest' },
   { id: 'glass', name: 'ЖК «Меридиан» (стекло-металл)', short: 'ЖК «Меридиан»', icon: '▥', x: 2.79, y: 3.26, r: 0.15, pop: 135, indoor: 15, kind: 'glass' },
-  { id: 'pier', name: 'Набережная и причал', short: 'Причал', icon: '≈', x: 3.55, y: 3.56, r: 0.24, pop: 55, indoor: 1, kind: 'open' },
-  { id: 'fap', name: 'ФАП и восточные улицы', short: 'ФАП', icon: '✚', x: 4.38, y: 2.69, r: 0.26, pop: 95, indoor: 6, kind: 'village', critical: true, need: 'связь с врачом и вызов помощи' },
-  { id: 'highway', name: 'Трасса и остановка', short: 'Трасса', icon: '⇄', x: 5.05, y: 1.88, r: 0.28, pop: 50, indoor: 3, kind: 'open' },
+  { id: 'pier', name: 'Амурский залив · набережная', short: 'Причал', icon: '≈', x: 3.55, y: 3.56, r: 0.24, pop: 55, indoor: 1, kind: 'open' },
+  { id: 'fap', name: 'Вторая Речка · поликлиника', short: 'ФАП', icon: '✚', x: 4.38, y: 2.69, r: 0.26, pop: 95, indoor: 6, kind: 'village', critical: true, need: 'связь с врачом и вызов помощи' },
+  { id: 'highway', name: 'Проспект 100-летия Владивостока', short: 'Трасса', icon: '⇄', x: 5.05, y: 1.88, r: 0.28, pop: 50, indoor: 3, kind: 'open' },
 ];
 
 function makeSubscribers() {
@@ -1886,7 +1898,8 @@ class TerrainModel {
     const openRural = land === 1 && indoorLoss <= 3 && rx.kind !== 'village';
     const excess = dKm > 0.35 ? (openRural ? (lowBand ? 9.5 : 11) : (lowBand ? 14.5 : 16)) * Math.log10(dKm / 0.35) : 0; // Hata-like terrestrial slope
     const eirp = (bs.powerDbm || 46) + 17 - 0.8;
-    const rsrp = eirp + bestGh + gv - fspl - tr.diffLoss - tr.buildLoss - forestLoss - weatherLoss - clutterLoss - indoorLoss - excess - RS_OFFSET_DB;
+    const rangePenalty = fmt.id === 'dect' ? Math.max(0, dKm - 0.3) * 80 : 0;
+    const rsrp = -rangePenalty + eirp + bestGh + gv - fspl - tr.diffLoss - tr.buildLoss - forestLoss - weatherLoss - clutterLoss - indoorLoss - excess - RS_OFFSET_DB;
     return {
       bsId: bs.id, rsrp, dKm, fspl, eirp, gh: bestGh, gv, diffLoss: tr.diffLoss, buildLoss: tr.buildLoss,
       glassBlock: tr.glassBlock || rx.kind === 'glass', forestLoss, weatherLoss, clutterLoss, indoorLoss, excess, los: tr.los,
@@ -2336,6 +2349,21 @@ class MapView {
       ctx.drawImage(this.heat, b.x, b.y, b.w, b.h);
       ctx.restore();
     }
+
+    // Telephone lines are wired connections, not radio coverage.
+    if (state.retro && state.telephoneLines) {
+      const origin = this.toScreen(CORE.x, CORE.y);
+      ctx.save(); ctx.strokeStyle = '#e7bb72'; ctx.lineWidth = 2; ctx.setLineDash([5, 3]);
+      for (const id of state.telephoneLines) {
+        const c = CLUSTERS.find(item => item.id === id); if (!c) continue;
+        const p = this.toScreen(c.x, c.y);
+        ctx.beginPath(); ctx.moveTo(origin.x, origin.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+      }
+      ctx.restore();
+    }
+    ctx.save(); ctx.fillStyle = 'rgba(225,232,238,.68)'; ctx.font = 'bold 12px sans-serif';
+    let label = this.toScreen(5.5, 0.65); ctx.fillText('ВЛАДИВОСТОК · ПЕРВАЯ РЕЧКА', label.x, label.y);
+    ctx.font = '10px sans-serif'; label = this.toScreen(5.5, 0.85); ctx.fillText('Схематическая учебная карта', label.x, label.y); ctx.restore();
 
     // Roads (static)
     for (const line of ROADS) {
@@ -4669,7 +4697,7 @@ function formatPickerHtml(game, activeId, { next = false } = {}) {
     <div class="field-label-row"><span class="field-label">${title}</span>${ids.includes('damps') ? '<button type="button" class="link-btn" data-fact="damps">архив D-AMPS</button>' : ''}</div>
     <div class="fmt-grid">${ids.map(id => {
       const f = BS_FORMATS.find(x => x.id === id);
-      const locked = !!f.archive && !unlocked;
+      const locked = !!f.archive && !unlocked && !game.state?.retro;
       const cost = f.costDelta > 0 ? `+${f.costDelta}` : String(f.costDelta);
       const cap = f.voiceOnly ? (f.archive ? (locked ? `${done}/3 смен` : 'голос · 30 кГц') : 'голос · SMS') : `~${f.capMbps} Мбит/с`;
       const attr = next ? `data-next-fmt="${f.id}"` : `data-fmt="${f.id}" data-freq="${f.freqMHz}"`;
@@ -4677,8 +4705,9 @@ function formatPickerHtml(game, activeId, { next = false } = {}) {
         ${locked ? MINI_LOCK : ''}<b>${f.short} · ${f.freqMHz}</b><small>${cost} б. · ${cap}</small>
       </button>`;
     }).join('')}</div>`;
+  if (game.state?.retro) return row('Ретро-стандарты · голос', ['damps', 'nmt450', 'dect', 'cdmaone']);
   return row('Широкополосный интернет', ['lte1800', 'lte2600', 'nr3500'])
-    + row(next ? 'Голос / архив для новой БС' : 'Голос, дальность и архив', ['gsm900', 'umts2100', 'damps']);
+    + row(next ? 'Голос / архив для новой БС' : 'Голос, дальность и архив', ['gsm900', 'umts2100']);
 }
 
 function renderCategoryBody(game, bs, catId, { compact = false } = {}) {
@@ -4739,7 +4768,7 @@ function renderCategoryBody(game, bs, catId, { compact = false } = {}) {
     const loadBox = fmt.voiceOnly
       ? `<div class="load-box ${fmt.archive ? 'retro-load' : ''}">
           <div class="load-head"><span>${fmt.archive ? 'Архивный TDMA · каналы 30 кГц' : 'Голосовой формат · узкая полоса'}</span><b class="mono ${fmt.archive ? 'st-amber' : ''}">${fmt.voiceOnly ? 'голос / SMS' : ''}</b></div>
-          <small>${fmt.archive ? 'D-AMPS держит дальний голос и SMS — как ранние цифровые сети Приморья. Для уроков онлайн и ЖК поставь рядом 4G/5G.' : 'Телефон сам возьмёт 4G/5G там, где их сигнала хватает, а на краю карты откатится на 2G для звонка.'}</small>
+          <small>${fmt.retro ? 'Учебная модель голосовой сети: радиус и качество зависят от стандарта и местности.' : 'Телефон сам возьмёт 4G/5G там, где их сигнала хватает, а на краю карты откатится на 2G для звонка.'}</small>
         </div>`
       : `<div class="load-box ${bs.overloaded ? 'bad' : ''}">
           <div class="load-head"><span>Вечерняя нагрузка · ${fmt.short}${sandbox && (st.env.trafficScale || 1) !== 1 ? ` · ×${(st.env.trafficScale || 1).toFixed(2).replace(/0$/, '')}` : ''}</span><b class="mono ${loadCol}">${bs.loadMbps || 0} / ${bs.capMbps || '—'} Мбит/с</b></div>
@@ -5249,7 +5278,6 @@ const MONITOR_CHIPS = [
   { fmt: 'umts2100', tag: 'UMTS / LTE B1', big: '2100', unit: 'МГц', x: 2135 },
   { fmt: 'lte2600', tag: '4G · LTE B7', big: '2600', unit: 'МГц', x: 2640 },
   { fmt: 'nr3500', tag: '5G · NR n78', big: '3500', unit: 'МГц', x: 3520 },
-  { fmt: 'damps', tag: 'АРХИВ · ПРИМОРЬЕ', big: 'D-AMPS', unit: '800/1900', x: 880 },
 ];
 
 class StartScreen {
@@ -5299,6 +5327,7 @@ class StartScreen {
     on('start-close-link', () => this.close());
     on('start-levels', () => this.game.openMissions({ canClose: true }));
     on('start-sandbox', () => this.game.openSandbox());
+    on('start-retro', () => this.game.openRetro());
     on('start-training', () => showTraining(this.game));
     on('start-help', () => showHelp());
     on('start-career', () => showCareer());
@@ -5412,12 +5441,8 @@ class StartScreen {
         return `<button type="button" class="st-shift ${r && r.stars ? 'done' : ''} ${id === next ? 'next' : ''}" data-start-mission="${id}">
           <span class="mono">0${i + 1} · ${stars}</span><b>${escapeHtml(m.title)}</b><small>${r && r.points ? `лучший результат: ${r.points} б.` : m.time}</small>
         </button>`;
-      }).join('') + `<button type="button" class="st-shift archive ${unlocked ? 'done' : 'locked'}" data-start-archive="1">
-        <span class="mono">${unlocked ? 'АРХИВ · ОТКРЫТ' : `${done}/3 СМЕН`}</span><b>D-AMPS 800/1900</b><small>${unlocked ? 'ретро-формат на карте' : 'пройди все 3 смены'}</small>
-      </button>`;
-      progBox.querySelectorAll('[data-start-mission]').forEach(b => b.addEventListener('click', () => g.startMission(b.dataset.startMission)));
-      const ar = progBox.querySelector('[data-start-archive]');
-      if (ar) ar.addEventListener('click', () => unlocked ? this.selectFormat('damps') : this.openArchive());
+      }).join('');
+      progBox.querySelectorAll('[data-start-mission]').forEach(b => b.addEventListener('click', () => this.game.startMission(b.dataset.startMission)));
     }
     this.renderBands();
   }
@@ -5859,13 +5884,17 @@ class Game {
       preset = 'pair';
     }
     if (preset && !SANDBOX_PRESETS.some(p => p.id === preset)) preset = 'pair';
-    if (this.state && this.state.missionId === 'sandbox' && !preset && !formatId) {
+    if (this.state && this.state.missionId === 'sandbox' && !this.state.retro && !preset && !formatId) {
       closeModal();
       if (this.startScreen) this.startScreen.close({ silent });
       this.renderAll();
       return;
     }
     this.startMission('sandbox', { silent, formatId, preset: preset || 'pair' });
+  }
+
+  openRetro() {
+    this.startMission('sandbox', { preset: 'empty', formatId: 'damps', retro: true });
   }
 
   setMapTool(tool) {
@@ -5955,6 +5984,7 @@ class Game {
       const a = btn.dataset.action;
       if (a === 'open-missions') this.openMissions({ canClose: true });
       else if (a === 'open-sandbox') this.openSandbox();
+      else if (a === 'open-retro') this.openRetro();
       else if (a === 'open-start') this.showStartScreen();
       else if (a === 'open-help') showHelp();
       else if (a === 'open-training') showTraining(this);
@@ -5988,7 +6018,7 @@ class Game {
       this.updateMeters();
     });
     document.getElementById('restart-btn').addEventListener('click', () => {
-      this.startMission(this.state.missionId);
+      this.state.retro ? this.openRetro() : this.startMission(this.state.missionId);
       toast('Смена начата заново', 'ok');
     });
     document.getElementById('hint-btn').addEventListener('click', () => this.giveHint());
@@ -6095,14 +6125,14 @@ class Game {
   _buildSdrBands() {
     const box = document.getElementById('sdr-bands');
     if (!box) return;
-    box.innerHTML = SDR_BANDS.map(b => `<button type="button" class="sdr-band-chip" data-sdr-band="${b.id}" aria-pressed="false"><span class="sbc-f mono" data-sbc-f></span><span class="sbc-g" data-sbc-g></span></button>`).join('');
+    box.innerHTML = SDR_BANDS.filter(b => !b.archive).map(b => `<button type="button" class="sdr-band-chip" data-sdr-band="${b.id}" aria-pressed="false"><span class="sbc-f mono" data-sbc-f></span><span class="sbc-g" data-sbc-g></span></button>`).join('');
     box.querySelectorAll('[data-sdr-band]').forEach(btn => btn.addEventListener('click', () => this.selectSdrBand(btn.dataset.sdrBand)));
     this._syncSdrChrome(true);
   }
 
   selectSdrBand(id, { vfoMHz = null, silent = false } = {}) {
     const band = sdrBandById(id);
-    if (band.archive && !isDampsUnlocked(this.progress)) {
+    if (band.archive && !this.state?.retro) {
       this.audio.blip('warn');
       if (this.startScreen) this.startScreen.openArchive();
       else showFact('damps');
@@ -6131,7 +6161,7 @@ class Game {
       this._sdrChipKey = key;
       document.querySelectorAll('[data-sdr-band]').forEach(el => {
         const b = sdrBandById(el.dataset.sdrBand);
-        const locked = !!b.archive && !unlocked;
+        const locked = !!b.archive && !st?.retro;
         const on = b.id === active;
         el.classList.toggle('active', on);
         el.classList.toggle('locked', locked);
@@ -6218,7 +6248,7 @@ class Game {
     return bs;
   }
 
-  startMission(id, { silent = false, formatId = null, preset = 'pair' } = {}) {
+  startMission(id, { silent = false, formatId = null, preset = 'pair', retro = false } = {}) {
     this.clearTimers();
     closeModal();
     if (this.startScreen) this.startScreen.close({ silent: true });
@@ -6227,7 +6257,7 @@ class Game {
     this.bsCounter = 0;
     this.logs = [];
     this.state = {
-      missionId: mission.id, mission,
+      missionId: mission.id, mission, retro, telephoneLines: [],
       stage: mission.tabs[0].id,
       stations: [], evalRes: null,
       selectedBsId: null, selectedClusterId: null, measurePoint: null,
@@ -6256,7 +6286,7 @@ class Game {
     } else if (mission.id === 'm2') {
       this.state.allowPlace = true;
       this.spectrum.resetView(1805, 40, 1803);
-      this.log('Бухтово на связи с ядром пока нет: выбери площадки на сопках', 'warn');
+      this.log('Первая Речка на связи с ядром пока нет: выбери площадки на сопках', 'warn');
       this.recompute();
     } else if (mission.id === 'm3') {
       this.setupCityNetwork();
@@ -6428,11 +6458,11 @@ class Game {
   }
 
   _formatLocked(fmt) {
-    if (!fmt.archive || isDampsUnlocked(this.progress)) return false;
-    const done = ['m1', 'm2', 'm3'].filter(id => this.progress[id] && this.progress[id].stars > 0).length;
-    toast(`D-AMPS откроется после полного прохождения: пройдено ${done}/3 смен`, 'info', 'Голос и SMS из ранней сотовой истории Приморья · 800/1900 МГц.');
-    showFact('damps');
+    if (this.state?.retro) return !fmt.retro;
+    if (!fmt.retro) return false;
+    toast('Ретро-стандарты доступны только в ретро-режиме', 'info');
     return true;
+
   }
 
   setNextFormat(fmtId) {
@@ -6736,7 +6766,7 @@ class Game {
   _renderPlannerTools(title, body, sandbox) {
     const st = this.state, ev = st.evalRes;
     const sel = ev.stations.find(s => s.id === st.selectedBsId) || null;
-    title.textContent = sandbox ? 'ПЕСОЧНИЦА · КОНСТРУКТОР СЕТИ' : 'АНТЕННЫ · УСТАНОВКА И НАСТРОЙКА';
+    title.textContent = st.retro ? 'РЕТРО · СЕТЬ ПЕРВОЙ РЕЧКИ' : sandbox ? 'ПЕСОЧНИЦА · КОНСТРУКТОР СЕТИ' : 'АНТЕННЫ · УСТАНОВКА И НАСТРОЙКА';
     let html = '';
 
     const renderAntennaPane = () => {
@@ -6772,7 +6802,7 @@ class Game {
 
     if (sandbox) {
       const tab = st.sandboxTab || 'antenna';
-      html += this._sandboxBenchHtml();
+      html += st.retro ? `<div class="info-box"><b>Ретро-сеть</b><br>Выберите стандарт и поставьте станции на карте. Затем проведите телефонные линии от узла к районам: это отдельная проводная сеть, не радиопокрытие.<br><b>Задача: ${['damps', 'nmt450', 'dect', 'cdmaone'].filter(id => st.stations.some(s => s.formatId === id)).length} / 4 стандартов · линий: ${st.telephoneLines.length} / ${CLUSTERS.length}</b>${['damps', 'nmt450', 'dect', 'cdmaone'].every(id => st.stations.some(s => s.formatId === id)) && st.telephoneLines.length === CLUSTERS.length ? '<br>✓ Ретро-сеть построена!' : ''}<div class="sb-chip-row">${CLUSTERS.map(c => `<button type="button" class="sb-chip ${st.telephoneLines.includes(c.id) ? 'active' : ''}" data-phone-line="${c.id}" aria-pressed="${st.telephoneLines.includes(c.id)}">☎ ${escapeHtml(c.short)}</button>`).join('')}</div></div>` : this._sandboxBenchHtml();
       html += `<div class="sandbox-switch">
         <button type="button" class="seg-btn ${tab === 'antenna' ? 'active' : ''}" data-sbtab="antenna">◮ Антенны<small>${st.stations.length}/${st.maxStations} БС · 4 категории</small></button>
         <button type="button" class="seg-btn ${tab === 'scenarios' ? 'active' : ''}" data-sbtab="scenarios">⚡ Нагрузка и аварии<small>трафик · репитер · погода · сбой</small></button>
@@ -6833,6 +6863,7 @@ class Game {
     }
 
     body.innerHTML = html;
+    body.querySelectorAll('[data-phone-line]').forEach(b => b.addEventListener('click', () => { const id = b.dataset.phoneLine; st.telephoneLines = st.telephoneLines.includes(id) ? st.telephoneLines.filter(x => x !== id) : [...st.telephoneLines, id]; this.renderTools(); }));
     this._updateSandboxLiveReadout();
     body.querySelectorAll('[data-sbtab]').forEach(b => b.addEventListener('click', () => {
       st.sandboxTab = b.dataset.sbtab;
@@ -6923,7 +6954,7 @@ class Game {
     return `<div class="sb-bench">
       <div class="sb-bench-top">
         <span><b>Стенд:</b> ${st.stations.length}/${st.maxStations} БС · <span class="mono">${this.spent()} б.</span> <span class="dim">без лимита</span></span>
-        <button type="button" class="link-btn ${unlocked ? 'st-amber' : 'dim'}" data-fact="damps">${unlocked ? 'D-AMPS · 3/3 открыт' : `D-AMPS · ${done}/3 смен`}</button>
+        <span class="dim">Современные стандарты</span>
       </div>
       <div class="sb-chip-row" role="group" aria-label="Стартовая раскладка полигона">
         ${SANDBOX_PRESETS.map(pr => `<button type="button" class="sb-chip ${cur === pr.id ? 'active' : ''}" data-sb-preset="${pr.id}" title="${escapeHtml(pr.sub)}">${escapeHtml(pr.label)}</button>`).join('')}
@@ -7079,7 +7110,7 @@ class Game {
       const pr = box.querySelector('[data-p="prof"]');
       if (pr) pr.addEventListener('click', () => { st.instrument = 'profile'; });
     } else if (st.stage === 'sdr') {
-      const chips = SDR_BANDS.map(b => `<button type="button" class="tool-btn sdr-band-inline" data-sdr-band="${b.id}" aria-pressed="false">${b.short}</button>`).join('');
+      const chips = SDR_BANDS.filter(b => !b.archive || st?.retro).map(b => `<button type="button" class="tool-btn sdr-band-inline" data-sdr-band="${b.id}" aria-pressed="false">${b.short}</button>`).join('');
       box.innerHTML = `<div class="tool-group sdr-toolbar-bands" role="group" aria-label="Диапазон обзора SDR">${chips}</div><div class="tool-group"><button type="button" class="tool-btn" data-s="rx" aria-pressed="false">Слушать VFO</button><button class="tool-btn" data-s="snap">◎ Навести на пик</button><button class="tool-btn" data-s="zin">＋ Ближе</button><button class="tool-btn" data-s="zout">− Шире</button>${st.missionId === 'm3' && st.caseState.index === 0 && !st.caseState.markerOk ? '<button class="tool-btn accent active" data-s="mark">⌖ Это помеха!</button>' : ''}</div>`;
       box.querySelectorAll('[data-sdr-band]').forEach(b => b.addEventListener('click', () => this.selectSdrBand(b.dataset.sdrBand)));
       box.querySelector('[data-s="rx"]').addEventListener('click', () => this.toggleRxAudio());
@@ -7300,7 +7331,7 @@ class Game {
         { label: wetPass ? 'Запас на мокрый снег ✓' : 'Запас на непогоду (частично)', pct: marginPts * 2, pts: marginPts },
         { label: 'Самостоятельность', pct: indPts * 2.5, pts: indPts },
       ],
-      headline: wetPass ? 'Бухтово онлайн — и в мокрый снег тоже!' : 'Бухтово получило устойчивую связь!',
+      headline: wetPass ? 'Первая Речка онлайн — и в мокрый снег тоже!' : 'Первая Речка получило устойчивую связь!',
       subline: wetPass ? 'Сеть прошла дополнительную проверку в приморский мокрый снег' : 'Школа и ФАП на связи; для третьей звезды можно добавить запас на мокрый снег',
       learnedTitle: 'Высота решает тень, диапазон — дальность и «трубу»',
       learnedText: 'Сопка закрывает волну, как гора закрывает лампочку: поэтому важны высота опоры (30–40 м) и место на гребне. 4G 1800 МГц достаёт дальше через лес, а 5G 3500 МГц даёт большую вечернюю ёмкость у плотных кварталов. Лес, мокрый снег и стекло-металл съедают запас децибел.',
@@ -7309,7 +7340,7 @@ class Game {
       careerStudy: '11.02.15 «Инфокоммуникационные сети и системы связи» → практика RAN',
       insight: `Покрытие ${ev.covPct}%, качество ${ev.qualPct}%, смета ${this.spent()}/100${wetPass ? ' · держит мокрый снег!' : '.'}`,
       roleLine: 'Эта роль в телекоме: инженер радиодоступа / планирования 4G·5G (11.02.15 «Инфокоммуникационные сети и системы связи»).',
-      challenge: `я покрыл(а) Бухтово на ${ev.covPct}% за ${this.spent()} из 100 б. — уложишься дешевле?`,
+      challenge: `я покрыл(а) Первая Речка на ${ev.covPct}% за ${this.spent()} из 100 б. — уложишься дешевле?`,
       nextId: 'm3', nextLabel: 'Уровень 3 · Почему пропал сигнал? →',
     });
   }
@@ -7673,7 +7704,7 @@ class Game {
     return {
       app: 'Signal Engineer', kind: 'sandbox-layout', v: 1,
       savedAt: new Date().toISOString(),
-      title: `Полигон Бухтово · ${st.stations.length} БС · трафик ${trafficPct}%`,
+      title: `Полигон Первая Речка · ${st.stations.length} БС · трафик ${trafficPct}%`,
       nextFormatId: st.nextFormatId || 'lte1800',
       overlay: ['coverage', 'quality', 'terrain'].includes(st.overlay) ? st.overlay : 'coverage',
       weather: ['clear', 'rain', 'wetsnow'].includes(env.weather) ? env.weather : 'clear',
