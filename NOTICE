@@ -27,7 +27,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
    - build.mjs и package.json — сборка автономного index.html;
    - server.mjs — опциональный локальный статический сервер для разработки
      (для запуска игры не нужен);
-   - tests/*.py — автопроверки через Playwright (открывают index.html по file://).
+   - tests/*.test.mjs и tests/*.py — проверки Node.js и Playwright (file://);
+   - tools/pack-primorye.py — опциональная подготовка данных высот.
 
    Сборка: Node.js 18+, сторонних зависимостей нет (npm install не требуется):
        node build.mjs
@@ -56,7 +57,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
    симуляция и локальный синтез звука. Это не данные реального радиоэфира
    операторов и не инструмент инженерного проектирования действующих сетей.
 
-Offline Vladivostok overview map
+Offline map of Southern Primorye
 -------------------------------
 Street geometry is derived from OpenStreetMap data via
 https://github.com/skirienko/vvmap (vvmap/src/type.geojson).
@@ -65,5 +66,19 @@ https://www.openstreetmap.org/copyright and https://opendatacommons.org/licenses
 The extracted, rounded street geometry is distributed locally in src/city-map-data.js.
 Land outlines and regional roads are derived from Natural Earth 1:10m land and roads, public domain:
 https://www.naturalearthdata.com/about/terms-of-use/.
-The playable RF terrain is a separate fictional training model; the geographic
-city overview is not used as terrain elevation or as an operator network map.
+
+Regional elevation data (src/city-elevation-data.js)
+--------------------------------------------------
+Shuttle Radar Topography Mission (SRTM), NASA / USGS / JPL-Caltech.
+SRTM Global 1 arc second (SRTMGL1), observations from February 2000.
+Product reference: https://doi.org/10.5067/MEaSUREs/SRTM/SRTMGL1.003
+JPL image use policy: https://www.jpl.nasa.gov/imagepolicy/
+Source GeoTIFFs: the 12 tiles N42..N44 x E130..E133 in SRTM-GL1/Eurasia,
+https://github.com/fafa1899/SRTM/tree/baefbef74e73d091ef94505492ca3b84526a9aa1/SRTM-GL1/Eurasia
+
+The game uses a local derivative, not the original resolution or a survey:
+tools/pack-primorye.py averages samples in 125 m cells, clips negative
+heights to zero, rounds to 2 m and compresses the raster. The game applies
+the approximate Natural Earth coastline. No affiliation or endorsement is
+implied. The training terrain is fictional. Neither regional nor training
+coverage represents any operator's actual network.

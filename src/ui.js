@@ -165,18 +165,18 @@ export function showFact(factOrId) {
   });
 }
 
-export function showWhy({ mission, evalRes, selectedBs, pointInfo }) {
+export function showWhy({ mission, evalRes, selectedBs, pointInfo, city = false }) {
   const s = selectedBs;
   const l = pointInfo && pointInfo.link;
   const budgetRows = l ? `
     <tr><td>Мощность сектора + усиление антенны − джампер</td><td>+${l.eirp.toFixed(1)} дБм</td></tr>
     <tr><td>Попадание в луч сектора (азимут / наклон)</td><td>${(l.gh + l.gv).toFixed(1)} дБ</td></tr>
-    <tr><td>Расстояние ${l.dKm.toFixed(2)} км на ${s ? s.freqMHz : 1800} МГц + земля/застройка</td><td>−${(l.fspl + l.excess).toFixed(1)} дБ</td></tr>
-    <tr><td>Рельеф (дифракция) / здания на пути</td><td>−${(l.diffLoss + l.buildLoss).toFixed(1)} дБ</td></tr>
-    <tr><td>Лес · погода · улица · проникание внутрь</td><td>−${(l.forestLoss + l.weatherLoss + l.clutterLoss + l.indoorLoss).toFixed(1)} дБ</td></tr>
-    <tr><td>Переход к опорному сигналу ресурсного элемента</td><td>−30,0 дБ (для 4G/5G)</td></tr>
+    <tr><td>Расстояние ${l.dKm.toFixed(2)} км на ${s ? s.freqMHz : 1800} МГц${city ? ' · свободное пространство' : ' + земля/застройка'}</td><td>−${(l.fspl + l.excess).toFixed(1)} дБ</td></tr>
+    <tr><td>Рельеф (дифракция)${city ? '' : ' / здания на пути'}</td><td>−${(l.diffLoss + l.buildLoss).toFixed(1)} дБ</td></tr>
+    <tr><td>${city ? 'Условные потери у земли и погода' : 'Лес · погода · улица · проникание внутрь'}</td><td>−${(l.forestLoss + l.weatherLoss + l.clutterLoss + l.indoorLoss).toFixed(1)} дБ</td></tr>
+    <tr><td>Переход к опорному сигналу ресурсного элемента</td><td>−30,0 дБ${city ? '' : ' (для 4G/5G)'}</td></tr>
     <tr style="font-weight:700;color:#fff"><td>Итого у абонента (RSRP / экв.)</td><td>${l.rsrp.toFixed(1)} дБм</td></tr>` : '';
-  const loadRows = evalRes && evalRes.stations.length ? evalRes.stations.map(st => {
+  const loadRows = !city && evalRes && evalRes.stations.length ? evalRes.stations.map(st => {
     const f = formatFor(st);
     return `<tr><td>${escapeHtml(st.name || st.id)} · ${f.gen} ${f.band}</td><td>${f.voiceOnly ? `голос/SMS · условный экв. ${st.loadMbps || 0} / ${st.capMbps} Мбит/с` : `${st.loadMbps || 0} / ${st.capMbps || '—'} Мбит/с ${st.overloaded ? '⚠ перегруз' : '✓'}`}</td></tr>`;
   }).join('') : '';
@@ -185,8 +185,12 @@ export function showWhy({ mission, evalRes, selectedBs, pointInfo }) {
     <div class="fact-grid">
       <div class="fact-card"><span class="tag">ПОКРЫТИЕ · RSRP / RSSI</span><h4>Насколько громко слышно вышку</h4><p>Для 4G/5G: ≥ −95 дБм — отлично · до −108 дБм — рабочий уровень. Узкополосный 2G (−115 дБм) чувствительнее за счёт узкой полосы: голос слышно дальше, но мобильный интернет это не даёт.${selFmt ? ` Выбрана <b>${selFmt.label}</b>: порог ${selFmt.minRsrp} дБм.` : ''}</p></div>
       <div class="fact-card"><span class="tag">ЧИСТОТА · SINR</span><h4>Насколько полезный сигнал громче шума</h4><p>Соседние соты <b>того же диапазона</b> и чужой усилитель складываются по мощности: <span class="mono">SINR = RSRP − 10·lg(Σ помехи + шум)</span>. Соты на 900, 1800, 2100, 2600 и 3500 МГц друг другу в прямую помеху не создают. ≥ 12 дБ — отлично · &lt; −3 дБ — сбои даже при «полных палочках».</p></div>
+      ${city ? `
+      <div class="fact-card"><span class="tag">РЕЛЬЕФ · NASA SRTM</span><h4>Что перекрывает луч</h4><p>Высоты усреднены по сетке 125 м. Между антенной и приёмником на высоте 1,6 м модель проверяет просвет над рельефом с учётом кривизны Земли. Гребень в зоне Френеля ослабляет сигнал даже при прямой видимости. Потери оценены по одному препятствию, без отдельных зданий и деревьев.</p></div>
+      <div class="fact-card"><span class="tag">СЕКТОРЫ · 360°</span><h4>Как изменить покрытие</h4><p>Потяните за A, B или C на карте. Угол между направлениями — 120°. Веер показывает направление, а не дальность. Цвет — запас сигнала над порогом либо SINR. Доля суши считается в центрах ячеек 250 м. Выберите БС и точку «Замер» для разбора потерь.</p></div>` : `
       <div class="fact-card"><span class="tag">ЁМКОСТЬ И СТОИМОСТЬ</span><h4>Частота против полосы</h4><p>${BS_FORMATS.map(f => `<b>${f.short}</b> ${f.voiceOnly ? `голос/SMS (экв. ${f.capMbps} Мбит/с)` : `≈${f.capMbps} Мбит/с`} · ${f.costDelta > 0 ? '+' + f.costDelta : f.costDelta} б.`).join('<br>')}<br>Широкополосные абоненты выбирают лучшую слышимую широкополосную соту; если её нет, телефон падает в 2G только для голоса.</p></div>
-      <div class="fact-card"><span class="tag">СРЕДА</span><h4>Что забирает децибелы</h4><p>Сопка проверяется лучом каждые ~35 м (с запасом до зоны Френеля для радиомоста); лес добавляет ~9 дБ/км на 1,8 ГГц и ~15 дБ/км на 3,5 ГГц (мокрый — в 1,3–1,5 раза больше); стекло-металл ЖК — повышенные потери проникания.</p></div>
+      <div class="fact-card"><span class="tag">СРЕДА</span><h4>Что забирает децибелы</h4><p>Сопка проверяется лучом каждые ~35 м (с запасом до зоны Френеля для радиомоста); лес добавляет ~9 дБ/км на 1,8 ГГц и ~15 дБ/км на 3,5 ГГц (мокрый — в 1,3–1,5 раза больше); стекло-металл ЖК — повышенные потери проникания.</p></div>`}
+
     </div>
     ${budgetRows ? `<div class="subhead" style="margin-top:12px">Бюджет выбранного луча <span class="dim">упрощённая учебная модель</span></div><table class="simple-table">${budgetRows}</table>` : ''}
     ${loadRows ? `<div class="subhead" style="margin-top:12px">Вечерняя нагрузка станций</div><table class="simple-table">${loadRows}</table>` : ''}`;

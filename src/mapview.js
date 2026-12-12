@@ -6,13 +6,14 @@
 import { WORLD, PADS, CORE, ROADS, BUILDINGS, HOUSES, CLUSTERS, coastY } from './terrain.js';
 import { formatFor } from './data.js';
 import { CITY_LAND, CITY_ROADS, REGION_ROADS } from './city-map-data.js';
-import { CITY_BOUNDS, CITY_STEP, CITY_NX, CITY_NY, REGION_PHONE_ENDPOINTS } from './city.js';
-import { clamp, lerp, rad, dirVec, wrap180, bearingDeg } from './utils.js';
+import { CITY_BOUNDS, CITY_STEP, CITY_NX, CITY_NY, REGION_PHONE_ENDPOINTS, cityCoord, cityGeo } from './city.js';
+import { ReliefLayer } from './relief.js';
+import { clamp, lerp, rad, dirVec, wrap360 } from './utils.js';
 
 // Continuous green/amber signal gradient, evaluated per 250 m cell.
 export function regionalHeatColor(g, mode) {
   if (!g || g.rsrp < g.link.minRsrp - 5) return null;
-  const metric = mode === 'quality' ? (g.link.voiceOnly ? -10 : g.sinr) : g.rsrp - g.link.minRsrp;
+  const metric = mode === 'quality' ? g.sinr : g.rsrp - g.link.minRsrp;
   const value = clamp((metric + 5) / (mode === 'quality' ? 25 : 30), 0, 1);
   return [Math.round(230 - value * 125), Math.round(130 + value * 85), Math.round(80 + value * 90), Math.round(65 + value * 70)];
 }
@@ -137,34 +138,57 @@ export class MapView {
     if (this.viewport) this.layout(this.viewport.w, this.viewport.h);
   }
 
-  // Local equirectangular coordinates in kilometres, anchored at Pervaya Rechka.
   cityPoint(lon, lat) {
-    return this.toScreen(2.3 + (lon - 131.91) * 81.3, 2.9 + (43.13 - lat) * 111.1);
+    const p = cityCoord(lon, lat);
+    return this.toScreen(p.x, p.y);
   }
 
   _buildCityPaths() {
-    const project = ([lon, lat]) => [2.3 + (lon - 131.91) * 81.3, 2.9 + (43.13 - lat) * 111.1];
-    this.cityLandPath = new Path2D();
-    for (const polygon of CITY_LAND) for (const ring of polygon) {
-      ring.forEach((point, i) => { const [x, y] = project(point); if (!i) this.cityLandPath.moveTo(x, y); else this.cityLandPath.lineTo(x, y); });
-      this.cityLandPath.closePath();
-    }
-    this.cityRoadPath = new Path2D();
-    for (const line of CITY_ROADS) line.forEach((point, i) => { const [x, y] = project(point); if (!i) this.cityRoadPath.moveTo(x, y); else this.cityRoadPath.lineTo(x, y); });
-    this.regionRoadPath = new Path2D();
-    for (const line of REGION_ROADS) line.forEach((point, i) => { const [x, y] = project(point); if (!i) this.regionRoadPath.moveTo(x, y); else this.regionRoadPath.lineTo(x, y); });
+    const pathFor = (lines, close = false) => {
+      const path = new Path2D();
+      for (const line of lines) {
+        line.forEach(([lon, lat], i) => {
+          const { x, y } = cityCoord(lon, lat);
+          if (!i) path.moveTo(x, y); else path.lineTo(x, y);
+        });
+        if (close) path.closePath();
+      }
+      return path;
+    };
+    this.cityLandPath = pathFor(CITY_LAND.flat(), true);
+    this.cityRoadPath = pathFor(CITY_ROADS);
+    this.regionRoadPath = pathFor(REGION_ROADS);
   }
 
-  drawCity(ctx, w, h) {
+  drawCity(ctx, w, h, state) {
+    const { x, y, s } = this.box;
+    const detail = state.overlay === 'terrain';
+    // Keep the terrain and street geometry independent of the changing RF
+    // overlay. The SDR animation draws frames even when the map is stationary.
+    const key = `${ctx.canvas.width}:${ctx.canvas.height}:${x}:${y}:${s}:${detail}`;
+    if (key !== this.cityBaseKey) {
+      if (!this.relief) this.relief = new ReliefLayer(this.terrain);
+      if (!this.cityBase) this.cityBase = document.createElement('canvas');
+      this.cityBase.width = ctx.canvas.width; this.cityBase.height = ctx.canvas.height;
+      const bg = this.cityBase.getContext('2d');
+      bg.scale(this.cityBase.width / w, this.cityBase.height / h);
+      bg.fillStyle = '#101c27'; bg.fillRect(0, 0, w, h);
+      bg.translate(x, y); bg.scale(s, s);
+      bg.save(); bg.clip(this.cityLandPath, 'evenodd');
+      this.relief.draw(bg, this, detail);
+      bg.restore();
+      bg.strokeStyle = '#718688'; bg.lineWidth = 1 / s; bg.stroke(this.cityLandPath);
+      bg.strokeStyle = 'rgba(11,18,21,.65)'; bg.lineWidth = 2.8 / s; bg.stroke(this.regionRoadPath);
+      bg.strokeStyle = 'rgba(213,220,217,.72)'; bg.lineWidth = 1.1 / s; bg.stroke(this.regionRoadPath);
+      if (this.zoom >= 0.06) {
+        bg.strokeStyle = detail ? 'rgba(198,211,208,.32)' : 'rgba(198,211,208,.5)';
+        bg.lineWidth = (this.zoom < 0.4 ? 0.7 : 1.1) / s; bg.stroke(this.cityRoadPath);
+      }
+      this.cityBaseKey = key;
+    }
+    ctx.drawImage(this.cityBase, 0, 0, w, h);
+    if (!detail && state.evalRes?.stations.length) this._drawCityHeat(ctx, state.evalRes, state.overlay);
     ctx.save();
-    ctx.fillStyle = '#101c27'; ctx.fillRect(0, 0, w, h);
-    ctx.save();
-    ctx.translate(this.box.x, this.box.y); ctx.scale(this.box.s, this.box.s);
-    ctx.fillStyle = '#303a38'; ctx.fill(this.cityLandPath, 'evenodd');
-    ctx.strokeStyle = '#667d7d'; ctx.lineWidth = 1 / this.box.s; ctx.stroke(this.cityLandPath);
-    ctx.strokeStyle = 'rgba(206,213,205,.65)'; ctx.lineWidth = 1.1 / this.box.s; ctx.stroke(this.regionRoadPath);
-    if (this.zoom >= 0.06) { ctx.strokeStyle = 'rgba(195,205,199,.5)'; ctx.lineWidth = (this.zoom < 0.4 ? 0.7 : 1.1) / this.box.s; ctx.stroke(this.cityRoadPath); }
-    ctx.restore();
     const labels = [
       ['УССУРИЙСК', 131.951, 43.797], ['НАХОДКА', 132.893, 42.823], ['ХАСАН', 130.638, 42.431],
       ['ВЛАДИВОСТОК', 131.885, 43.115], ['ПЕРВАЯ РЕЧКА', 131.91, 43.13],
@@ -173,10 +197,47 @@ export class MapView {
       ['о. РУССКИЙ', 131.86, 42.99], ['АМУРСКИЙ ЗАЛИВ', 131.78, 43.15],
       ['УССУРИЙСКИЙ ЗАЛИВ', 132.13, 43.12],
     ];
-    ctx.font = '11px sans-serif'; ctx.textAlign = 'center';
-    for (const [label, lon, lat] of labels) { if (this.zoom < 0.06 && !['УССУРИЙСК', 'НАХОДКА', 'ХАСАН', 'ВЛАДИВОСТОК'].includes(label)) continue; const p = this.cityPoint(lon, lat); if (p.x < -100 || p.x > w + 100 || p.y < -20 || p.y > h + 20) continue; ctx.lineWidth = 3; ctx.strokeStyle = '#172125'; ctx.strokeText(label, p.x, p.y); ctx.fillStyle = '#d3dfd8'; ctx.fillText(label, p.x, p.y); }
-    ctx.textAlign = 'left'; ctx.font = '10px sans-serif'; ctx.fillStyle = '#c1ccc8';
-    ctx.fillText('Владивосток: © OpenStreetMap · ODbL | Берег и дороги: Natural Earth', 10, h - 6);
+    const occupied = state.stations.map(bs => this.toScreen(bs.x, bs.y));
+    const selected = state.stations.find(s => s.id === state.selectedBsId);
+    if (selected) occupied.push(...this.sectorHandles(selected));
+    if (state.measurePoint) occupied.push(this.toScreen(state.measurePoint.x, state.measurePoint.y));
+    ctx.textAlign = 'center'; ctx.lineJoin = 'round';
+    for (let i = 0; i < labels.length; i++) {
+      if (this.zoom < 0.06 && i >= 4) break;
+      const [label, lon, lat] = labels[i];
+      const p = this.cityPoint(lon, lat);
+      if (p.x < -100 || p.x > w + 100 || p.y < -20 || p.y > h + 20) continue;
+      if (i >= 4 && occupied.some(q => Math.abs(q.x - p.x) < 100 && Math.abs(q.y - p.y) < 26)) continue;
+      ctx.font = i < 4 ? 'bold 11px sans-serif' : '11px sans-serif';
+      ctx.lineWidth = 3; ctx.strokeStyle = '#162024'; ctx.fillStyle = '#e5eeeb';
+      const shift = [0, 24, -24, 48, -48, 68].find(dy => !occupied.some(q => Math.abs(q.x - p.x) < 62 && Math.abs(q.y - p.y - dy) < 19));
+      const ly = p.y + (shift ?? 24);
+      ctx.strokeText(label, p.x, ly); ctx.fillText(label, p.x, ly);
+      occupied.push({ x: p.x, y: ly });
+    }
+    if (detail) this.relief.drawPeaks(ctx, this, occupied);
+    ctx.restore();
+  }
+
+  _drawCityHeat(ctx, ev, overlay) {
+    if (!this.cityHeat) {
+      this.cityHeat = document.createElement('canvas');
+      this.cityHeat.width = CITY_NX; this.cityHeat.height = CITY_NY;
+    }
+    if (this.cityHeatKey !== `${ev.stamp}:${overlay}`) {
+      this.cityHeatKey = `${ev.stamp}:${overlay}`;
+      const hc = this.cityHeat.getContext('2d'), img = hc.createImageData(CITY_NX, CITY_NY);
+      for (const i of ev.indices) {
+        const col = regionalHeatColor(ev.grid[i], overlay);
+        if (col) img.data.set(col, i * 4);
+      }
+      hc.putImageData(img, 0, 0);
+    }
+    ctx.save();
+    ctx.translate(this.box.x, this.box.y); ctx.scale(this.box.s, this.box.s);
+    ctx.clip(this.cityLandPath, 'evenodd');
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(this.cityHeat, CITY_BOUNDS.minX, CITY_BOUNDS.minY, CITY_NX * CITY_STEP, CITY_NY * CITY_STEP);
     ctx.restore();
   }
 
@@ -219,7 +280,7 @@ export class MapView {
 
   draw(ctx, w, h, state, tSec) {
     const b = this.layout(w, h);
-    if (state.city) { this.drawCity(ctx, w, h); this.drawPlayableCity(ctx, state); return; }
+    if (state.city) { this.drawCity(ctx, w, h, state); this.drawPlayableCity(ctx, state); return; }
     ctx.fillStyle = '#0b0e12'; ctx.fillRect(0, 0, w, h);
     // Frame shadow + base
     ctx.save();
@@ -501,36 +562,132 @@ export class MapView {
     ctx.textAlign = 'left';
   }
 
-  drawPlayableCity(ctx, state) {
-    const ev = state.evalRes;
-    if (state.overlay !== 'terrain' && ev) {
-      if (!this.cityHeat) { this.cityHeat = document.createElement('canvas'); this.cityHeat.width = CITY_NX; this.cityHeat.height = CITY_NY; }
-      if (this.cityHeatKey !== `${ev.stamp}:${state.overlay}`) {
-        this.cityHeatKey = `${ev.stamp}:${state.overlay}`;
-        const hc = this.cityHeat.getContext('2d'), img = hc.createImageData(CITY_NX, CITY_NY);
-        ev.grid.forEach((g, i) => { const col = regionalHeatColor(g, state.overlay); if (col) img.data.set(col, i * 4); });
-        hc.putImageData(img, 0, 0);
-      }
-      const p = this.toScreen(CITY_BOUNDS.minX, CITY_BOUNDS.minY);
-      ctx.save(); ctx.imageSmoothingEnabled = false; ctx.drawImage(this.cityHeat, p.x, p.y, CITY_NX * CITY_STEP * this.box.s, CITY_NY * CITY_STEP * this.box.s); ctx.restore();
+  // These are orientation handles, not a claimed cell boundary. Keep them
+  // large enough for touch even at the overview scale.
+  sectorHandles(bs) {
+    const p = this.toScreen(bs.x, bs.y);
+    const radius = clamp(this.box.s, 44, 105);
+    return [0, 1, 2].map(i => {
+      const az = wrap360((bs.azimuth || 0) + i * 120), v = dirVec(az);
+      return { x: p.x + v.x * radius, y: p.y + v.y * radius, radius, az, i };
+    });
+  }
+
+  _drawCitySectors(ctx, bs) {
+    const p = this.toScreen(bs.x, bs.y);
+    ctx.save();
+    for (const knob of this.sectorHandles(bs)) {
+      const { x, y, az, radius, i } = knob;
+      const color = i ? '#dfe8eb' : '#f4cc85';
+      ctx.beginPath(); ctx.moveTo(p.x, p.y);
+      ctx.arc(p.x, p.y, radius, rad(az - 90 - 32.5), rad(az - 90 + 32.5)); ctx.closePath();
+      ctx.fillStyle = i ? 'rgba(218,231,238,.09)' : 'rgba(248,200,117,.16)'; ctx.fill();
+      ctx.strokeStyle = i ? 'rgba(228,238,240,.46)' : 'rgba(244,204,133,.72)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(x, y); ctx.strokeStyle = color; ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI * 2); ctx.fillStyle = '#10161a'; ctx.fill();
+      ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = color;
+      ctx.fillText('ABC'[i], x, y + 4);
     }
+    ctx.restore();
+  }
+
+  drawPlayableCity(ctx, state) {
+    const { w, h } = this.viewport;
+    ctx.save();
     if (state.retro && state.telephoneLines?.length) {
       const origin = this.toScreen(REGION_PHONE_ENDPOINTS[0].x, REGION_PHONE_ENDPOINTS[0].y);
       ctx.save(); ctx.strokeStyle = '#edc77d'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
       for (const id of state.telephoneLines) { const target = REGION_PHONE_ENDPOINTS.find(c => c.id === id); if (!target) continue; const p = this.toScreen(target.x, target.y); ctx.beginPath(); ctx.moveTo(origin.x, origin.y); ctx.lineTo(p.x, p.y); ctx.stroke(); }
       ctx.restore();
     }
-    for (const s of state.stations) {
-      const p = this.toScreen(s.x, s.y), selected = s.id === state.selectedBsId;
-      ctx.beginPath(); ctx.arc(p.x, p.y, selected ? 8 : 6, 0, Math.PI * 2); ctx.fillStyle = selected ? '#f3ca80' : '#d4e7df'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#14252b'; ctx.stroke();
-      if (selected || this.zoom >= 0.5) { ctx.font = '11px sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = '#142026'; ctx.strokeText(s.name, p.x + 10, p.y - 6); ctx.fillStyle = '#fff'; ctx.fillText(s.name, p.x + 10, p.y - 6); }
+    const selected = state.stations.find(s => s.id === state.selectedBsId);
+    if (selected) this._drawCitySectors(ctx, selected);
+    if (state.measurePoint) {
+      const p = this.toScreen(state.measurePoint.x, state.measurePoint.y);
+      const link = state.cityMeasurement?.links.find(l => l.bsId === selected?.id);
+      const color = link && !link.los ? '#f59c76' : '#f4cc85';
+      ctx.strokeStyle = color; ctx.lineWidth = 1.7;
+      if (link) {
+        const a = this.toScreen(selected.x, selected.y);
+        ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(p.x, p.y); ctx.stroke(); ctx.setLineDash([]);
+        if (!link.los) {
+          const t = link.obsKm / link.dKm;
+          drawBadge(ctx, lerp(a.x, p.x, t), lerp(a.y, p.y, t), '▲', color);
+        }
+      }
+      ctx.beginPath(); ctx.arc(p.x, p.y, 7, 0, Math.PI * 2); ctx.stroke();
+      if (link && link.dKm * this.box.s > 24 && p.x >= 0 && p.x <= w) {
+        drawPill(ctx, clamp(p.x, 38, w - 38), p.y - 21, `${link.rsrp.toFixed(0)} dBm`, color);
+      }
     }
-    if (state.measurePoint) { const p = this.toScreen(state.measurePoint.x, state.measurePoint.y); ctx.strokeStyle = '#edc77d'; ctx.beginPath(); ctx.arc(p.x, p.y, 7, 0, Math.PI * 2); ctx.stroke(); }
+    // At overview scale several sites can be only a pixel apart.
+    const sites = selected ? [...state.stations.filter(s => s !== selected), selected] : state.stations;
+    for (const bs of sites) {
+      const p = this.toScreen(bs.x, bs.y), active = bs === selected;
+      const color = active ? '#f4cc85' : '#d4e7df';
+      ctx.beginPath(); ctx.arc(p.x, p.y, active ? 13 : 6, 0, Math.PI * 2);
+      ctx.fillStyle = active ? '#151d23' : color; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = active ? color : '#14252b'; ctx.stroke();
+      if (active) drawMastIcon(ctx, p.x, p.y, color, true);
+      if (this.zoom >= 0.5) {
+        ctx.font = '11px sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = '#142026';
+        ctx.strokeText(bs.name, p.x + 15, p.y - 6); ctx.fillStyle = '#fff'; ctx.fillText(bs.name, p.x + 15, p.y - 6);
+      }
+    }
+    this._drawCityScale(ctx, w, h, state);
+    ctx.restore();
+  }
+
+  _drawCityScale(ctx, w, h, state) {
+    const s = this.box.s;
+    const km = [50, 20, 10, 5, 2, 1, 0.5, 0.2, 0.1].find(d => d * s <= Math.min(w / 5, 100)) || 0.1;
+    const len = km * s, y = h - 30;
+    ctx.save();
+    ctx.font = '11px sans-serif'; ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(9,14,18,.86)'; ctx.fillRect(8, y - 18, len + 83, 23);
+    ctx.strokeStyle = '#e1e7ec'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(36, y - 7); ctx.lineTo(36, y - 2); ctx.lineTo(36 + len, y - 2); ctx.lineTo(36 + len, y - 7); ctx.stroke();
+    ctx.fillStyle = '#e1e7ec'; ctx.fillText('С', 20, y - 6);
+    ctx.beginPath(); ctx.moveTo(15, y - 9); ctx.lineTo(12, y - 2); ctx.lineTo(18, y - 2); ctx.fill();
+    ctx.fillText(km < 1 ? `${1000 * km} м` : `${km} км`, 42 + len, y - 3);
+    const terrain = state.overlay === 'terrain' || !state.stations.length;
+    const label = terrain ? (this.relief.interval ? `Горизонтали · ${this.relief.interval} м` : 'Высоты · SRTM') : state.overlay === 'quality' ? 'SINR · дБ' : 'Запас · дБ';
+    const width = terrain ? ctx.measureText(label).width + 18 : 174;
+    if (w > len + width + 110) {
+      const x = w - width - 8;
+      ctx.fillStyle = 'rgba(9,14,18,.86)'; ctx.fillRect(x, y - 18, width, 23);
+      ctx.fillStyle = '#e1e7ec'; ctx.fillText(label, x + 8, y - 3);
+      if (!terrain) {
+        const colors = ctx.createLinearGradient(x + 94, 0, x + 139, 0);
+        colors.addColorStop(0, '#e68250'); colors.addColorStop(1, '#69d7aa');
+        ctx.fillStyle = colors; ctx.fillRect(x + 94, y - 10, 45, 7);
+        ctx.fillStyle = '#e1e7ec'; ctx.fillText('−5', x + 73, y - 3);
+        ctx.fillText(state.overlay === 'quality' ? '+20' : '+25', x + 144, y - 3);
+      }
+    }
+    ctx.font = '10px sans-serif'; ctx.fillStyle = '#c1ccc8'; ctx.strokeStyle = '#142026'; ctx.lineWidth = 2;
+    const credit = '© OpenStreetMap · ODbL  /  Natural Earth  /  NASA SRTM';
+    ctx.strokeText(credit, 10, h - 6, w - 20); ctx.fillText(credit, 10, h - 6, w - 20);
+    ctx.restore();
   }
 
   pick(px, py, state) {
     const w = this.toWorld(px, py);
-    if (state.city) { const stations = state.stations || []; for (const s of stations) { const p = this.toScreen(s.x, s.y); if (Math.hypot(px - p.x, py - p.y) <= 10) return { type: 'station', id: s.id, station: s, wx: w.x, wy: w.y }; } return { type: 'ground', wx: w.x, wy: w.y }; }
+    if (state.city) {
+      const stations = state.stations || [];
+      for (const s of stations) {
+        const p = this.toScreen(s.x, s.y);
+        if (Math.hypot(px - p.x, py - p.y) <= (s.id === state.selectedBsId ? 14 : 10)) {
+          return { type: 'station', id: s.id, station: s, wx: w.x, wy: w.y };
+        }
+      }
+      const selected = stations.find(s => s.id === state.selectedBsId);
+      if (selected) for (const knob of this.sectorHandles(selected)) {
+        if (Math.hypot(px - knob.x, py - knob.y) <= 14) return { type: 'sector', ...knob, station: selected, wx: w.x, wy: w.y };
+      }
+      return { type: 'ground', wx: w.x, wy: w.y };
+    }
     if (w.x < 0 || w.y < 0 || w.x > WORLD.w || w.y > WORLD.h) return { type: 'city', wx: w.x, wy: w.y };
     const stations = state.evalRes ? state.evalRes.stations : state.stations;
     const near = (x, y, rKm) => Math.hypot(w.x - x, w.y - y) <= Math.max(rKm, 17 / this.box.s);
@@ -556,8 +713,36 @@ export class MapView {
     const t = this.terrain;
     if (!hit) return null;
     if (hit.type === 'city') return { title: 'За пределами учебного полигона', lines: ['Вернитесь на карту полигона, чтобы установить станцию.'] };
-    if (state.city && hit.type === 'ground') { const water = this.terrain.isWater(hit.wx, hit.wy); return { title: water ? 'Вода или вне карты' : 'Городская площадка', lines: [water ? 'Выберите сушу в границах города.' : 'Клик — установить станцию или замерить сигнал.', 'Рельеф и доступность участка не проверены.'] }; }
-    if (state.city && hit.type === 'station') return { title: hit.station.name, lines: [`${formatFor(hit.station).label} · опора ${hit.station.mastH} м`, 'Клик — настройки и смета.'] };
+    if (state.city && hit.type === 'sector') return {
+      title: `Сектор ${'ABC'[hit.i]} · ${wrap360(hit.az)}°`,
+      lines: ['Потяните за букву для поворота веера.', '0° — север · 90° — восток.'],
+    };
+    if (state.city && hit.type === 'ground') {
+      const { wx: x, wy: y } = hit;
+      if (x < CITY_BOUNDS.minX || x > CITY_BOUNDS.maxX || y < CITY_BOUNDS.minY || y > CITY_BOUNDS.maxY) {
+        return { title: 'За пределами региона', lines: ['Вернитесь к карте Южного Приморья.'] };
+      }
+      const geo = cityGeo(x, y);
+      const water = t.isWater(x, y);
+      const lines = [`${geo.lat.toFixed(4)}° с. ш. · ${geo.lon.toFixed(4)}° в. д.`];
+      if (state.stations.length) {
+        const r = t.measureAt(state.stations, { x, y }, state.env);
+        if (r.link && r.rsrp > -140) {
+          const name = state.stations.find(s => s.id === r.link.bsId).name;
+          lines.push(`${name} · ${r.rsrp.toFixed(0)} dBm · SINR ${r.sinr.toFixed(0)} дБ`,
+            `${r.link.los ? 'Прямая видимость' : 'Радиотень'} · потери ${r.link.diffLoss.toFixed(1)} дБ`);
+        } else lines.push('Нет устойчивого сигнала');
+      }
+      lines.push(state.mapTool === 'measure' ? 'Клик — замерить сигнал' : water ? 'Опору можно поставить только на суше.' : 'Клик — поставить станцию');
+      return { title: water ? 'Акватория · 0 м' : `Высота · ${Math.round(t.height(x, y))} м над уровнем моря`, lines };
+    }
+    if (state.city && hit.type === 'station') {
+      const bs = hit.station;
+      return { title: `${bs.name} · ${formatFor(bs).label}`, lines: [
+        `Место ${Math.round(t.height(bs.x, bs.y))} м · опора ${bs.mastH} м`,
+        `Сектор A · ${bs.azimuth}°`, state.mapTool === 'measure' ? 'Клик — замерить сигнал' : 'Клик — секторы и смета',
+      ] };
+    }
     if (hit.type === 'station') {
       const s = hit.station;
       const bh = s.backhaul;

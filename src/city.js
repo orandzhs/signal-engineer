@@ -1,8 +1,10 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Offline city planning model. Land is Natural Earth, not a survey of buildable sites.
 import { CITY_LAND } from './city-map-data.js';
-import { TerrainModel } from './terrain.js';
+import { DEM, DEM_DATA } from './city-elevation-data.js';
+import { sectorGain, verticalGain, RS_OFFSET_DB } from './terrain.js';
 import { formatFor } from './data.js';
-import { clamp, bearingDeg, wrap180 } from './utils.js';
+import { clamp, bearingDeg, lerp } from './utils.js';
 
 export const CITY_BOUNDS = { minX: -116.4, maxX: 132, minY: -132.7, maxY: 100.7 };
 export const CITY_STEP = 0.25;
@@ -43,30 +45,70 @@ export function isCityLand(x, y) {
 const LAND_POLYGONS = CITY_LAND.map(rings => {
   const bounds = [Infinity, Infinity, -Infinity, -Infinity];
   for (const [x, y] of rings[0]) { bounds[0] = Math.min(bounds[0], x); bounds[1] = Math.min(bounds[1], y); bounds[2] = Math.max(bounds[2], x); bounds[3] = Math.max(bounds[3], y); }
-  return { rings, indexes: rings.map(indexRing), bounds };
+  return { indexes: rings.map(indexRing), bounds };
 });
-// Rasterize polygon intersections by scanline instead of testing every cell against every vertex.
-function makeLandGrid() {
+// Decode lazily: training never needs the regional elevation raster. Each
+// residual predicts against the preceding column and the preceding row.
+function decodeElevation() {
+  const src = atob(DEM_DATA);
+  let bit = 0, zeros = 0;
+  function read(count) {
+    let n = 0;
+    while (count--) {
+      n = (n << 1) | ((src.charCodeAt(bit >> 3) >> (7 - (bit & 7))) & 1);
+      bit++;
+    }
+    return n;
+  }
+  const elev = new Uint16Array(DEM.nx * DEM.ny);
+  for (let j = 0; j < DEM.ny; j++) {
+    let delta = 0;
+    for (let i = 0; i < DEM.nx; i++) {
+      if (zeros) zeros--;
+      else {
+        let q = 0;
+        while (q < 8 && !read(1)) q++;
+        const z = q === 8 ? read(12) : q * 4 + read(2);
+        if (z >= 2048) zeros = z - 2048;
+        else delta += (z >> 1) ^ -(z & 1);
+      }
+      const k = j * DEM.nx + i;
+      elev[k] = delta * DEM.quantum + (j ? elev[k - DEM.nx] : 0);
+    }
+  }
+  return elev;
+}
+
+// Match the existing Natural Earth shore (including islands). Rasterize at
+// the DEM nodes once so that tracing a ray never walks polygon edges.
+function makeRegionGrid() {
+  const elev = decodeElevation();
   const cells = new Uint8Array(CITY_NX * CITY_NY);
-  for (let j = 0; j < CITY_NY; j++) {
-    const y = cityGeo(0, CITY_BOUNDS.minY + (j + 0.5) * CITY_STEP).lat;
+  for (let j = 0; j < DEM.ny; j++) {
+    const lat = cityGeo(0, CITY_BOUNDS.minY + j * DEM.step).lat;
     const intersections = [];
-    for (const { rings, bounds } of LAND_POLYGONS) {
-      if (y < bounds[1] || y > bounds[3]) continue;
-      for (const ring of rings) for (let i = 0, k = ring.length - 1; i < ring.length; k = i++) {
-        const [xi, yi] = ring[i], [xk, yk] = ring[k];
-        if ((yi > y) !== (yk > y)) intersections.push(xi + (y - yi) * (xk - xi) / (yk - yi));
+    for (const { indexes } of LAND_POLYGONS) for (const index of indexes) {
+      for (const [[xi, yi], [xk, yk]] of index.get(Math.floor(lat / LAT_BUCKET)) || []) {
+        if ((yi > lat) !== (yk > lat)) intersections.push(xi + (lat - yi) * (xk - xi) / (yk - yi));
       }
     }
     intersections.sort((a, b) => a - b);
+    const row = j * DEM.nx;
+    const column = lon => clamp(Math.ceil((cityCoord(lon, lat).x - CITY_BOUNDS.minX) / DEM.step), 0, DEM.nx);
+    let last = 0;
     for (let k = 0; k + 1 < intersections.length; k += 2) {
-      const x0 = cityCoord(intersections[k], y).x, x1 = cityCoord(intersections[k + 1], y).x;
-      const begin = Math.max(0, Math.ceil((x0 - CITY_BOUNDS.minX) / CITY_STEP - 0.5));
-      const end = Math.min(CITY_NX, Math.ceil((x1 - CITY_BOUNDS.minX) / CITY_STEP - 0.5));
-      cells.fill(1, j * CITY_NX + begin, j * CITY_NX + end);
+      const start = column(intersections[k]), end = column(intersections[k + 1]);
+      elev.fill(0, row + last, row + start);
+      // Each 250 m cell centre coincides with an odd row and odd column.
+      if (j & 1) {
+        const offset = (j >> 1) * CITY_NX;
+        cells.fill(1, offset + (start >> 1), offset + (end >> 1));
+      }
+      last = end;
     }
+    elev.fill(0, row + last, row + DEM.nx);
   }
-  return cells;
+  return { elev, cells };
 }
 
 // Approximate one-off macro-site CAPEX, not a vendor quote or local tender.
@@ -78,68 +120,206 @@ export function cityCost(s) {
 export const cityCostTotal = s => Object.values(cityCost(s)).reduce((a, b) => a + b, 0);
 export const dollars = n => '$' + Math.round(n).toLocaleString('en-US');
 
-export class CityTerrain extends TerrainModel {
+// Keep the path budget independent of azimuth and weather: rotating the
+// array must not retrace thousands of identical paths through the DEM.
+function receive(path, azimuth, weather) {
+  const gh = sectorGain(path.bearing, azimuth);
+  const weatherLoss = path.dKm * (weather === 'rain' ? 0.5 : weather === 'wetsnow' ? 1 : 0);
+  return { ...path, gh, weatherLoss, rsrp: path.level + gh - weatherLoss };
+}
+
+function reception(links) {
+  let best = links[0];
+  for (const l of links) if (l.rsrp > best.rsrp) best = l;
+  let power = 1; // referenced to a -124 dBm noise floor
+  for (const l of links) if (l !== best && l.interf === best.interf) power += 10 ** ((l.rsrp + 124) / 10);
+  const sinr = best.rsrp - (-124 + 10 * Math.log10(power));
+  const online = best.rsrp >= best.minRsrp && sinr >= -3;
+  return { rsrp: best.rsrp, sinr, link: best, status: online ? 'good' : 'weak', quality: online && sinr >= 3 && !best.voiceOnly };
+}
+
+const RX_HEIGHT = 1.6; // handheld receiver above ground, metres
+const MAX_DIFF_DB = 40;
+
+export class CityTerrain {
   constructor() {
-    super();
-    this.cityCells = makeLandGrid();
-    this.landCount = this.cityCells.reduce((sum, v) => sum + v, 0);
+    const { elev, cells } = makeRegionGrid();
+    this.elev = elev;
+    this.cityCells = cells;
+    this.landCount = cells.reduce((sum, v) => sum + v, 0);
+    this.clearCoverage();
   }
-  height(x, y) { return this.isWater(x, y) ? -4 : 20; } // No elevation dataset; do not claim real terrain.
+
+  // The raster is shared across sessions; cached paths belong to one network.
+  clearCoverage() {
+    this.fields = new WeakMap();
+    this.network = null;
+  }
+
+  // Bilinear samples in the map's kilometre projection. Use exact shore
+  // checks at arbitrary endpoints and the rasterized shore inside rays.
+  height(x, y, raster = false) {
+    if (!raster && this.isWater(x, y)) return 0;
+    const fx = (x - CITY_BOUNDS.minX) / DEM.step, fy = (y - CITY_BOUNDS.minY) / DEM.step;
+    const i = Math.floor(fx), j = Math.floor(fy);
+    const k = j * DEM.nx + i, e = this.elev;
+    const top = lerp(e[k], e[k + 1], fx - i);
+    const bottom = lerp(e[k + DEM.nx], e[k + DEM.nx + 1], fx - i);
+    return lerp(top, bottom, fy - j);
+  }
   landAt(x, y) { return this.isWater(x, y) ? 0 : 1; }
   isWater(x, y) { return !isCityLand(x, y); }
   buildingAt() { return null; }
   distToRoad() { return 0; }
   autoAim(bs) { bs.azimuth = 0; bs.tilt = 4; bs.powerDbm = 46; }
-  trace(ax, ay, ah, bx, by) {
+
+  // Effective Earth radius k = 4/3. In km, the bulge in metres is
+  // 1000 d1 d2 / (2 k R). Sample twice per DEM interval, including the
+  // exact same intermediate points for coverage and the visible profile.
+  trace(ax, ay, ah, bx, by, bh, { freqMHz = 1800, pts, maxLoss = Infinity } = {}) {
     const dKm = Math.hypot(bx - ax, by - ay);
-    return { dKm, maxObs: -10, obsKm: dKm / 2, obsH: 20, diffLoss: 0, buildLoss: 0, glassBlock: false, forestKm: 0, los: true };
+    const n = Math.max(4, Math.ceil(dKm * 2 / DEM.step));
+    const fScale = 17.32 * Math.sqrt(dKm / (freqMHz / 1000));
+    // For heatmaps only, stop once even an aligned sector in clear weather
+    // would be below the field cutoff. Inverse of the knife-edge loss below.
+    const limit = maxLoss >= MAX_DIFF_DB ? Infinity : Math.max(-0.78, 0.1 + Math.sinh((maxLoss - 6.9) * Math.LN10 / 20));
+    let maxObs = -Infinity, obsKm = 0, obsH = 0, v = -Infinity;
+    if (pts) pts.push({ d: 0, x: ax, y: ay, h: this.height(ax, ay), ray: ah, fTop: ah, fBot: ah });
+    for (let i = 1; i < n; i++) {
+      const t = i / n, d = t * dKm;
+      const x = lerp(ax, bx, t), y = lerp(ay, by, t);
+      const h = this.height(x, y, true);
+      const ray = lerp(ah, bh, t) - d * (dKm - d) * 0.0589;
+      const f1 = fScale * Math.sqrt(t * (1 - t));
+      // Mark the highest obstruction. The worst *relative* Fresnel
+      // clearance may be elsewhere, even on a line-of-sight path.
+      if (h - ray > maxObs) { maxObs = h - ray; obsKm = d; obsH = h; }
+      if (f1) v = Math.max(v, Math.SQRT2 * (h - ray) / f1);
+      if (v > limit) return null;
+      if (pts) pts.push({ d, x, y, h, ray, fTop: ray + f1, fBot: ray - f1 });
+    }
+    if (pts) pts.push({ d: dKm, x: bx, y: by, h: this.height(bx, by), ray: bh, fTop: bh, fBot: bh });
+    // Single knife-edge approximation (ITU-R P.526), capped for the game.
+    const diffLoss = v <= -0.78 ? 0 : clamp(6.9 + 20 * Math.asinh(v - 0.1) / Math.LN10, 0, MAX_DIFF_DB);
+    return { dKm, maxObs, obsKm, obsH, diffLoss, los: maxObs <= 0, buildLoss: 0, glassBlock: false, forestKm: 0 };
   }
-  // Same simplified signal calculation is used for heatmap and click-to-measure.
-  linkAt(bs, rx, env = {}) {
-    const fmt = formatFor(bs), dKm = Math.max(0.05, Math.hypot(rx.x - bs.x, rx.y - bs.y));
+
+  profile(bs, x, y) {
+    const freqMHz = formatFor(bs).freqMHz;
+    const key = [bs.x, bs.y, bs.mastH, freqMHz, x, y].join(':');
+    if (key === this.profileKey) return this.lastProfile;
+    const ha = this.height(bs.x, bs.y) + (bs.mastH || 30), hb = this.height(x, y) + RX_HEIGHT;
+    const pts = [];
+    const tr = this.trace(bs.x, bs.y, ha, x, y, hb, { freqMHz, pts });
+    this.profileKey = key;
+    this.lastProfile = { pts, dKm: tr.dKm, ha, hb, tr, blocked: !tr.los, maxObs: tr.maxObs, obsKm: tr.obsKm };
+    return this.lastProfile;
+  }
+
+  linkAt(bs, rx, env = {}, { ha, grid = false, minLevel = -Infinity } = {}) {
+    ha ??= this.height(bs.x, bs.y) + (bs.mastH || 30);
+    const fmt = formatFor(bs), hr = this.height(rx.x, rx.y, grid) + RX_HEIGHT;
+    const dKm = Math.max(0.05, Math.hypot(rx.x - bs.x, rx.y - bs.y));
     const fspl = 32.44 + 20 * Math.log10(dKm) + 20 * Math.log10(fmt.freqMHz);
-    const az = bearingDeg(bs.x, bs.y, rx.x, rx.y);
-    let gh = -30;
-    for (let sector = 0; sector < 3; sector++) gh = Math.max(gh, -Math.min(30, 12 * (wrap180(az - ((bs.azimuth || 0) + sector * 120)) / 65) ** 2));
+    const bearing = bearingDeg(bs.x, bs.y, rx.x, rx.y);
+    const gv = verticalGain(hr - ha, dKm, bs.tilt);
     const rangePenalty = fmt.id === 'dect' ? Math.max(0, dKm - 0.3) * 80 : 0;
-    const clutter = rangePenalty + 12 + Math.max(0, 15 * Math.log10(Math.max(1, dKm / 0.35)));
-    const weatherLoss = env.weather === 'clear' || !env.weather ? 0 : dKm * (env.weather === 'rain' ? 0.5 : 1);
+    const clutterLoss = rangePenalty + 12 + 15 * Math.log10(Math.max(1, dKm / 0.35));
     const eirp = (bs.powerDbm || 46) + 16.2;
-    const rsrp = eirp + gh - fspl - clutter - weatherLoss - 30 + (bs.mastH > 30 ? 2 : 0);
-    return { bsId: bs.id, rsrp, dKm, fspl, eirp, gh, gv: 0, diffLoss: 0, buildLoss: 0, glassBlock: false, forestLoss: 0, weatherLoss, clutterLoss: clutter, indoorLoss: 0, excess: 0, los: true, maxObs: -10, obsKm: dKm / 2, obsH: 20, formatId: fmt.id, interf: fmt.interf, voiceOnly: !!fmt.voiceOnly, minRsrp: fmt.minRsrp };
+    const freeLevel = eirp + gv - fspl - clutterLoss - RS_OFFSET_DB;
+    if (freeLevel < minLevel) return null;
+    const tr = this.trace(bs.x, bs.y, ha, rx.x, rx.y, hr, { freqMHz: fmt.freqMHz, maxLoss: freeLevel - minLevel });
+    if (!tr) return null;
+    const level = freeLevel - tr.diffLoss;
+    return receive({
+      bsId: bs.id, ...tr, bearing, gv, fspl, eirp, level, clutterLoss,
+      forestLoss: 0, indoorLoss: 0, excess: 0, formatId: fmt.id, interf: fmt.interf,
+      voiceOnly: !!fmt.voiceOnly, minRsrp: fmt.minRsrp,
+    }, bs.azimuth, env.weather);
   }
+
+  measureAt(stations, point, env) {
+    const links = stations.filter(s => s.online !== false).map(s => this.linkAt(s, point, env));
+    return { point, links, ...(links.length ? reception(links) : { link: null }) };
+  }
+
+  _field(s, env) {
+    const fmt = formatFor(s);
+    const key = [s.id, s.x, s.y, s.mastH, fmt.id, s.tilt, s.powerDbm].join(':');
+    let field = this.fields.get(s);
+    if (!field || field.key !== key) {
+      const ha = this.height(s.x, s.y) + (s.mastH || 30);
+      const options = { ha, grid: true, minLevel: -140 };
+      const cells = [];
+      // Keep the regional calculation local, extending the window for the
+      // longer reach of low-band retro stations.
+      const radius = fmt.id === 'dect' ? 1.5 : fmt.freqMHz < 600 ? 30 : fmt.freqMHz < 1000 ? 20 : 12;
+      const i0 = Math.max(0, Math.floor((s.x - radius - CITY_BOUNDS.minX) / CITY_STEP));
+      const i1 = Math.min(CITY_NX - 1, Math.ceil((s.x + radius - CITY_BOUNDS.minX) / CITY_STEP));
+      const j0 = Math.max(0, Math.floor((s.y - radius - CITY_BOUNDS.minY) / CITY_STEP));
+      const j1 = Math.min(CITY_NY - 1, Math.ceil((s.y + radius - CITY_BOUNDS.minY) / CITY_STEP));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const idx = j * CITY_NX + i;
+        if (!this.cityCells[idx]) continue;
+        const x = CITY_BOUNDS.minX + (i + 0.5) * CITY_STEP, y = CITY_BOUNDS.minY + (j + 0.5) * CITY_STEP;
+        if ((x - s.x) ** 2 + (y - s.y) ** 2 > radius ** 2) continue;
+        const link = this.linkAt(s, { x, y }, env, options);
+        if (link) cells.push({ idx, link });
+      }
+      field = { key, cells, azimuth: s.azimuth, weather: env.weather };
+      this.fields.set(s, field);
+    }
+    return field;
+  }
+
   evaluate(stations, env = {}) {
-    for (const s of stations) {
+    const fields = stations.map(s => {
       s.backhaul = { ok: true, type: 'fiber', cost: 0, reason: 'Условное подключение; наличие оптики не проверено' };
       s.online = true; s.loadMbps = 0; s.capMbps = formatFor(s).capMbps; s.overloaded = false;
-    }
-    const grid = new Array(this.cityCells.length); const land = this.landCount; let covered = 0, quality = 0;
-    // Restrict the expensive propagation calculation to a 12 km window around each station.
-    const candidates = new Map();
-    for (const s of stations) {
-      const i0 = Math.max(0, Math.floor((s.x - 12 - CITY_BOUNDS.minX) / CITY_STEP));
-      const i1 = Math.min(CITY_NX - 1, Math.ceil((s.x + 12 - CITY_BOUNDS.minX) / CITY_STEP));
-      const j0 = Math.max(0, Math.floor((s.y - 12 - CITY_BOUNDS.minY) / CITY_STEP));
-      const j1 = Math.min(CITY_NY - 1, Math.ceil((s.y + 12 - CITY_BOUNDS.minY) / CITY_STEP));
-      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-        const idx = j * CITY_NX + i; if (!this.cityCells[idx]) continue;
-        let list = candidates.get(idx); if (!list) candidates.set(idx, list = []); list.push(s);
+      return this._field(s, env);
+    });
+
+    // Keep the list of paths reaching each cell while the sites are fixed.
+    // Rotating a station only affects its own footprint (including overlaps).
+    const prev = this.network;
+    const sameSites = prev && fields.length === prev.fields.length && fields.every((f, i) => f === prev.fields[i]);
+    if (!sameSites) {
+      const paths = new Array(this.cityCells.length), indices = [];
+      for (const field of fields) for (const cell of field.cells) {
+        const i = cell.idx;
+        if (!paths[i]) { paths[i] = []; indices.push(i); }
+        paths[i].push(cell);
       }
+      this.network = { fields, paths, indices };
     }
-    for (const [idx, nearby] of candidates) {
-      const j = Math.floor(idx / CITY_NX), i = idx % CITY_NX;
-      const rx = { x: CITY_BOUNDS.minX + (i + 0.5) * CITY_STEP, y: CITY_BOUNDS.minY + (j + 0.5) * CITY_STEP };
-      let best = null; const links = [];
-      for (const s of nearby) { const l = this.linkAt(s, rx, env); links.push(l); if (!best || l.rsrp > best.rsrp) best = l; }
-      const interferers = links.filter(l => l.bsId !== best.bsId && l.interf === best.interf);
-      const power = interferers.reduce((sum, l) => sum + 10 ** ((l.rsrp + 124) / 10), 1);
-      const sinr = best.rsrp - (-124 + 10 * Math.log10(power));
-      const online = best.rsrp >= best.minRsrp && sinr >= -3;
-      const good = online && sinr >= 3 && !best.voiceOnly;
-      if (online) covered++; if (good) quality++;
-      grid[idx] = { rsrp: best.rsrp, sinr, link: best, status: online ? 'good' : 'weak' };
+    const { paths, indices } = this.network;
+    const changed = [];
+    fields.forEach((field, i) => {
+      const { azimuth } = stations[i];
+      if (field.azimuth === azimuth && field.weather === env.weather) return;
+      for (const c of field.cells) c.link = receive(c.link, azimuth, env.weather);
+      field.azimuth = azimuth;
+      field.weather = env.weather;
+      changed.push(field);
+    });
+    const partial = sameSites && changed.length === 1;
+    const grid = partial ? prev.grid.slice() : new Array(this.cityCells.length);
+    let covered = partial ? prev.covered : 0, quality = partial ? prev.quality : 0;
+    const affected = partial ? changed[0].cells.map(c => c.idx) : indices;
+    for (const idx of affected) {
+      if (grid[idx]?.status === 'good') covered--;
+      if (grid[idx]?.quality) quality--;
+      const r = reception(paths[idx].map(c => c.link));
+      grid[idx] = r;
+      if (r.status === 'good') covered++;
+      if (r.quality) quality++;
     }
-    return { stations, clusters: [], grid, covPct: land ? Math.round(10000 * covered / land) / 100 : 0, qualPct: land ? Math.round(10000 * quality / land) / 100 : 0, capOk: true, totalPop: 0, onlinePop: 0, demandMbps: 0, capacityMbps: 0 };
+    Object.assign(this.network, { grid, covered, quality });
+    const pct = n => Math.round(10000 * n / this.landCount) / 100;
+    return {
+      stations, clusters: [], grid, indices, covPct: pct(covered), qualPct: pct(quality),
+      coveredKm2: covered * CITY_STEP ** 2, capOk: true, totalPop: 0, onlinePop: 0, demandMbps: 0, capacityMbps: 0,
+    };
   }
 }
 

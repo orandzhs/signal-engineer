@@ -11,9 +11,9 @@ import { MastView } from './mastview.js';
 import { drawProfileView, drawOtdrView } from './profileview.js';
 import { SpectrumEngine } from './spectrum.js';
 import { RadioAudio, rxProfileOf } from './audio.js';
-import { clamp, escapeHtml, fmtTime, storage, downloadBlob } from './utils.js';
+import { clamp, escapeHtml, fmtTime, fmtKm, wrap360, bearingDeg, storage, downloadBlob } from './utils.js';
 import { toast, openModal, closeModal, isModalOpen, showMissions, showHelp, showCareer, showPitch, showFact, showWhy, showDebrief } from './ui.js';
-import { categoryTabsHtml, renderCategoryBody, bindCategoryControls, renderMapStationCard, positionMapStationCard, stationStatusPill, formatPickerHtml } from './antenna-ui.js';
+import { categoryTabsHtml, renderCategoryBody, bindCategoryControls, renderMapStationCard, positionMapStationCard, stationStatusPill, formatPickerHtml, sectorRoseSvg } from './antenna-ui.js';
 import { StartScreen } from './start-screen.js';
 import { showTraining } from './academy.js';
 
@@ -93,6 +93,19 @@ const CASES = [
     fact: 'otdr',
   },
 ];
+
+// Point readings are independent of the current layer and shared with SDR.
+// Recalculate when the network, weather or location changes, not every frame.
+function refreshCityMeasurement(game) {
+  const st = game.state, point = st.measurePoint;
+  st.cityMeasurement = point ? game.terrain.measureAt(st.stations, point, st.env) : null;
+  if (!point) return;
+  const { link, sinr } = st.cityMeasurement;
+  const altitude = Math.round(game.terrain.height(point.x, point.y));
+  if (!link) { game.say(`Замер · высота ${altitude} м. Станций пока нет — сигнала нет.`); return; }
+  const name = st.stations.find(s => s.id === link.bsId).name;
+  game.say(`Замер · ${altitude} м. Лучшая БС: ${name} · ${link.rsrp.toFixed(1)} dBm · SINR ${sinr.toFixed(1)} дБ. ${link.los ? 'Прямая видимость' : 'Радиотень'} · потери на рельефе ${link.diffLoss.toFixed(1)} дБ.`);
+}
 
 export class Game {
   constructor() {
@@ -198,9 +211,10 @@ export class Game {
       const x = Number(item.x), y = Number(item.y), fmt = formatById(item.formatId);
       if (!Number.isFinite(x) || !Number.isFinite(y) || this.terrain.isWater(x, y) || !!fmt.retro !== !!retro) continue;
       const s = this.makeStation(x, y, { formatId: fmt.id, mastH: item.mastH === 40 ? 40 : 30 });
-      s.azimuth = Number.isFinite(item.azimuth) ? item.azimuth : 0;
+      s.azimuth = Number.isFinite(item.azimuth) ? wrap360(Math.round(item.azimuth)) : 0;
       this.state.stations.push(s);
     }
+    this.state.selectedBsId = this.state.stations[0]?.id || null;
     // Preserve previously saved free-build networks without putting the new budget in debt.
     if (!retro && Array.isArray(saved)) this.state.regionLegacyCredit = this.state.stations.reduce((sum, s) => sum + cityCostTotal(s), 0);
   }
@@ -335,7 +349,7 @@ export class Game {
       this.updateMeters();
     });
     document.getElementById('restart-btn').addEventListener('click', () => {
-      this.state.city ? this.openCity() : this.state.retro ? this.openRetro() : this.startMission(this.state.missionId);
+      this.state.retro ? this.openRetro() : this.state.city ? this.openCity() : this.startMission(this.state.missionId);
       toast('Смена начата заново', 'ok');
     });
     document.getElementById('hint-btn').addEventListener('click', () => this.giveHint());
@@ -574,6 +588,7 @@ export class Game {
 
   startMission(id, { silent = false, formatId = null, preset = 'pair', retro = false, city = false } = {}) {
     if ((city || retro) && !this._requireTraining()) return;
+    if (this.state?.city) this.cityTerrain.clearCoverage();
     if (city && !this.cityTerrain) this.cityTerrain = new CityTerrain();
     this.terrain = city ? this.cityTerrain : this.trainingTerrain;
     this.mapView.terrain = this.terrain;
@@ -583,7 +598,14 @@ export class Game {
     closeModal();
     if (this.startScreen) this.startScreen.close({ silent: true });
     const baseMission = MISSIONS.find(m => m.id === id) || MISSIONS[0];
-    const mission = city ? { ...baseMission, level: retro ? 'РЕТРО' : 'РЕГИОН', title: retro ? 'Ретро · Южное Приморье' : 'Южное Приморье · планирование сети', goal: retro ? 'Строй ретро-сети и проводные линии' : 'Строй сеть по всему региону', coach: 'Выберите стандарт и поставьте станцию на суше. Для приёма выберите «Замер» и точку на карте.', tabs: [{ id: 'map', label: '🗺 Южное Приморье' }, { id: 'sdr', label: '∿ Эфир и водопад' }] } : baseMission;
+    const mission = city ? {
+      ...baseMission, level: retro ? 'РЕТРО' : 'РЕГИОН',
+      title: retro ? 'Ретро · Южное Приморье' : 'Южное Приморье · планирование сети',
+      goal: retro ? 'Строй ретро-сети и проводные линии' : 'Строй сеть по всему региону',
+      coach: 'Выберите площадку на суше. «Замер» покажет сигнал в точке, а профиль луча — какие сопки мешают приёму.',
+      hint: 'Приблизьте карту и откройте «Рельеф». Поставьте БС повыше, поверните сектор A к точке замера и проверьте профиль луча.',
+      tabs: [{ id: 'map', label: 'Карта Приморья' }, { id: 'profile', label: '▲ Профиль луча' }, { id: 'sdr', label: '∿ Эфир' }],
+    } : baseMission;
     storage.set('efir_last_mission', mission.id);
     this.bsCounter = 0;
     this.logs = [];
@@ -605,6 +627,7 @@ export class Game {
       coachMsg: mission.coach,
     };
     document.getElementById('app').dataset.mobileDock = 'center';
+    document.getElementById('center-stage').classList.toggle('regional', city);
     const rd = document.getElementById('right-dock'), ld = document.getElementById('left-dock');
     if (rd) rd.scrollTop = 0;
     if (ld) ld.scrollTop = 0;
@@ -785,7 +808,10 @@ export class Game {
   setStage(id) {
     if (!this.state.mission.tabs.some(t => t.id === id)) return;
     this.state.stage = id;
-    if (id !== 'sdr' && window.innerWidth <= 900) document.getElementById('app').dataset.mobileDock = 'center';
+    if (id !== 'sdr' && window.innerWidth <= 900) {
+      document.getElementById('app').dataset.mobileDock = 'center';
+      document.querySelectorAll('#mobile-nav [data-dock]').forEach(o => o.classList.toggle('active', o.dataset.dock === 'center'));
+    }
     this.renderTabs();
     this.renderToolbar();
     this._cardPosKey = '';
@@ -874,11 +900,15 @@ export class Game {
     const st = this.state;
     if (!st) return;
     st.evalRes = this.terrain.evaluate(st.stations, st.env);
-    if (st.city) this._saveCityStations();
+    if (st.city) {
+      refreshCityMeasurement(this);
+      this._saveCityStations();
+    }
     st.evalRes.stamp = ++this.evalStamp;
     this.renderHud();
     this.renderTask();
-    if (keepTools) this._updateSandboxLiveReadout();
+    if (keepTools && st.city) this._updateCityReadout();
+    else if (keepTools) this._updateSandboxLiveReadout();
     else {
       this.renderTools();
       this.renderActions();
@@ -923,11 +953,19 @@ export class Game {
 
   checks() {
     const st = this.state, ev = st.evalRes;
-    if (st.city && !st.retro) return [{ label: `Этап ${st.regionStage + 1}/${REGION_STAGES.length}: ${REGION_STAGES[st.regionStage].goal}`, sub: 'Переход и выдача средств — в панели планирования', done: regionGoalDone(st.regionStage, st.stations, ev, st.measurePoint, this.terrain, st.env), current: !st.regionComplete }];
+    if (st.city && !st.retro) {
+      const task = REGION_STAGES[st.regionStage];
+      return [{
+        label: `Этап ${st.regionStage + 1}/${REGION_STAGES.length}: ${task.goal}`,
+        sub: task.type === 'measure' ? 'До 3 км от подписи города, не слабее −110 dBm' : 'Покрытие — доля суши, не доля жителей',
+        done: st.regionComplete || regionGoalDone(st.regionStage, st.stations, ev, st.measurePoint, this.terrain, st.env),
+        current: !st.regionComplete,
+      }];
+    }
     if (st.city) return [
       { label: `Построено станций: ${st.stations.length} / ${st.maxStations}`, sub: `Оценка CAPEX: ${dollars(this.spent())}`, done: st.stations.length > 0, current: !st.stations.length },
       { label: `Покрытие суши: ${ev.covPct}%`, sub: 'Расчёт по сетке 250 м, не доля жителей', done: ev.covPct >= 90 },
-      { label: 'Проверьте площадку и подключение', sub: 'Береговая линия приблизительная; условия строительства, рельеф и оптика не проверены.', done: false }
+      { label: 'Проверить приём в точке', sub: 'Выберите «Замер» и нажмите на карту.', done: !!st.cityMeasurement?.link }
     ];
     if (st.missionId === 'm1') {
       const b = st.build;
@@ -982,12 +1020,12 @@ export class Game {
     const done = list.filter(c => c.done).length;
     document.getElementById('task-progress-label').textContent = `${done}/${list.length}`;
     const pct = Math.round(100 * done / list.length);
-    const brief = st.city ? 'Размещайте станции в любой точке суши на карте города. Точки и сеть сохраняются в этом браузере.' : st.missionId === 'm3' ? this.currentCase()?.brief : (
+    const brief = st.city ? '' : st.missionId === 'm3' ? this.currentCase()?.brief : (
       st.missionId === 'm2' ? 'Поставь вышки так, чтобы связь дошла до всех ключевых точек и хватило скорости вечером.' :
       (st.missionId === 'm1' ? 'Собери станцию из 6 узлов, соедини цепочку и запусти сектор.' : 'Конструктор без штрафов и потолка сметы: собери раскладку, добавь нагрузку или помеху и сравни отклик карты и водопада.'));
     const body = document.getElementById('task-body');
     body.innerHTML = `
-      <p class="task-brief">${escapeHtml(brief || '')}</p>
+      ${brief ? `<p class="task-brief">${escapeHtml(brief)}</p>` : ''}
       <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
       <ul class="check-list">${list.map((c, i) => `<li class="check-item ${c.done ? 'done' : ''} ${!c.done && c.current ? 'current' : ''}"><span class="ck">${c.done ? '✓' : i + 1}</span><div>${escapeHtml(c.label)}${c.sub ? `<small>${escapeHtml(c.sub)}</small>` : ''}</div></li>`).join('')}</ul>`;
   }
@@ -1115,6 +1153,36 @@ export class Game {
     }
   }
 
+  setCityAzimuth(bs, angle) {
+    const azimuth = wrap360(Math.round(angle));
+    if (!Number.isFinite(azimuth) || azimuth === bs.azimuth) return;
+    bs.azimuth = azimuth;
+    this.recompute({ keepTools: true });
+  }
+
+  // Don't replace the active range input during a pointer/keyboard gesture.
+  _updateCityReadout() {
+    const st = this.state, body = document.getElementById('tools-body');
+    const bs = st.stations.find(s => s.id === st.selectedBsId);
+    const next = body.querySelector('[data-region-next]');
+    if (next) next.disabled = !regionGoalDone(st.regionStage, st.stations, st.evalRes, st.measurePoint, this.terrain, st.env);
+    const area = body.querySelector('[data-city-area]');
+    if (area) area.textContent = `${st.evalRes.coveredKm2.toFixed(2).replace('.', ',')} км²`;
+    if (!bs) return;
+    const az = bs.azimuth;
+    const slider = body.querySelector('[data-city-azimuth]');
+    if (wrap360(slider.valueAsNumber) !== az) slider.value = az;
+    slider.setAttribute('aria-valuetext', `${az}° от севера по часовой стрелке`);
+    body.querySelector('[data-city-rose]').innerHTML = sectorRoseSvg(bs, 94, true);
+    body.querySelector('[data-city-angle]').textContent = `${az}°`;
+    body.querySelector('[data-city-others]').textContent = `B ${wrap360(az + 120)}°  ·  C ${wrap360(az + 240)}°`;
+    const link = st.cityMeasurement?.links.find(l => l.bsId === bs.id);
+    if (link) {
+      body.querySelector('[data-city-rsrp]').textContent = `${link.rsrp.toFixed(1)} dBm`;
+      body.querySelector('[data-city-loss]').textContent = `Потери: азимут ${Math.abs(link.gh).toFixed(1)} · рельеф ${link.diffLoss.toFixed(1)} дБ`;
+    }
+  }
+
   _renderCityTools(title, body) {
     const st = this.state;
     const selected = st.stations.find(s => s.id === st.selectedBsId);
@@ -1122,28 +1190,85 @@ export class Game {
     const cost = cityCost(current);
     const categories = [['tower', 'Опора, проект и строительство'], ['radio', 'Радиооборудование и антенны'], ['power', 'Питание и резерв'], ['backhaul', 'Подключение к сети'], ['commissioning', 'Монтаж радио и запуск']];
     const fmts = st.retro ? ['damps', 'nmt450', 'dect', 'cdmaone'] : regionFormats(st.regionStage);
-    title.textContent = st.retro ? 'РЕТРО · ЮЖНОЕ ПРИМОРЬЕ' : 'ЮЖНОЕ ПРИМОРЬЕ · ПЛАНИРОВАНИЕ';
+    title.textContent = st.retro ? 'РЕТРО · ЮЖНОЕ ПРИМОРЬЕ' : 'ПЛАНИРОВАНИЕ СЕТИ';
     const task = REGION_STAGES[st.regionStage];
-    const done = !st.retro && regionGoalDone(st.regionStage, st.stations, st.evalRes, st.measurePoint, this.terrain, st.env);
     const available = !st.retro ? regionFunding(st.regionStage, st.regionLegacyCredit) - this.spent() : 0;
-    body.innerHTML = `${!st.retro ? `<div class="info-box"><b>Этап ${st.regionStage + 1} / ${REGION_STAGES.length}${st.regionComplete ? ' · завершено' : ''}</b><br>${task.goal}${task.type === 'measure' ? ' · не более 3 км от подписи города, сигнал не слабее −110 dBm' : ''}<br>На этом этапе выдано: ${dollars(task.grant)} · остаток: ${dollars(available)}<br><span class="dim">Средства накапливаются; при удалении станции её смета возвращается. Открыты: ${fmts.map(id => formatById(id).short).join(', ')}.</span><br>${!st.regionComplete ? `<button type="button" class="btn btn-primary btn-small" data-region-next ${done ? '' : 'disabled'}>${st.regionStage === REGION_STAGES.length - 1 ? '✓ Завершить этапы' : 'Следующий этап →'}</button>` : '✓ Все этапы пройдены'}</div>` : ''}<div class="info-box">Нажмите на сушу для установки; выберите станцию на карте или в списке. Для эфира включите «Замер» и нажмите на карту. Колесо — масштаб, перетаскивание — перемещение. Сохранение автоматическое.</div>
-      ${st.retro ? `<div class="info-box"><b>Телефонные линии</b><br>Условные линии от Владивостока к городам; не реальная инфраструктура.<div class="sb-chip-row">${REGION_PHONE_ENDPOINTS.slice(1).map(c => `<button type="button" class="sb-chip ${st.telephoneLines.includes(c.id) ? 'active' : ''}" data-region-phone="${c.id}" aria-pressed="${st.telephoneLines.includes(c.id)}">☎ ${escapeHtml(c.name)}</button>`).join('')}</div></div>` : ''}
-      <div class="station-switch">${st.stations.map(s => `<button class="bs-chip ${selected?.id === s.id ? 'active' : ''}" data-city-select="${s.id}">${escapeHtml(s.name)} · ${escapeHtml(formatFor(s).short)}</button>`).join('')}</div>
+    const geo = selected && cityGeo(selected.x, selected.y);
+    const ground = selected && Math.round(this.terrain.height(selected.x, selected.y));
+    const link = st.cityMeasurement?.links.find(l => l.bsId === selected?.id);
+    body.innerHTML = `
+      ${!st.retro ? `<div class="city-grant" title="Средства накапливаются. При удалении станции её стоимость возвращается.">
+        <div><span>Выдано на этапе</span><b class="mono">${dollars(task.grant)}</b></div>
+        <div><span>Остаток</span><b class="mono">${dollars(available)}</b></div>
+        ${st.regionComplete ? '<b class="ok-text">✓ Все этапы пройдены</b>' : `<button type="button" class="btn btn-primary btn-small btn-block" data-region-next>${st.regionStage === REGION_STAGES.length - 1 ? '✓ Завершить этапы' : 'Следующий этап →'}</button>`}
+      </div>` : ''}
+      ${st.stations.length ? `
+        <div class="field-label">Покрытие сети на суше <span class="mono" data-city-area></span></div>
+        <div class="station-switch city-stations">${st.stations.map(s => `<button class="bs-chip ${selected?.id === s.id ? 'active' : ''}" data-city-select="${s.id}">${escapeHtml(s.name)} · ${escapeHtml(formatFor(s).short)}</button>`).join('')}</div>` : ''}
       <div class="cat-group-head"><span>${selected ? escapeHtml(selected.name) : 'Следующая станция'}</span><span>${dollars(cityCostTotal(current))}</span></div>
-      ${selected ? `<div class="info-box">${cityGeo(selected.x, selected.y).lat.toFixed(5)}° с.ш. · ${cityGeo(selected.x, selected.y).lon.toFixed(5)}° в.д.<br>Подключение и питание предполагаются, но не проверены.</div>` : ''}
-      <div class="field-label">Стандарт ${selected ? 'выбранной' : 'новой'} станции</div><div class="fmt-grid">${fmts.map(id => { const f = formatById(id); return `<button class="fmt-card ${current.formatId === id ? 'active' : ''}" data-city-format="${id}"><b>${escapeHtml(f.label)}</b><small>${escapeHtml(f.role)}</small></button>`; }).join('')}</div>
-      <div class="field-label">Высота новой опоры</div><div class="seg-row"><button class="seg-btn ${current.mastH === 30 ? 'active' : ''}" data-city-height="30">30 м</button><button class="seg-btn ${current.mastH === 40 ? 'active' : ''}" data-city-height="40">40 м · +$30,000</button></div>
+      ${selected ? `
+        <div class="city-site">
+          <span>${geo.lat.toFixed(5)}° с. ш. · ${geo.lon.toFixed(5)}° в. д.</span>
+          <button type="button" class="link-btn" data-city-focus>К БС</button>
+          <div>Площадка <b>${ground} м</b> · антенна <b>${ground + selected.mastH} м</b></div>
+        </div>
+        <div class="city-sectors" role="group" aria-label="Поворот секторов на 360 градусов">
+          <div class="field-label">Секторы · шаг 120° <span class="dim">0° — север</span></div>
+          <div class="city-aim">
+            <div data-city-rose></div>
+            <div>
+              <label class="field-label" for="city-azimuth">Азимут A <output for="city-azimuth" class="mono" data-city-angle></output></label>
+              <input class="sb-range" type="range" id="city-azimuth" data-city-azimuth min="0" max="360" step="1" value="${selected.azimuth}" aria-label="Азимут сектора A от 0 до 360 градусов">
+              <div class="dim mono" data-city-others></div>
+            </div>
+          </div>
+          <div class="seg-row three sb-mini-seg">
+            <button type="button" class="seg-btn" data-rot="-15" aria-label="Повернуть против часовой стрелки на 15 градусов">↺ −15°</button>
+            <button type="button" class="seg-btn" data-city-aim>${link?.dKm ? 'К замеру' : 'На север'}</button>
+            <button type="button" class="seg-btn" data-rot="15" aria-label="Повернуть по часовой стрелке на 15 градусов">↻ +15°</button>
+          </div>
+          <div class="dim">Тяните A, B или C на карте, чтобы повернуть весь веер.</div>
+        </div>
+        ${link ? `<div class="city-reading">
+          <div class="field-label">${escapeHtml(selected.name)} → замер <b class="mono" data-city-rsrp></b></div>
+          <div><span class="${link.los ? 'ok-text' : 'warn-text'}">${link.los ? 'Прямая видимость' : 'Радиотень'}</span> · ${fmtKm(link.dKm)} · ${wrap360(Math.round(link.bearing))}°</div>
+          <div class="dim" data-city-loss></div>
+          <button type="button" class="link-btn" data-city-profile>Профиль луча →</button>
+        </div>` : ''}` : `
+        <div class="cat-note">Выберите стандарт и нажмите на сушу. На слое «Рельеф» видны высоты сопок. Колесо меняет масштаб, перетаскивание сдвигает карту. Сеть сохраняется автоматически.</div>`}
+      <div class="field-label">Стандарт ${selected ? 'выбранной' : 'новой'} станции</div>
+      <div class="fmt-grid city-formats">${fmts.map(id => {
+        const f = formatById(id);
+        return `<button class="fmt-card ${current.formatId === id ? 'active' : ''}" data-city-format="${id}"><b>${escapeHtml(f.label)}</b><small>${escapeHtml(f.role)}</small></button>`;
+      }).join('')}</div>
+      <div class="field-label">Высота опоры</div><div class="seg-row"><button class="seg-btn ${current.mastH === 30 ? 'active' : ''}" data-city-height="30">30 м</button><button class="seg-btn ${current.mastH === 40 ? 'active' : ''}" data-city-height="40">40 м · +$30,000</button></div>
+      ${selected ? '<div class="seg-row"><button class="btn btn-ghost btn-small" data-city-new>+ Новая БС</button><button class="btn btn-ghost btn-small" data-city-delete>Удалить БС</button></div>' : ''}
+      ${st.retro ? `<div class="info-box"><b>Телефонные линии</b><br>Условные линии от Владивостока к городам; не реальная инфраструктура.<div class="sb-chip-row">${REGION_PHONE_ENDPOINTS.slice(1).map(c => `<button type="button" class="sb-chip ${st.telephoneLines.includes(c.id) ? 'active' : ''}" data-region-phone="${c.id}" aria-pressed="${st.telephoneLines.includes(c.id)}">☎ ${escapeHtml(c.name)}</button>`).join('')}</div></div>` : ''}
+      <div class="cat-note">Высоты NASA SRTM усреднены по сетке 125 м. Покрытие рассчитано по ячейкам суши 250 м с учётом рельефа, секторов и помех. Здания, питание и доступность транспорта не моделируются. Сеть учебная.</div>
       <div class="cat-group-head">Ориентировочная смета, USD</div><table class="kv-table">${categories.map(([key, label]) => `<tr><td>${label}</td><td class="mono">${dollars(cost[key])}</td></tr>`).join('')}<tr><td><b>Итого</b></td><td><b>${dollars(cityCostTotal(current))}</b></td></tr></table>
       <div class="cat-note">Оценка разовых затрат для новой макростанции, не коммерческое предложение и не цена Владивостока. Земля, лицензии, аренда, налоги и эксплуатация не включены. Цена зависит от проекта и страны. <a href="https://dgtlinfra.com/how-much-does-it-cost-to-build-a-cell-tower/" target="_blank" rel="noopener noreferrer">Источник: стоимость опоры</a> · <a href="https://www.alibaba.com/product-insights/cell-tower-price.html" target="_blank" rel="noopener noreferrer">оборудование и подключение</a>.</div>
       ${st.retro ? '<div class="cat-note">Смета носит условный характер и не отражает исторические цены ретро-оборудования.</div>' : ''}
-      <div class="cat-note">Покрытие — приблизительная модель на плоском рельефе с условными помехами. Реальные высоты, здания, разрешения, электричество и доступность транспорта не проверены; реальные станции не отображаются.</div>
-      ${selected ? '<button class="btn btn-ghost btn-small btn-block" data-city-new>＋ Новая станция</button><button class="btn btn-ghost btn-small btn-block" data-city-delete>✕ Удалить выбранную станцию</button>' : ''}`;
+      `;
+    this._updateCityReadout();
+    if (selected) {
+      const slider = body.querySelector('[data-city-azimuth]');
+      slider.oninput = () => this.setCityAzimuth(selected, slider.valueAsNumber);
+      body.querySelectorAll('[data-rot]').forEach(b => b.onclick = () => this.setCityAzimuth(selected, selected.azimuth + Number(b.dataset.rot)));
+      body.querySelector('[data-city-aim]').onclick = () => this.setCityAzimuth(selected, link?.dKm ? link.bearing : 0);
+      body.querySelector('[data-city-focus]').onclick = () => {
+        this.mapView.center = { x: selected.x, y: selected.y };
+        this.mapView.zoom = 1;
+        this.setStage('map');
+      };
+      if (link) body.querySelector('[data-city-profile]').onclick = () => this.setStage('profile');
+    }
     const next = body.querySelector('[data-region-next]');
     if (next) next.onclick = () => {
       if (!regionGoalDone(st.regionStage, st.stations, st.evalRes, st.measurePoint, this.terrain, st.env)) return;
       if (st.regionStage === REGION_STAGES.length - 1) st.regionComplete = true;
       else { st.regionStage++; st.measurePoint = null; const unlocked = REGION_STAGES[st.regionStage].unlock; if (unlocked) st.nextFormatId = unlocked; }
-      this._saveCityStations(); this._buildSdrBands(); this.recompute();
+      this._buildSdrBands(); this.recompute();
+      this.say(st.regionComplete ? 'Все этапы пройдены.' : REGION_STAGES[st.regionStage].goal);
     };
     body.querySelectorAll('[data-region-phone]').forEach(b => b.onclick = () => { const id = b.dataset.regionPhone; st.telephoneLines = st.telephoneLines.includes(id) ? st.telephoneLines.filter(x => x !== id) : [...st.telephoneLines, id]; this._saveCityStations(); this.renderTools(); });
     body.querySelectorAll('[data-city-select]').forEach(b => b.onclick = () => { st.selectedBsId = b.dataset.citySelect; this.renderTools(); });
@@ -1155,15 +1280,25 @@ export class Game {
 
   _handleCityClick(px, py) {
     const st = this.state, hit = this.mapView.pick(px, py, st);
-    if (hit.type === 'station' && st.mapTool !== 'measure') { st.selectedBsId = hit.id; this.renderTools(); this.say(`${hit.station.name}: настройка и смета справа.`); return; }
+    if (hit.type === 'sector' && st.mapTool !== 'measure') {
+      this.say('Потяните за букву A, B или C. Все три сектора повернутся вокруг опоры с шагом 1°.');
+      return;
+    }
+    if (hit.type === 'station' && st.mapTool !== 'measure') {
+      st.selectedBsId = hit.id; this.renderTools();
+      this.say(`${hit.station.name}: тяните за букву сектора или задайте азимут в панели «Задача».`);
+      return;
+    }
     const point = st.mapTool === 'measure' && this.mapView.toWorld ? this.mapView.toWorld(px, py) : { x: hit.wx, y: hit.wy };
     const { x, y } = point;
     if (x < CITY_BOUNDS.minX || x > CITY_BOUNDS.maxX || y < CITY_BOUNDS.minY || y > CITY_BOUNDS.maxY) { toast('Выберите точку в пределах карты Южного Приморья', 'warn'); return; }
     if (st.mapTool === 'measure') {
       st.measurePoint = { x, y, label: 'Регион · замер' };
-      const links = st.stations.map(s => this.terrain.linkAt(s, { x, y }, st.env)).sort((a, b) => b.rsrp - a.rsrp);
-      this.say(links.length ? `Модель сигнала: ${links[0].rsrp.toFixed(0)} dBm от ${st.stations.find(s => s.id === links[0].bsId)?.name}. Рельеф и застройка не учтены.` : 'Станций пока нет — сигнала нет.');
-      if (this.spectrum) this.spectrum.resetView(this.spectrum.centerMHz, this.spectrum.spanMHz, this.spectrum.vfoMHz, { keepMarkers: true }); if (this.updateMeters) this.updateMeters();
+      refreshCityMeasurement(this);
+      if (!st.selectedBsId && st.cityMeasurement.link) st.selectedBsId = st.cityMeasurement.link.bsId;
+      if (this.spectrum) this.spectrum.resetView(this.spectrum.centerMHz, this.spectrum.spanMHz, this.spectrum.vfoMHz, { keepMarkers: true });
+      this.updateMeters?.();
+      this.renderTask?.();
       this.renderTools();
       return;
     }
@@ -1175,7 +1310,7 @@ export class Game {
     st.stations.push(bs); st.selectedBsId = bs.id; st.measurePoint = null;
     this.recompute();
     this.log(`${bs.name} · ${formatFor(bs).label} · ориентировочно ${dollars(cityCostTotal(bs))}`, 'ok');
-    this.say(`${bs.name} установлена в модели. Выберите другую точку для следующей станции или измените настройки справа.`);
+    this.say(`${bs.name} · площадка ${Math.round(this.terrain.height(x, y))} м над уровнем моря. Тяните за A, B или C, чтобы повернуть секторы. Для проверки выберите «Замер».`);
   }
 
   _renderPlannerTools(title, body, sandbox) {
@@ -1450,7 +1585,14 @@ export class Game {
   renderActions() {
     const st = this.state;
     const box = document.getElementById('stage-actions');
-    if (st.city) { box.innerHTML = `<button class="btn btn-ghost" data-city-mode>⌖ ${st.mapTool === 'place' ? 'Ставить станции' : 'Замер сигнала'}</button>`; box.querySelector('[data-city-mode]').onclick = () => this.setMapTool(st.mapTool === 'place' ? 'measure' : 'place'); return; }
+    if (st.city) {
+      box.innerHTML = `<button class="btn btn-ghost" data-city-mode>${st.mapTool === 'place' ? '∡ Замер сигнала' : '+ Ставить станции'}</button>`;
+      box.querySelector('[data-city-mode]').onclick = () => {
+        if (st.stage !== 'map') this.setStage('map');
+        this.setMapTool(st.mapTool === 'place' ? 'measure' : 'place');
+      };
+      return;
+    }
     if (st.missionId === 'm1') {
       const b = st.build;
       if (b.powerOn) {
@@ -1495,22 +1637,24 @@ export class Game {
   renderToolbar() {
     const st = this.state;
     const box = document.getElementById('canvas-toolbar');
+    box.classList.toggle('city-toolbar', st.city && st.stage === 'map');
+    const label = (full, short) => st.city ? `<span class="full-label">${full}</span><span class="short-label">${short}</span>` : full;
     if (st.stage === 'map') {
       const wx = st.env.weather || 'clear';
       box.innerHTML = `
         <div class="tool-group" aria-label="Масштаб карты" title="Колесо мыши или жест двумя пальцами — масштаб; перетаскивание — перемещение">
           <button class="tool-btn" data-map-zoom="out" aria-label="Отдалить карту" title="Отдалить">−</button>
-          <button class="tool-btn" data-map-zoom="in" aria-label="Приблизить карту" title="Приблизить">＋</button>
-          ${st.city ? '<button class="tool-btn" data-map-zoom="city" title="Показать Южное Приморье целиком">Весь регион</button>' : ''}
-          <button class="tool-btn" data-map-zoom="reset" title="${st.city ? 'Приблизить Первую Речку' : 'Вернуться к учебному полигону'}">${st.city ? 'Первая Речка' : 'Полигон'}</button>
+          <button class="tool-btn" data-map-zoom="in" aria-label="Приблизить карту" title="Приблизить">+</button>
+          ${st.city ? `<button class="tool-btn" data-map-zoom="city" title="Показать Южное Приморье целиком">${label('Весь регион', 'Регион')}</button>` : ''}
+          <button class="tool-btn" data-map-zoom="reset" title="${st.city ? 'Приблизить Первую Речку' : 'Вернуться к учебному полигону'}">${st.city ? label('Первая Речка', '1-я Речка') : 'Полигон'}</button>
         </div>
         <div class="tool-group">
-          ${st.allowPlace ? `<button class="tool-btn accent ${st.mapTool !== 'measure' && st.mapTool !== 'repeater' && st.placeMode ? 'active' : ''}" data-t="place">⌖ Поставить</button><button class="tool-btn ${st.mapTool === 'measure' || (!st.placeMode && st.mapTool !== 'repeater') ? 'active' : ''}" data-t="measure">∡ Замер</button>${st.missionId === 'sandbox' && !st.city ? `<button class="tool-btn ${st.mapTool === 'repeater' ? 'active' : ''}" data-t="repeater" title="Перенести «серый» репитер кликом по карте">⌖! Репитер</button>` : ''}` : ''}
+          ${st.allowPlace ? `<button class="tool-btn accent ${st.mapTool !== 'measure' && st.mapTool !== 'repeater' && st.placeMode ? 'active' : ''}" data-t="place">${st.city ? label('+ Поставить', '+ БС') : '⌖ Поставить'}</button><button class="tool-btn ${st.mapTool === 'measure' || (!st.placeMode && st.mapTool !== 'repeater') ? 'active' : ''}" data-t="measure">${label('∡ Замер', 'Замер')}</button>${st.missionId === 'sandbox' && !st.city ? `<button class="tool-btn ${st.mapTool === 'repeater' ? 'active' : ''}" data-t="repeater" title="Перенести «серый» репитер кликом по карте">⌖! Репитер</button>` : ''}` : ''}
         </div>
         <div class="tool-group">
           <button class="tool-btn ${st.overlay === 'coverage' ? 'active' : ''}" data-ov="coverage">Покрытие</button>
-          <button class="tool-btn ${st.overlay === 'quality' ? 'active' : ''}" data-ov="quality">Качество SINR</button>
-          <button class="tool-btn ${st.overlay === 'terrain' ? 'active' : ''}" data-ov="terrain">${st.city ? 'Карта' : 'Рельеф'}</button>
+          <button class="tool-btn ${st.overlay === 'quality' ? 'active' : ''}" data-ov="quality">${label('Качество SINR', 'SINR')}</button>
+          <button class="tool-btn ${st.overlay === 'terrain' ? 'active' : ''}" data-ov="terrain">Рельеф</button>
         </div>
         ${st.missionId !== 'm1' ? `<div class="tool-group">
           <button class="tool-btn wx-btn ${wx === 'clear' ? 'active' : ''}" data-wx="clear" title="Ясно" aria-label="Ясно"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="3"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6L13 13M13 3l-1.4 1.4M4.4 11.6L3 13"/></svg></button>
@@ -2515,9 +2659,10 @@ export class Game {
     const st = this.state;
     const sel = st.evalRes && st.evalRes.stations.find(s => s.id === st.selectedBsId);
     let pointInfo = null;
-    if (sel && st.measurePoint) pointInfo = this.terrain.linkAt(sel, { x: st.measurePoint.x, y: st.measurePoint.y, h: Math.max(1.5, this.terrain.height(st.measurePoint.x, st.measurePoint.y)), indoor: 5 }, st.env);
+    if (st.city) pointInfo = st.cityMeasurement?.links.find(l => l.bsId === sel?.id);
+    else if (sel && st.measurePoint) pointInfo = this.terrain.linkAt(sel, { x: st.measurePoint.x, y: st.measurePoint.y, h: Math.max(1.5, this.terrain.height(st.measurePoint.x, st.measurePoint.y)), indoor: 5 }, st.env);
     else if (sel) pointInfo = this.terrain.linkAt(sel, { x: 2.30, y: 2.90, h: Math.max(2, this.terrain.height(2.30, 2.90)), indoor: 6, kind: 'village' }, st.env);
-    showWhy({ mission: st.mission, evalRes: st.evalRes, selectedBs: sel, pointInfo: { link: pointInfo } });
+    showWhy({ city: st.city, mission: st.mission, evalRes: st.evalRes, selectedBs: sel, pointInfo: { link: pointInfo } });
   }
 
   // ---- SDR scenario & meters ----
@@ -2527,8 +2672,10 @@ export class Game {
     const c = this.spectrum.centerMHz;
     if (st.city) {
       if (!st.measurePoint) return { signals: [], noiseDbm: -118 };
+      const links = st.cityMeasurement?.point === st.measurePoint ? st.cityMeasurement.links : [];
       const signals = st.stations.filter(s => s.online).map((s, index) => {
-        const fmt = formatFor(s), link = this.terrain.linkAt(s, st.measurePoint, st.env);
+        const fmt = formatFor(s);
+        const link = links.find(l => l.bsId === s.id) || this.terrain.linkAt(s, st.measurePoint, st.env);
         const kind = ({ nmt450: 'nmt', cdmaone: 'cdma', damps: 'damps', dect: 'damps', gsm900: 'gsm', umts2100: 'umts', nr3500: 'nr' })[fmt.id] || 'lte';
         return { id: s.id, kind, audioKind: kind, own: true, tag: fmt.short, fcMHz: fmt.rxMHz + (index % 3) * 0.05, bwMHz: ({ nmt450: 0.025, cdmaone: 1.25, damps: 0.03, dect: 1.728, gsm900: 0.2, umts2100: 5, nr3500: 18 })[fmt.id] || 10, levelDbm: link.rsrp, label: `${s.name} · ${fmt.short} · модель в точке замера` };
       });
@@ -2673,7 +2820,7 @@ export class Game {
         note.dataset.key = key;
         const case1800Away = mid === 'm3' && cIdx === 0 && bandId !== '1800';
         if (this.state.city) {
-          note.innerHTML = point ? `<b>Эфир в точке замера: ${cityGeo(point.x, point.y).lat.toFixed(4)}°, ${cityGeo(point.x, point.y).lon.toFixed(4)}°.</b><br><span class="dim">Уровни рассчитаны от установленных станций с учётом расстояния; рельеф и реальные операторы не учтены.</span>` : '<b>Выберите «Замер» и точку на карте.</b><br><span class="dim">Водопад покажет рассчитанный приём от ваших станций в этой точке, а не реальный эфир.</span>';
+          note.innerHTML = point ? `<b>Эфир в точке замера: ${cityGeo(point.x, point.y).lat.toFixed(4)}°, ${cityGeo(point.x, point.y).lon.toFixed(4)}°.</b><br><span class="dim">Учтены рельеф SRTM, направление секторов, дальность и погода. Это модель вашей сети, не реальный эфир.</span>` : '<b>Выберите «Замер» и точку на карте.</b><br><span class="dim">Водопад покажет рассчитанный приём от ваших станций в этой точке, а не реальный эфир.</span>';
         } else if (case1800Away) note.innerHTML = `<b>Сейчас открыт диапазон ${escapeHtml(bandLabelAt(this.spectrum.centerMHz))}.</b><br><span class="dim">По делу у ЖК аномалия ~1809,4 МГц — нажми чип <b>1800</b> у SDR, затем «◎ Навести на пик». Другие диапазоны можно сравнить и прослушать свободно.</span>`;
         else if (m.jammed) note.innerHTML = info.onRogue
           ? '<b>Чужой «горб» с иголкой на краю.</b><br><span class="dim">Дешёвый незаконный репитер усиливает шум и входит в генерацию — вышка «глохнет» на приём. На слух (кнопка «Прослушка») — грубый шум и тихий звон.</span>'
@@ -2753,6 +2900,11 @@ export class Game {
       if (!this.state || this.state.stage === 'sdr') return;
       down = { x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false };
       if (this.state.stage === 'map') {
+        if (this.state.city && !pointers.size) {
+          const r = this.canvas.getBoundingClientRect();
+          const hit = this.mapView.pick(e.clientX - r.left, e.clientY - r.top, this.state);
+          if (hit.type === 'sector') down.sector = hit;
+        }
         pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
         this.canvas.setPointerCapture(e.pointerId);
         if (pointers.size > 1) { suppressClick = true; down.moved = true; const [a, b] = [...pointers.values()]; pinchDistance = Math.hypot(a.x - b.x, a.y - b.y); }
@@ -2761,11 +2913,15 @@ export class Game {
     this.canvas.addEventListener('pointerup', e => {
       if (!this.state || this.state.stage === 'sdr') return;
       pointers.delete(e.pointerId);
+      if (down?.sector) this.canvas.style.cursor = 'grab';
       if (pointers.size === 1 && suppressClick) { const remaining = [...pointers.values()][0]; down = { x: remaining.x, y: remaining.y, lastX: remaining.x, lastY: remaining.y, moved: true }; pinchDistance = 0; }
       if (suppressClick || (down && down.moved)) { if (!pointers.size) { suppressClick = false; down = null; } return; }
+      // A small finger movement must not place a new site beside a handle.
+      const click = down?.sector ? down : { x: e.clientX, y: e.clientY };
       down = null;
       const r = this.canvas.getBoundingClientRect();
-      this.handleSceneClick(e.clientX - r.left, e.clientY - r.top, r.width, r.height);
+      tip.classList.add('hidden');
+      this.handleSceneClick(click.x - r.left, click.y - r.top, r.width, r.height);
     });
     this.canvas.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); down = null; if (!pointers.size) suppressClick = false; });
     this.canvas.addEventListener('pointermove', e => {
@@ -2781,6 +2937,13 @@ export class Game {
           tip.classList.add('hidden'); this._cardPosKey = ''; this.renderMapCard(); return;
         }
         if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 7) down.moved = true;
+        if (down?.moved && down.sector) {
+          const { station, i } = down.sector;
+          const p = this.mapView.toScreen(station.x, station.y);
+          tip.classList.add('hidden'); this.canvas.style.cursor = 'grabbing';
+          if (Math.hypot(px - p.x, py - p.y) > 10) this.setCityAzimuth(station, bearingDeg(p.x, p.y, px, py) - i * 120);
+          return;
+        }
         if (down && down.moved) {
           this.mapView.panBy(e.clientX - down.lastX, e.clientY - down.lastY);
           down.lastX = e.clientX; down.lastY = e.clientY;
@@ -2791,13 +2954,13 @@ export class Game {
         const hit = this.mapView.pick(px, py, this.state);
         this.mapView.hover = hit;
         const d = this.mapView.describe(hit, this.state);
-        if (d && hit.type !== 'ground' || (d && d.lines.length > 1)) {
+        if (d && (hit.type !== 'ground' || d.lines.length > 1)) {
           tip.innerHTML = `<b>${escapeHtml(d.title)}</b>${d.lines.map(l => `<div class="sub">${escapeHtml(l)}</div>`).join('')}`;
-          tip.style.left = `${clamp(px + 14, 8, r.width - 275)}px`;
-          tip.style.top = `${clamp(py + 12, 8, r.height - 110)}px`;
           tip.classList.remove('hidden');
+          tip.style.left = `${clamp(px + 14, 8, r.width - 275)}px`;
+          tip.style.top = `${clamp(py + 12, 8, r.height - tip.offsetHeight - 8)}px`;
         } else tip.classList.add('hidden');
-        this.canvas.style.cursor = this.state.mapTool === 'repeater' ? 'cell' : (hit.type === 'ground' ? (this.state.allowPlace && this.state.placeMode ? 'copy' : 'crosshair') : 'pointer');
+        this.canvas.style.cursor = hit.type === 'sector' ? 'grab' : this.state.mapTool === 'repeater' ? 'cell' : (hit.type === 'ground' ? (this.state.allowPlace && this.state.placeMode ? 'copy' : 'crosshair') : 'pointer');
       } else if (this.state.stage === 'mast') {
         const id = this.mastView.pick(px, py, r.width, r.height);
         const step = BUILD_STEPS.find(s => s.id === id);

@@ -784,3 +784,43 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* Locked destinations remain clickable so the game can explain the requirement. */
 #start-city[aria-disabled="true"], #start-retro[aria-disabled="true"],
 .menu-btn[aria-disabled="true"] { opacity: .62; }
+
+/* Regional planning: keep the selected antenna in reach while the map is open. */
+.regional { container: primorye / inline-size; }
+.city-toolbar .short-label { display: none; }
+.city-toolbar .tool-btn { padding-inline: 7px; touch-action: manipulation; }
+.city-toolbar .wx-btn { min-width: 29px; padding-inline: 5px; }
+.city-grant { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; font-size: 12px; margin-bottom: 10px; }
+.city-grant > div { display: grid; gap: 3px; }
+.city-grant > div:nth-child(2) { text-align: right; }
+.city-grant > div span { color: var(--dim); font-size: 11px; }
+.city-grant > :is(button, b) { grid-column: 1 / -1; }
+.city-stations { max-height: 66px; overflow-y: auto; }
+.city-formats { grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); }
+.city-formats .fmt-card b { white-space: normal; }
+.city-site { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: baseline; color: var(--dim); font-size: 11px; line-height: 1.65; }
+.city-site div { flex: 0 0 100%; font-size: 12px; }
+.city-site b { color: var(--bright); }
+.city-sectors, .city-reading { margin-top: 8px; padding: 9px; border: 1px solid var(--line); background: var(--bg-1); border-radius: 7px; font-size: 11.5px; line-height: 1.45; }
+.city-sectors .dim { font-size: 11px; font-weight: 400; }
+.city-aim { display: grid; grid-template-columns: 94px minmax(0, 1fr); align-items: center; gap: 7px; }
+.city-aim svg { display: block; }
+.city-aim output { font-size: 17px; color: #f4cc85; }
+.city-aim .sb-range { margin: 0; accent-color: #f4cc85; }
+.city-aim [data-city-others] { white-space: nowrap; }
+.city-sectors .seg-row { margin: 0 0 6px; }
+.city-reading .link-btn { margin-top: 5px; }
+/* Also used when the docks leave a narrow map on small laptops. */
+@container primorye (max-width: 500px) {
+  .city-toolbar { inset: 6px 6px auto; gap: 4px; }
+  .city-toolbar .tool-group { padding: 2px; gap: 2px; }
+  .city-toolbar .tool-btn { min-width: 26px; min-height: 30px; padding: 4px; font-size: 11px; }
+  .city-toolbar .full-label, .hud-sub, .stage-actions, .stat-ico { display: none; }
+  .city-toolbar .short-label { display: inline; }
+  .stage-tabs { padding-inline: 4px; gap: 2px; }
+  .stage-tab { padding-inline: 5px; font-size: 11px; }
+  .hud-stats { width: 100%; flex-wrap: nowrap; }
+  .stat { padding: 5px; flex: 1; }
+  .stat small { font-size: 8.5px; }
+  .bottom-bar { padding: 7px 9px; }
+}

@@ -4,7 +4,7 @@
 
 // Antenna installation & tuning categories — shared between the right dock and the on-map station card.
 import { ANTENNA_CATEGORIES, BS_FORMATS, POWER_LEVELS, TILT_PRESETS, formatFor, isDampsUnlocked, shiftsCompleted } from './data.js';
-import { escapeHtml, clamp } from './utils.js';
+import { escapeHtml, clamp, wrap360 } from './utils.js';
 import { showFact, toast } from './ui.js';
 
 export function categoryTabsHtml(activeId, extraClass = '') {
@@ -13,19 +13,20 @@ export function categoryTabsHtml(activeId, extraClass = '') {
   </div>`;
 }
 
-export function sectorRoseSvg(bs, size = 104) {
-  const az = ((Math.round(bs.azimuth || 0) % 360) + 360) % 360;
+export function sectorRoseSvg(bs, size = 104, labelsOnly = false) {
+  const az = wrap360(Math.round(bs.azimuth || 0));
   const fmt = formatFor(bs);
   const accent = bs.online === false ? '#6f7b88' : (fmt.archive ? '#c8a76a' : '#dce4ec');
   const petals = [0, 1, 2].map(i => {
     const a = az + i * 120;
     const label = ['A', 'B', 'C'][i];
+    const color = labelsOnly && i === 0 ? '#f4cc85' : accent;
     const rad = (a - 90) * Math.PI / 180;
     const lx = 50 + Math.cos(rad) * 33, ly = 50 + Math.sin(rad) * 33;
     return `<g transform="rotate(${a} 50 50)">
-      <path d="M50 50 L36 14 A40 40 0 0 1 64 14 Z" fill="${accent}" fill-opacity="${i === 0 ? '.36' : '.18'}" stroke="${accent}" stroke-width="1.2"/>
+      <path d="M50 50 L36 14 A40 40 0 0 1 64 14 Z" fill="${color}" fill-opacity="${i === 0 ? '.36' : '.18'}" stroke="${color}" stroke-width="1.2"/>
     </g>
-    <text x="${lx.toFixed(1)}" y="${(ly + 3).toFixed(1)}" text-anchor="middle" font-size="8.5" font-weight="700" fill="#fff">${label} ${a % 360}°</text>`;
+    <text x="${lx.toFixed(1)}" y="${(ly + 3).toFixed(1)}" text-anchor="middle" font-size="${labelsOnly ? 11 : 8.5}" font-weight="700" fill="#fff">${label}${labelsOnly ? '' : ` ${a % 360}°`}</text>`;
   }).join('');
   return `<svg class="sector-rose" viewBox="0 0 100 100" width="${size}" height="${size}" role="img" aria-label="Три сектора по 120 градусов: A ${az}°, B ${(az + 120) % 360}°, C ${(az + 240) % 360}°">
     <circle cx="50" cy="50" r="42" fill="#12171d" stroke="#333d48" stroke-width="1"/>
@@ -95,7 +96,7 @@ export function renderCategoryBody(game, bs, catId, { compact = false } = {}) {
         ${canDelete ? `<button type="button" class="btn btn-ghost btn-small" data-del-bs="${bs.id}">✕ Убрать станцию</button>` : `<button type="button" class="btn btn-ghost btn-small" data-fact="mount">Площадка и СИЗ</button>`}
       </div>`;
   } else if (cat.id === 'aim') {
-    const az = ((Math.round(bs.azimuth || 0) % 360) + 360) % 360;
+    const az = wrap360(Math.round(bs.azimuth || 0));
     const tilt = Math.round(bs.tilt != null ? bs.tilt : 4);
     inner = `
       <div class="aim-row">
@@ -219,7 +220,7 @@ export function bindCategoryControls(game, rootEl) {
     game.recompute();
   }));
   rootEl.querySelectorAll('[data-rot]').forEach(b => b.addEventListener('click', () => {
-    sel.azimuth = (((Math.round(sel.azimuth || 0) + Number(b.dataset.rot)) % 360) + 360) % 360;
+    sel.azimuth = wrap360(Math.round(sel.azimuth || 0) + Number(b.dataset.rot));
     game.audio.blip('click');
     game.recompute();
   }));
