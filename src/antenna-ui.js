@@ -3,7 +3,7 @@
 // Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
 
 // Antenna installation & tuning categories — shared between the right dock and the on-map station card.
-import { ANTENNA_CATEGORIES, BS_FORMATS, POWER_LEVELS, TILT_PRESETS, formatFor, isDampsUnlocked, shiftsCompleted } from './data.js';
+import { ANTENNA_CATEGORIES, BS_FORMATS, RETRO_FORMAT_IDS, retroFormats, POWER_LEVELS, TILT_PRESETS, formatFor, isDampsUnlocked, shiftsCompleted } from './data.js';
 import { escapeHtml, clamp, wrap360 } from './utils.js';
 import { showFact, toast } from './ui.js';
 
@@ -64,7 +64,7 @@ export function formatPickerHtml(game, activeId, { next = false } = {}) {
         ${locked ? MINI_LOCK : ''}<b>${f.short} · ${f.freqMHz}</b><small>${cost} б. · ${cap}</small>
       </button>`;
     }).join('')}</div>`;
-  if (game.state?.retro) return row('Ретро-стандарты · голос', ['damps', 'nmt450', 'dect', 'cdmaone']);
+  if (game.state?.retro) return row('Ретро-стандарты', retroFormats(game.state.retroStage));
   return row('Широкополосный интернет', ['lte1800', 'lte2600', 'nr3500'])
     + row(next ? 'Голос / архив для новой БС' : 'Голос, дальность и архив', ['gsm900', 'umts2100']);
 }

@@ -13,12 +13,12 @@ const altitude = (lon, lat) => {
 const cell = (ev, { x, y }) => ev.grid[Math.floor((y - CITY_BOUNDS.minY) / CITY_STEP) * CITY_NX
   + Math.floor((x - CITY_BOUNDS.minX) / CITY_STEP)];
 
-// Actual centres of two 250 m land cells at nearly equal distances from the site.
-const clear = { x: 1.475, y: -0.325 };
-const shadow = { x: -0.775, y: 3.925 };
+// Actual centres of two 250 m OSM land cells at similar distances from the site.
+const clear = { x: 5.225, y: 2.925 };
+const shadow = { x: 2.475, y: -0.075 };
 
 test('SRTM heights align with the existing Primorye projection and shoreline', () => {
-  assert.equal(terrain.landCount, 671882);
+  assert.equal(terrain.landCount, 671210);
   assert.equal(altitude(131.78, 43.15), 0); // Amur Bay
   assert.ok(Math.abs(altitude(131.91, 43.13) - 36) < 2); // Pervaya Rechka
   assert.ok(Math.abs(altitude(131.86, 42.99) - 100) < 2); // Russky Island
@@ -30,7 +30,7 @@ test('SRTM heights align with the existing Primorye projection and shoreline', (
 test('a ridge breaks reception: heatmap, exact measurement and profile agree', () => {
   const bs = site(), ev = terrain.evaluate([bs]);
   const a = cell(ev, clear), b = cell(ev, shadow);
-  assert.ok(Math.abs(a.link.dKm - b.link.dKm) < 0.1);
+  assert.ok(Math.abs(a.link.dKm - b.link.dKm) < 0.5);
   assert.ok(a.link.los && !b.link.los);
   assert.equal(a.link.diffLoss, 0);
   assert.ok(b.link.diffLoss > 20 && b.rsrp + b.link.diffLoss > b.link.minRsrp);

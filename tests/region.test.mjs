@@ -39,8 +39,8 @@ console.log('Regional geometry, gradients and point-dependent retro spectrum che
 
 assert.equal(REGION_STAGES.length, 12);
 for (let i = 1; i < REGION_STAGES.length; i++) assert.ok(REGION_STAGES[i].grant < REGION_STAGES[i-1].grant);
-assert.deepEqual(regionFormats(0), ['umts2100']);
-assert.deepEqual(regionFormats(3), ['umts2100', 'lte1800']);
+assert.deepEqual(regionFormats(0), ['umts2100', 'gsm900', 'gsm1800', 'lte800', 'wifi868', 'wifi2400', 'wifi5000']);
+assert.deepEqual(regionFormats(3), ['umts2100', 'gsm900', 'gsm1800', 'lte800', 'wifi868', 'wifi2400', 'wifi5000', 'lte1800']);
 assert.ok(regionFormats(7).includes('lte2600'));
 assert.ok(regionFormats(9).includes('nr3500'));
 assert.equal(regionFunding(1) - regionFunding(0), REGION_STAGES[1].grant);
@@ -53,7 +53,7 @@ assert.equal(regionGoalDone(0, [site], {}, null, terrain, {}), true);
 assert.equal(regionGoalDone(1, [site], {}, town, terrain, {}), true);
 assert.equal(regionGoalDone(1, [site], {}, {x:town.x+4,y:town.y}, terrain, {}), false);
 assert.equal(regionGoalDone(2, [site], {covPct:0.01}, null, terrain, {}), false);
-assert.equal(regionGoalDone(2, [site], {covPct:0.02}, null, terrain, {}), true);
+assert.equal(regionGoalDone(2, [site], {covPct:1}, null, terrain, {}), true);
 const allowed = Game.prototype._sdrBandAllowed;
 for (const id of ['450','800','850','1900']) {
   const band = SDR_BANDS.find(b=>b.id === id);

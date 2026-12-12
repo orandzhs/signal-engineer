@@ -11,7 +11,7 @@ for (const id of ['damps', 'nmt450', 'dect', 'cdmaone']) {
   assert.equal(f.retro, true);
   assert.equal(f.voiceOnly, true);
 }
-assert.equal(BS_FORMATS.filter(f => f.retro).length, 4);
+assert.equal(BS_FORMATS.filter(f => f.retro).length, 9);
 const terrain = new TerrainModel();
 const station = { id: 'test', x: 2, y: 2, mastH: 30, azimuth: 0, tilt: 4, powerDbm: 46, formatId: 'dect', freqMHz: 1900 };
 const near = terrain.linkAt(station, { x: 2.1, y: 2, indoor: 0 }, { weather: 'clear' });

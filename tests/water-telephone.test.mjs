@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import { CityTerrain,cityCoord } from '../src/city.js';
+import { routeStats,loadTelephoneRoutes,validRoutePoint } from '../src/telephone.js';
+const land=cityCoord(131.885,43.115),sea=cityCoord(131.78,43.15),island=cityCoord(131.86,42.99);
+const stats=routeStats([land,sea,island]);
+assert.ok(stats.waterKm>2 && stats.landKm>0);
+assert.ok(Math.abs(stats.km-stats.waterKm-stats.landKm)<1e-9);
+assert.ok(Math.abs(stats.km-(Math.hypot(land.x-sea.x,land.y-sea.y)+Math.hypot(sea.x-island.x,sea.y-island.y)))<1e-8);
+assert.equal(routeStats([]).km,0);
+assert.equal(validRoutePoint({x:Infinity,y:0}),false);
+assert.equal(loadTelephoneRoutes([{points:[sea,island]}]).length,0);
+assert.equal(loadTelephoneRoutes([{points:[land,sea,island]}]).length,1);
+assert.equal(loadTelephoneRoutes([{points:[land,{x:NaN,y:0},island]}]).length,0);
+assert.equal(loadTelephoneRoutes(undefined,['nakhodka','invalid']).length,1);
+assert.equal(loadTelephoneRoutes([],['nakhodka']).length,0); // deliberate deletion must not resurrect legacy lines
+const t=new CityTerrain(), bs={id:'s',...land,mastH:30,formatId:'lte800',azimuth:0};
+const p=t.profile(bs,island.x,island.y), l=t.linkAt(bs,island);
+assert.ok(p.tr.waterKm>1 && p.tr.waterKm<p.dKm);
+assert.equal(l.waterKm,p.tr.waterKm);
+assert.ok(p.pts.some(pt=>pt.water));
+for(const pt of p.pts.filter(pt=>pt.water)) assert.equal(pt.h,0);
+assert.ok(Number.isFinite(l.rsrp));
+console.log('Sea surface, radio path and telephone routing/migration checks passed');

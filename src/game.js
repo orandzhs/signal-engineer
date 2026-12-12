@@ -3,9 +3,12 @@
 // Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
 
 // Main game controller: three guided shifts + sandbox, minimal controls outside, real RF inside.
-import { MISSIONS, BUILD_STEPS, CABLE_STEPS, KNOWLEDGE, BUILD_CATEGORY_GROUPS, SANDBOX_MAX_STATIONS, SANDBOX_SAVE_KEY, SANDBOX_PRESETS, REPEATER_BANDS, repeaterBandById, formatById, formatFor, isDampsUnlocked, shiftsCompleted, bandLabelAt, SDR_BANDS, sdrBandAt, sdrBandById } from './data.js';
+import { RETRO_STAGES, retroGoalDone } from './retro.js';
+import { STREET_TOWNS, readStreetCache, downloadTownStreets } from './streets.js';
+import { routeStats, loadTelephoneRoutes, validRoutePoint } from './telephone.js';
+import { RETRO_FORMAT_IDS, retroFormats, MISSIONS, BUILD_STEPS, CABLE_STEPS, KNOWLEDGE, BUILD_CATEGORY_GROUPS, SANDBOX_MAX_STATIONS, SANDBOX_SAVE_KEY, SANDBOX_PRESETS, REPEATER_BANDS, repeaterBandById, formatById, formatFor, isDampsUnlocked, shiftsCompleted, bandLabelAt, SDR_BANDS, sdrBandAt, sdrBandById } from './data.js';
 import { TerrainModel, WORLD, PADS, CORE, CLUSTERS } from './terrain.js';
-import { CityTerrain, CITY_BOUNDS, REGION_PHONE_ENDPOINTS, cityCost, cityCostTotal, cityGeo, dollars, REGION_STAGES, regionFormats, regionFunding, regionGoalDone } from './city.js';
+import { CityTerrain, CITY_BOUNDS, REGION_PHONE_ENDPOINTS, cityCost, cityCostTotal, cityGeo, dollars, REGION_STAGES, REGION_MAX_STATIONS, regionFormats, regionFunding, regionGoalDone } from './city.js';
 import { MapView } from './mapview.js';
 import { MastView } from './mastview.js';
 import { drawProfileView, drawOtdrView } from './profileview.js';
@@ -104,7 +107,7 @@ function refreshCityMeasurement(game) {
   const altitude = Math.round(game.terrain.height(point.x, point.y));
   if (!link) { game.say(`Замер · высота ${altitude} м. Станций пока нет — сигнала нет.`); return; }
   const name = st.stations.find(s => s.id === link.bsId).name;
-  game.say(`Замер · ${altitude} м. Лучшая БС: ${name} · ${link.rsrp.toFixed(1)} dBm · SINR ${sinr.toFixed(1)} дБ. ${link.los ? 'Прямая видимость' : 'Радиотень'} · потери на рельефе ${link.diffLoss.toFixed(1)} дБ.`);
+  game.say(`Замер · ${altitude} м. Лучшая БС: ${name} · ${link.rsrp.toFixed(1)} dBm · SINR ${sinr.toFixed(1)} дБ. ${link.los ? 'Прямая видимость' : 'Радиотень'} · над водой ${(link.waterKm || 0).toFixed(2)} км · потери на рельефе ${link.diffLoss.toFixed(1)} дБ.`);
 }
 
 export class Game {
@@ -112,6 +115,12 @@ export class Game {
     this.trainingTerrain = new TerrainModel();
     this.terrain = this.trainingTerrain;
     this.mapView = new MapView(this.terrain);
+    this.streetRecords = [];
+    this.streetStatus = '';
+    this.streetCacheReady = readStreetCache().then(records => {
+      this.streetRecords = records; this._refreshStreetPaths();
+    }).catch(() => { this.streetStatus = 'Хранилище улиц недоступно. Включите сохранение данных сайта.'; });
+
     this.mastView = new MastView();
     this.audio = new RadioAudio();
     this.spectrum = new SpectrumEngine(() => this.getRadioScenario(), (vfo, info) => this.onVfoChange(vfo, info));
@@ -198,19 +207,25 @@ export class Game {
     const retro = this.state.retro;
     const saved = storage.get(retro ? 'efir_retro_region_v1' : 'efir_city_v1', retro ? {} : []);
     const stations = Array.isArray(saved) ? saved : saved?.stations;
+    if (retro) {
+      this.state.retroStage = Number.isInteger(saved?.retroStage) ? Math.max(0, Math.min(RETRO_STAGES.length - 1, saved.retroStage)) : 0;
+      this.state.retroComplete = saved?.retroComplete === true;
+    }
     if (!retro) {
       const stage = Number.isInteger(saved?.stage) ? Math.max(0, Math.min(REGION_STAGES.length - 1, saved.stage)) : 0;
       this.state.regionStage = stage;
-      this.state.regionComplete = saved?.complete === true;
+      this.state.regionComplete = saved?.campaignVersion === 2 && saved?.complete === true;
       this.state.regionLegacyCredit = Number.isFinite(saved?.legacyCredit) ? Math.max(0, saved.legacyCredit) : 0;
       this.state.nextFormatId = regionFormats(stage)[0];
     }
     if (retro && Array.isArray(saved?.telephoneLines)) this.state.telephoneLines = saved.telephoneLines.filter(id => REGION_PHONE_ENDPOINTS.slice(1).some(c => c.id === id));
+    if (retro) this.state.telephoneRoutes = loadTelephoneRoutes(saved?.telephoneRoutes, this.state.telephoneLines);
     if (!Array.isArray(stations)) return;
-    for (const item of stations.slice(0, 40)) {
-      const x = Number(item.x), y = Number(item.y), fmt = formatById(item.formatId);
-      if (!Number.isFinite(x) || !Number.isFinite(y) || this.terrain.isWater(x, y) || !!fmt.retro !== !!retro) continue;
-      const s = this.makeStation(x, y, { formatId: fmt.id, mastH: item.mastH === 40 ? 40 : 30 });
+    for (const item of stations.slice(0, REGION_MAX_STATIONS)) {
+      const x = Number(item.x), y = Number(item.y);
+      const fmt = formatById(retro && item.formatId === 'wifi5000' ? 'wifi2400' : item.formatId);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || this.terrain.isWater(x, y) || (retro ? !retroFormats(this.state.retroStage).includes(fmt.id) : !regionFormats(this.state.regionStage).includes(fmt.id))) continue;
+      const s = this.makeStation(x, y, { formatId: fmt.id, mastH: fmt.omni && item.mastH === 6 ? 6 : item.mastH === 40 ? 40 : 30 });
       s.azimuth = Number.isFinite(item.azimuth) ? wrap360(Math.round(item.azimuth)) : 0;
       this.state.stations.push(s);
     }
@@ -222,14 +237,21 @@ export class Game {
   _saveCityStations() {
     if (!this.state?.city) return;
     const stations = this.state.stations.map(s => ({ x: s.x, y: s.y, formatId: s.formatId, mastH: s.mastH, azimuth: s.azimuth }));
-    if (this.state.retro) storage.set('efir_retro_region_v1', { stations, telephoneLines: this.state.telephoneLines });
-    else storage.set('efir_city_v1', { stations, stage: this.state.regionStage, complete: !!this.state.regionComplete, legacyCredit: this.state.regionLegacyCredit || 0 });
+    if (this.state.retro) storage.set('efir_retro_region_v1', { stations, retroStage: this.state.retroStage, retroComplete: this.state.retroComplete, telephoneLines: this.state.telephoneLines, telephoneRoutes: this.state.telephoneRoutes });
+    else storage.set('efir_city_v1', { campaignVersion: 2, stations, stage: this.state.regionStage, complete: !!this.state.regionComplete, legacyCredit: this.state.regionLegacyCredit || 0 });
   }
 
   setMapTool(tool) {
     const st = this.state;
     if (!st) return;
-    const next = tool === 'repeater' && st.missionId === 'sandbox' ? 'repeater' : (tool === 'measure' ? 'measure' : 'place');
+    const next = tool === 'phone' && st.city && st.retro ? 'phone' : tool === 'repeater' && st.missionId === 'sandbox' ? 'repeater' : (tool === 'measure' ? 'measure' : 'place');
+    if (next === 'phone') {
+      if (st.telephoneRoutes.length >= 30 && !st.phoneDraft) return toast('Лимит: 30 линий', 'warn');
+      st.phoneDraft ??= [];
+      if (st.stage !== 'map') this.setStage('map');
+      this.say('Телефонная линия: нажимайте на карту, чтобы добавить точки трассы. Начало и конец — на суше. Голубые участки — подводный кабель. Esc — отмена.');
+    }
+    if (next !== 'phone' && st.phoneDraft) st.phoneDraft = null;
     st.mapTool = next;
     st.placeMode = next === 'place';
     if (next === 'repeater') {
@@ -398,6 +420,9 @@ export class Game {
         else if (e.key === 'Escape') { e.preventDefault(); this.startScreen.close(); }
         return;
       }
+      if (e.key === 'Escape' && !isModalOpen() && this.state?.mapTool === 'phone') {
+        e.preventDefault(); this.setMapTool('place'); this.renderTools(); return;
+      }
       if (e.key === 'Escape' && !isModalOpen() && this.state && this.state.mapTool === 'repeater') {
         e.preventDefault();
         this.setMapTool('place');
@@ -455,7 +480,8 @@ export class Game {
 
   _sdrBandAllowed(b) {
     const st = this.state;
-    if (st?.retro) return !!b.archive;
+    if (st?.retro) return retroFormats(st.retroStage).includes(b.fmtId);
+    if (b.regionalOnly && !st?.city) return false;
     if (b.archive) return false;
     return !st?.city || regionFormats(st.regionStage).includes(b.fmtId);
   }
@@ -482,6 +508,7 @@ export class Game {
       this.audio.blip('click');
       this.log(`SDR обзор: ${band.title} · центр ${band.centerMHz} МГц · ${band.listen}`, 'radio');
     }
+    this._selectedSdrBand = { id: band.id, centerMHz: band.centerMHz };
     this._syncSdrChrome(true);
     this.updateMeters();
     return true;
@@ -489,7 +516,8 @@ export class Game {
 
   _syncSdrChrome(force = false) {
     const st = this.state;
-    const active = sdrBandAt(this.spectrum.centerMHz);
+    const active = this._selectedSdrBand?.centerMHz === this.spectrum.centerMHz && this._sdrBandAllowed(sdrBandById(this._selectedSdrBand.id))
+      ? this._selectedSdrBand.id : sdrBandAt(this.spectrum.centerMHz);
     const unlocked = isDampsUnlocked(this.progress);
     const done = shiftsCompleted(this.progress);
     const need1800 = !!(st && st.missionId === 'm3' && st.caseState.index === 0 && !st.caseState.markerOk && active !== '1800');
@@ -567,11 +595,11 @@ export class Game {
     const fmt = opts.formatId ? formatById(opts.formatId) : formatFor({ freqMHz: opts.freqMHz || 1800 });
     const bs = {
       id: opts.id || `bs${++this.bsCounter}`,
-      name: opts.name || `БС-${this.bsCounter}`,
+      name: opts.name || `${fmt.omni ? 'ТД' : 'БС'}-${this.bsCounter}`,
       x, y,
       padId: opts.padId || null,
       siteName: opts.siteName || (opts.padId ? PADS.find(p => p.id === opts.padId)?.name : 'Своя площадка'),
-      mastH: opts.mastH || 30,
+      mastH: opts.mastH || fmt.defaultMast || 30,
       formatId: fmt.id,
       freqMHz: opts.freqMHz || fmt.freqMHz,
       baseCost: opts.baseCost != null ? opts.baseCost : 28,
@@ -610,7 +638,7 @@ export class Game {
     this.bsCounter = 0;
     this.logs = [];
     this.state = {
-      missionId: mission.id, mission, retro, city, telephoneLines: [], regionStage: 0, regionComplete: false, regionLegacyCredit: 0,
+      missionId: mission.id, mission, retro, city, telephoneLines: [], telephoneRoutes: [], phoneDraft: null, retroStage: 0, retroComplete: false, regionStage: 0, regionComplete: false, regionLegacyCredit: 0,
       stage: mission.tabs[0].id,
       stations: [], evalRes: null,
       selectedBsId: null, selectedClusterId: null, measurePoint: null,
@@ -648,7 +676,7 @@ export class Game {
       this.setupCase(0, { initial: true });
     } else if (mission.id === 'sandbox') {
       this.state.allowPlace = true;
-      this.state.maxStations = city ? 40 : SANDBOX_MAX_STATIONS;
+      this.state.maxStations = city ? REGION_MAX_STATIONS : SANDBOX_MAX_STATIONS;
       this._buildSandboxPreset(preset || 'pair');
       if (retro) this.spectrum.resetView(881, 24, 880.3);
       else this.spectrum.resetView(city ? 2135 : 1805, city ? 30 : 40, city ? 2135 : 1803);
@@ -819,9 +847,10 @@ export class Game {
   }
 
   _formatLocked(fmt) {
-    if (this.state?.retro) return !fmt.retro;
-    if (!fmt.retro) return false;
-    toast('Ретро-стандарты доступны только в ретро-режиме', 'info');
+    if (this.state?.retro) return !retroFormats(this.state.retroStage).includes(fmt.id);
+    if (this.state?.city) return !regionFormats(this.state.regionStage).includes(fmt.id);
+    if (!fmt.retro && !fmt.regionalOnly) return false;
+    toast('Этот формат недоступен в учебной песочнице; откройте подходящий региональный режим', 'info');
     return true;
 
   }
@@ -962,6 +991,7 @@ export class Game {
         current: !st.regionComplete,
       }];
     }
+    if (st.city && st.retro) return [{ label: `Ретро · этап ${(st.retroStage || 0) + 1}/${RETRO_STAGES.length}: ${RETRO_STAGES[st.retroStage || 0].goal}`, sub: 'Wi-Fi 868 / 2,4 — этап 10; WiBro — 11; WiMAX — 12', done: st.retroComplete || retroGoalDone(st), current: !st.retroComplete }];
     if (st.city) return [
       { label: `Построено станций: ${st.stations.length} / ${st.maxStations}`, sub: `Оценка CAPEX: ${dollars(this.spent())}`, done: st.stations.length > 0, current: !st.stations.length },
       { label: `Покрытие суши: ${ev.covPct}%`, sub: 'Расчёт по сетке 250 м, не доля жителей', done: ev.covPct >= 90 },
@@ -1166,6 +1196,8 @@ export class Game {
     const bs = st.stations.find(s => s.id === st.selectedBsId);
     const next = body.querySelector('[data-region-next]');
     if (next) next.disabled = !regionGoalDone(st.regionStage, st.stations, st.evalRes, st.measurePoint, this.terrain, st.env);
+    const retroNext = body.querySelector('[data-retro-next]');
+    if (retroNext) retroNext.disabled = !retroGoalDone(st);
     const area = body.querySelector('[data-city-area]');
     if (area) area.textContent = `${st.evalRes.coveredKm2.toFixed(2).replace('.', ',')} км²`;
     if (!bs) return;
@@ -1189,7 +1221,7 @@ export class Game {
     const current = selected || { formatId: st.nextFormatId, mastH: st.cityNextHeight || 30 };
     const cost = cityCost(current);
     const categories = [['tower', 'Опора, проект и строительство'], ['radio', 'Радиооборудование и антенны'], ['power', 'Питание и резерв'], ['backhaul', 'Подключение к сети'], ['commissioning', 'Монтаж радио и запуск']];
-    const fmts = st.retro ? ['damps', 'nmt450', 'dect', 'cdmaone'] : regionFormats(st.regionStage);
+    const fmts = st.retro ? RETRO_FORMAT_IDS : regionFormats(st.regionStage);
     title.textContent = st.retro ? 'РЕТРО · ЮЖНОЕ ПРИМОРЬЕ' : 'ПЛАНИРОВАНИЕ СЕТИ';
     const task = REGION_STAGES[st.regionStage];
     const available = !st.retro ? regionFunding(st.regionStage, st.regionLegacyCredit) - this.spent() : 0;
@@ -1197,9 +1229,11 @@ export class Game {
     const ground = selected && Math.round(this.terrain.height(selected.x, selected.y));
     const link = st.cityMeasurement?.links.find(l => l.bsId === selected?.id);
     body.innerHTML = `
+      ${st.retro ? `<div class="info-box"><b>Ретро · этап ${(st.retroStage || 0)+1}/${RETRO_STAGES.length}</b><p>${RETRO_STAGES[st.retroStage || 0].goal}</p>${st.retroComplete ? '<b>✓ Все ретро-этапы пройдены</b>' : '<button class="btn btn-primary btn-small" data-retro-next>Завершить этап →</button>'}<p class="dim">Этап 10: Wi-Fi 868 МГц и 2,4 ГГц · этап 11: WiBro · этап 12: WiMAX. Wi-Fi 5 ГГц — только в современном регионе.</p></div>` : ''}
       ${!st.retro ? `<div class="city-grant" title="Средства накапливаются. При удалении станции её стоимость возвращается.">
         <div><span>Выдано на этапе</span><b class="mono">${dollars(task.grant)}</b></div>
         <div><span>Остаток</span><b class="mono">${dollars(available)}</b></div>
+        ${task.type === 'coverage' ? `<div><span>Покрытие суши</span><b class="mono">${st.evalRes?.covPct || 0}% / ${task.coverage}%</b></div>` : ''}
         ${st.regionComplete ? '<b class="ok-text">✓ Все этапы пройдены</b>' : `<button type="button" class="btn btn-primary btn-small btn-block" data-region-next>${st.regionStage === REGION_STAGES.length - 1 ? '✓ Завершить этапы' : 'Следующий этап →'}</button>`}
       </div>` : ''}
       ${st.stations.length ? `
@@ -1212,7 +1246,7 @@ export class Game {
           <button type="button" class="link-btn" data-city-focus>К БС</button>
           <div>Площадка <b>${ground} м</b> · антенна <b>${ground + selected.mastH} м</b></div>
         </div>
-        <div class="city-sectors" role="group" aria-label="Поворот секторов на 360 градусов">
+        <div class="city-sectors" ${formatFor(selected).omni ? 'style="display:none"' : ''} role="group" aria-label="Поворот секторов на 360 градусов">
           <div class="field-label">Секторы · шаг 120° <span class="dim">0° — север</span></div>
           <div class="city-aim">
             <div data-city-rose></div>
@@ -1229,22 +1263,35 @@ export class Game {
           </div>
           <div class="dim">Тяните A, B или C на карте, чтобы повернуть весь веер.</div>
         </div>
+        ${formatFor(selected).omni ? `<div class="cat-note">Круговая точка доступа · ${formatFor(selected).txDbm} dBm · уровень RSSI в dBm (в общем интерфейсе обозначен RSRP). Для малой зоны Wi-Fi используйте точечный замер; сетка карты — 250 м.</div>` : ''}
         ${link ? `<div class="city-reading">
           <div class="field-label">${escapeHtml(selected.name)} → замер <b class="mono" data-city-rsrp></b></div>
           <div><span class="${link.los ? 'ok-text' : 'warn-text'}">${link.los ? 'Прямая видимость' : 'Радиотень'}</span> · ${fmtKm(link.dKm)} · ${wrap360(Math.round(link.bearing))}°</div>
-          <div class="dim" data-city-loss></div>
+          <div class="dim" data-city-loss></div><div class="dim">Над водой: ${(link.waterKm || 0).toFixed(2)} км. Луч идёт над поверхностью, не сквозь толщу воды.</div>
           <button type="button" class="link-btn" data-city-profile>Профиль луча →</button>
         </div>` : ''}` : `
         <div class="cat-note">Выберите стандарт и нажмите на сушу. На слое «Рельеф» видны высоты сопок. Колесо меняет масштаб, перетаскивание сдвигает карту. Сеть сохраняется автоматически.</div>`}
       <div class="field-label">Стандарт ${selected ? 'выбранной' : 'новой'} станции</div>
       <div class="fmt-grid city-formats">${fmts.map(id => {
         const f = formatById(id);
-        return `<button class="fmt-card ${current.formatId === id ? 'active' : ''}" data-city-format="${id}"><b>${escapeHtml(f.label)}</b><small>${escapeHtml(f.role)}</small></button>`;
+        const locked = st.retro && !retroFormats(st.retroStage).includes(id);
+        return `<button ${locked ? 'disabled' : ''} title="${escapeHtml(f.note)}" class="fmt-card ${current.formatId === id ? 'active' : ''}" data-city-format="${id}"><b>${locked ? '🔒 ' : ''}${escapeHtml(f.label)}</b><small>${locked ? `Этап ${f.retroStage + 1}/12` : escapeHtml(f.role)}</small></button>`;
       }).join('')}</div>
-      <div class="field-label">Высота опоры</div><div class="seg-row"><button class="seg-btn ${current.mastH === 30 ? 'active' : ''}" data-city-height="30">30 м</button><button class="seg-btn ${current.mastH === 40 ? 'active' : ''}" data-city-height="40">40 м · +$30,000</button></div>
+      ${formatFor(current).omni ? `<div class="cat-note">${escapeHtml(formatFor(current).note)}<br>Смета ТД условная, отдельно от стоимости макростанции.</div>` : ''}
+      ${!st.retro && st.regionStage < 6 ? '<div class="cat-note">🔒 LTE-450 откроется после 6 из 12 этапов.</div>' : ''}
+      <div class="field-label">Высота опоры</div><div class="seg-row">${formatFor(current).omni ? `<button class="seg-btn ${current.mastH === 6 ? 'active' : ''}" data-city-height="6">6 м · точка доступа</button>` : ''}<button class="seg-btn ${current.mastH === 30 ? 'active' : ''}" data-city-height="30">30 м</button><button class="seg-btn ${current.mastH === 40 ? 'active' : ''}" data-city-height="40">${formatFor(current).omni ? '40 м · +$4,000' : '40 м · +$30,000'}</button></div>
       ${selected ? '<div class="seg-row"><button class="btn btn-ghost btn-small" data-city-new>+ Новая БС</button><button class="btn btn-ghost btn-small" data-city-delete>Удалить БС</button></div>' : ''}
-      ${st.retro ? `<div class="info-box"><b>Телефонные линии</b><br>Условные линии от Владивостока к городам; не реальная инфраструктура.<div class="sb-chip-row">${REGION_PHONE_ENDPOINTS.slice(1).map(c => `<button type="button" class="sb-chip ${st.telephoneLines.includes(c.id) ? 'active' : ''}" data-region-phone="${c.id}" aria-pressed="${st.telephoneLines.includes(c.id)}">☎ ${escapeHtml(c.name)}</button>`).join('')}</div></div>` : ''}
+      ${st.retro ? `<div class="info-box"><b>Телефонные линии · маршрут</b><br>Наземный кабель — жёлтый, подводный — голубой. Это отдельная проводная сеть, не радиопокрытие.
+        ${st.phoneDraft ? `<p>Точек: ${st.phoneDraft.length}/128 · ${routeStats(st.phoneDraft).km.toFixed(2)} км · вода ${routeStats(st.phoneDraft).waterKm.toFixed(2)} км</p><small>Нажимайте на карту. Начало и конец должны быть на суше; море пересекается подводным кабелем.</small><div class="seg-row"><button class="btn btn-small" data-phone-undo>↶ Точка</button><button class="btn btn-small" data-phone-finish>Проложить</button><button class="btn btn-small" data-phone-cancel>Отмена</button></div>` : '<button class="btn btn-small" data-phone-start>☎ Проложить линию</button>'}
+        ${(st.telephoneRoutes || []).map((r,i)=>{const a=routeStats(r.points);return `<div class="cat-note">Линия ${i+1}: ${a.km.toFixed(2)} км · под водой ${a.waterKm.toFixed(2)} км <button class="link-btn" data-phone-delete="${r.id}">Удалить</button></div>`;}).join('')}
+        <small>До 30 линий. Промежуточные точки задают трассу, а не реальные колодцы или разрешения на строительство.</small></div>` : ''}
       <div class="cat-note">Высоты NASA SRTM усреднены по сетке 125 м. Покрытие рассчитано по ячейкам суши 250 м с учётом рельефа, секторов и помех. Здания, питание и доступность транспорта не моделируются. Сеть учебная.</div>
+      <div class="info-box"><b>Улицы городов · OpenStreetMap</b><br>
+        Уссурийск, Находка, Артём, Большой Камень, Фокино, Славянка и посёлки.
+        <p>Сохранено: ${(this.streetRecords || []).length}/${STREET_TOWNS.length} населённых пунктов.</p>
+        <button class="btn btn-small" data-streets-download ${(this.streetRecords || []).length === STREET_TOWNS.length && !this.streetAbort ? 'disabled' : ''}>${this.streetAbort ? 'Отменить загрузку' : 'Загрузить улицы OSM'}</button>
+        <p class="dim">Первой загрузке нужен интернет. Запрос отправит публичные границы городов сервису Overpass. Дальше улицы работают офлайн, пока браузер хранит данные сайта. Показываются при приближении карты.</p>
+        <small role="status">${escapeHtml(this.streetStatus || '')}</small></div>
       <div class="cat-group-head">Ориентировочная смета, USD</div><table class="kv-table">${categories.map(([key, label]) => `<tr><td>${label}</td><td class="mono">${dollars(cost[key])}</td></tr>`).join('')}<tr><td><b>Итого</b></td><td><b>${dollars(cityCostTotal(current))}</b></td></tr></table>
       <div class="cat-note">Оценка разовых затрат для новой макростанции, не коммерческое предложение и не цена Владивостока. Земля, лицензии, аренда, налоги и эксплуатация не включены. Цена зависит от проекта и страны. <a href="https://dgtlinfra.com/how-much-does-it-cost-to-build-a-cell-tower/" target="_blank" rel="noopener noreferrer">Источник: стоимость опоры</a> · <a href="https://www.alibaba.com/product-insights/cell-tower-price.html" target="_blank" rel="noopener noreferrer">оборудование и подключение</a>.</div>
       ${st.retro ? '<div class="cat-note">Смета носит условный характер и не отражает исторические цены ретро-оборудования.</div>' : ''}
@@ -1270,23 +1317,81 @@ export class Game {
       this._buildSdrBands(); this.recompute();
       this.say(st.regionComplete ? 'Все этапы пройдены.' : REGION_STAGES[st.regionStage].goal);
     };
-    body.querySelectorAll('[data-region-phone]').forEach(b => b.onclick = () => { const id = b.dataset.regionPhone; st.telephoneLines = st.telephoneLines.includes(id) ? st.telephoneLines.filter(x => x !== id) : [...st.telephoneLines, id]; this._saveCityStations(); this.renderTools(); });
+    const retroNextButton = body.querySelector('[data-retro-next]');
+    if (retroNextButton) retroNextButton.onclick = () => {
+      if (!retroGoalDone(st)) return;
+      if (st.retroStage === RETRO_STAGES.length - 1) st.retroComplete = true;
+      else st.retroStage++;
+      this._buildSdrBands(); this.recompute();
+      this.say(st.retroComplete ? 'Все ретро-этапы пройдены.' : RETRO_STAGES[st.retroStage].goal);
+    };
+    const streetsButton = body.querySelector('[data-streets-download]');
+    if (streetsButton) streetsButton.onclick = () => this.downloadRegionalStreets();
+    const phoneAction = (attr, fn) => { const el = body.querySelector(`[${attr}]`); if (el) el.onclick = () => { fn(); this.renderTask(); this.renderTools(); }; };
+    phoneAction('data-phone-start', () => { if (st.telephoneRoutes.length >= 30) return toast('Лимит: 30 линий', 'warn'); st.phoneDraft = []; this.setMapTool('phone'); });
+    phoneAction('data-phone-undo', () => st.phoneDraft.pop());
+    phoneAction('data-phone-cancel', () => { st.phoneDraft = null; this.setMapTool('place'); });
+    phoneAction('data-phone-finish', () => {
+      const pts = st.phoneDraft;
+      if (!pts || pts.length < 2 || routeStats(pts).km < .05) return toast('Нужно минимум две точки и 50 м линии', 'warn');
+      if (this.terrain.isWater(pts.at(-1).x, pts.at(-1).y)) return toast('Завершите кабель на суше', 'warn');
+      st.telephoneRoutes.push({id: `line-${Date.now()}-${st.telephoneRoutes.length}`, points: pts});
+      st.phoneDraft = null; this.setMapTool('place'); this._saveCityStations();
+    });
+    body.querySelectorAll('[data-phone-delete]').forEach(b => b.onclick = () => { st.telephoneRoutes = st.telephoneRoutes.filter(r => r.id !== b.dataset.phoneDelete); this._saveCityStations(); this.renderTask(); this.renderTools(); });
     body.querySelectorAll('[data-city-select]').forEach(b => b.onclick = () => { st.selectedBsId = b.dataset.citySelect; this.renderTools(); });
-    body.querySelectorAll('[data-city-format]').forEach(b => b.onclick = () => { const f = formatById(b.dataset.cityFormat); st.nextFormatId = f.id; if (selected) { const extra = cityCostTotal({ ...selected, formatId: f.id }) - cityCostTotal(selected); if (!st.retro && extra > regionFunding(st.regionStage, st.regionLegacyCredit) - this.spent()) { toast('Недостаточно средств для смены стандарта', 'warn'); return; } selected.formatId = f.id; selected.freqMHz = f.freqMHz; } if (st.retro && ['nmt450', 'cdmaone', 'damps', 'dect'].includes(f.id)) this.selectSdrBand(({nmt450:'450', cdmaone:'850', damps:'800', dect:'1900'})[f.id], { silent: true }); this.recompute(); });
+    body.querySelectorAll('[data-city-format]').forEach(b => b.onclick = () => { const f = formatById(b.dataset.cityFormat); if (!(st.retro ? retroFormats(st.retroStage) : regionFormats(st.regionStage)).includes(f.id)) return; st.nextFormatId = f.id; if (selected) { const extra = cityCostTotal({ ...selected, formatId: f.id }) - cityCostTotal(selected); if (!st.retro && extra > regionFunding(st.regionStage, st.regionLegacyCredit) - this.spent()) { toast('Недостаточно средств для смены стандарта', 'warn'); return; } if (f.omni) selected.mastH = 6; else if (formatFor(selected).omni) selected.mastH = 30; selected.powerDbm = f.txDbm ?? 46; selected.formatId = f.id; selected.freqMHz = f.freqMHz; } const band = SDR_BANDS.find(band => band.fmtId === f.id); if (band) this.selectSdrBand(band.id, { silent: true }); this.recompute(); });
     body.querySelectorAll('[data-city-height]').forEach(b => b.onclick = () => { const height = Number(b.dataset.cityHeight); if (selected) { const extra = cityCostTotal({ ...selected, mastH: height }) - cityCostTotal(selected); if (!st.retro && extra > regionFunding(st.regionStage, st.regionLegacyCredit) - this.spent()) { toast('Недостаточно средств для опоры', 'warn'); return; } selected.mastH = height; } else st.cityNextHeight = height; this.recompute(); });
     const create = body.querySelector('[data-city-new]'); if (create) create.onclick = () => { st.selectedBsId = null; this.setMapTool('place'); this.renderTools(); };
     const del = body.querySelector('[data-city-delete]'); if (del) del.onclick = () => { st.stations = st.stations.filter(s => s.id !== selected.id); st.selectedBsId = null; this.recompute(); };
   }
 
+  _refreshStreetPaths() {
+    this.mapView.extraStreets = this.streetRecords.flatMap(r => r.lines);
+    this.mapView._buildCityPaths();
+    this.mapView.cityBaseKey = '';
+    if (this.state?.city) this.renderTools();
+  }
+
+  async downloadRegionalStreets() {
+    if (this.streetAbort) { this.streetAbort.abort(); return; }
+    const controller = new AbortController(); this.streetAbort = controller;
+    try {
+      await this.streetCacheReady;
+      for (const town of STREET_TOWNS) {
+        if (controller.signal.aborted) break;
+        if (this.streetRecords.some(r => r.id === town.id)) continue;
+        this.streetStatus = `Загрузка: ${town.name}…`; if (this.state?.city) this.renderTools();
+        try {
+          const record = await downloadTownStreets(town, controller.signal);
+          this.streetRecords.push(record); this._refreshStreetPaths();
+        } catch (error) {
+          if (controller.signal.aborted) break;
+          this.streetStatus = `${town.name}: ${error.message}. Нажмите «Загрузить», чтобы повторить.`;
+          return;
+        }
+      }
+      this.streetStatus = controller.signal.aborted ? 'Загрузка отменена. Полученные улицы сохранены.' : 'Улицы загружены и доступны офлайн.';
+    } finally { this.streetAbort = null; if (this.state?.city) this.renderTools(); }
+  }
+
   _handleCityClick(px, py) {
     const st = this.state, hit = this.mapView.pick(px, py, st);
+    if (st.retro && st.phoneDraft && st.mapTool === 'phone') {
+      const p = this.mapView.toWorld(px, py);
+      if (!validRoutePoint(p)) return toast('Точка за пределами региона', 'warn');
+      if (!st.phoneDraft.length && this.terrain.isWater(p.x,p.y)) return toast('Начните линию на суше', 'warn');
+      if (st.phoneDraft.length >= 128) return toast('Лимит: 128 точек', 'warn');
+      if (st.phoneDraft.length && Math.hypot(p.x-st.phoneDraft.at(-1).x,p.y-st.phoneDraft.at(-1).y)<.02) return;
+      st.phoneDraft.push({x:p.x,y:p.y}); this.renderTools(); return;
+    }
     if (hit.type === 'sector' && st.mapTool !== 'measure') {
       this.say('Потяните за букву A, B или C. Все три сектора повернутся вокруг опоры с шагом 1°.');
       return;
     }
     if (hit.type === 'station' && st.mapTool !== 'measure') {
       st.selectedBsId = hit.id; this.renderTools();
-      this.say(`${hit.station.name}: тяните за букву сектора или задайте азимут в панели «Задача».`);
+      this.say(formatFor(hit.station).omni ? `${hit.station.name}: круговая точка Wi-Fi. Выберите «Замер» рядом с точкой: зона мала относительно сетки 250 м.` : `${hit.station.name}: тяните за букву сектора или задайте азимут в панели «Задача».`);
       return;
     }
     const point = st.mapTool === 'measure' && this.mapView.toWorld ? this.mapView.toWorld(px, py) : { x: hit.wx, y: hit.wy };
@@ -1305,7 +1410,8 @@ export class Game {
     if (this.terrain.isWater(x, y)) { toast('Выберите сушу в пределах карты Южного Приморья', 'warn'); return; }
     if (st.stations.length >= st.maxStations) { toast(`Лимит модели: ${st.maxStations} станций`, 'warn'); return; }
     if (st.stations.some(s => Math.hypot(s.x - x, s.y - y) < 0.1)) { toast('Станции расположены слишком близко: минимум 100 м', 'warn'); return; }
-    const bs = this.makeStation(x, y, { formatId: st.nextFormatId, mastH: st.cityNextHeight || 30, siteName: 'Городская площадка' });
+    if (!(st.retro ? retroFormats(st.retroStage) : regionFormats(st.regionStage)).includes(st.nextFormatId)) { toast(st.retro ? 'Формат недоступен на текущем ретро-этапе' : 'Формат недоступен на текущем этапе регионального режима', 'warn'); return; }
+    const bs = this.makeStation(x, y, { formatId: st.nextFormatId, mastH: st.cityNextHeight || formatById(st.nextFormatId).defaultMast || 30, siteName: 'Городская площадка' });
     if (!st.retro && cityCostTotal(bs) > regionFunding(st.regionStage, st.regionLegacyCredit) - this.spent()) { toast('Недостаточно средств для станции', 'warn'); return; }
     st.stations.push(bs); st.selectedBsId = bs.id; st.measurePoint = null;
     this.recompute();
@@ -1353,7 +1459,7 @@ export class Game {
 
     if (sandbox) {
       const tab = st.sandboxTab || 'antenna';
-      html += st.retro ? `<div class="info-box"><b>Ретро-сеть</b><br>Выберите стандарт и поставьте станции на карте. Затем проведите телефонные линии от узла к районам: это отдельная проводная сеть, не радиопокрытие.<br><b>Задача: ${['damps', 'nmt450', 'dect', 'cdmaone'].filter(id => st.stations.some(s => s.formatId === id)).length} / 4 стандартов · линий: ${st.telephoneLines.length} / ${CLUSTERS.length}</b>${['damps', 'nmt450', 'dect', 'cdmaone'].every(id => st.stations.some(s => s.formatId === id)) && st.telephoneLines.length === CLUSTERS.length ? '<br>✓ Ретро-сеть построена!' : ''}<div class="sb-chip-row">${CLUSTERS.map(c => `<button type="button" class="sb-chip ${st.telephoneLines.includes(c.id) ? 'active' : ''}" data-phone-line="${c.id}" aria-pressed="${st.telephoneLines.includes(c.id)}">☎ ${escapeHtml(c.short)}</button>`).join('')}</div></div>` : this._sandboxBenchHtml();
+      html += st.retro ? `<div class="info-box"><b>Ретро-сеть</b><br>Выберите стандарт и поставьте станции на карте. Затем проведите телефонные линии от узла к районам: это отдельная проводная сеть, не радиопокрытие.<br><b>Задача: ${RETRO_FORMAT_IDS.filter(id => st.stations.some(s => s.formatId === id)).length} / ${RETRO_FORMAT_IDS.length} стандартов · линий: ${st.telephoneLines.length} / ${CLUSTERS.length}</b>${RETRO_FORMAT_IDS.every(id => st.stations.some(s => s.formatId === id)) && st.telephoneLines.length === CLUSTERS.length ? '<br>✓ Ретро-сеть построена!' : ''}<div class="sb-chip-row">${CLUSTERS.map(c => `<button type="button" class="sb-chip ${st.telephoneLines.includes(c.id) ? 'active' : ''}" data-phone-line="${c.id}" aria-pressed="${st.telephoneLines.includes(c.id)}">☎ ${escapeHtml(c.short)}</button>`).join('')}</div></div>` : this._sandboxBenchHtml();
       html += `<div class="sandbox-switch">
         <button type="button" class="seg-btn ${tab === 'antenna' ? 'active' : ''}" data-sbtab="antenna">◮ Антенны<small>${st.stations.length}/${st.maxStations} БС · 4 категории</small></button>
         <button type="button" class="seg-btn ${tab === 'scenarios' ? 'active' : ''}" data-sbtab="scenarios">⚡ Нагрузка и аварии<small>трафик · репитер · погода · сбой</small></button>
@@ -1649,7 +1755,8 @@ export class Game {
           <button class="tool-btn" data-map-zoom="reset" title="${st.city ? 'Приблизить Первую Речку' : 'Вернуться к учебному полигону'}">${st.city ? label('Первая Речка', '1-я Речка') : 'Полигон'}</button>
         </div>
         <div class="tool-group">
-          ${st.allowPlace ? `<button class="tool-btn accent ${st.mapTool !== 'measure' && st.mapTool !== 'repeater' && st.placeMode ? 'active' : ''}" data-t="place">${st.city ? label('+ Поставить', '+ БС') : '⌖ Поставить'}</button><button class="tool-btn ${st.mapTool === 'measure' || (!st.placeMode && st.mapTool !== 'repeater') ? 'active' : ''}" data-t="measure">${label('∡ Замер', 'Замер')}</button>${st.missionId === 'sandbox' && !st.city ? `<button class="tool-btn ${st.mapTool === 'repeater' ? 'active' : ''}" data-t="repeater" title="Перенести «серый» репитер кликом по карте">⌖! Репитер</button>` : ''}` : ''}
+          ${st.allowPlace ? `<button class="tool-btn accent ${st.mapTool !== 'measure' && st.mapTool !== 'repeater' && st.placeMode ? 'active' : ''}" data-t="place">${st.city ? label('+ Поставить', '+ БС') : '⌖ Поставить'}</button><button class="tool-btn ${st.mapTool === 'measure' || (!st.placeMode && st.mapTool !== 'repeater' && st.mapTool !== 'phone') ? 'active' : ''}" data-t="measure">${label('∡ Замер', 'Замер')}</button>${st.missionId === 'sandbox' && !st.city ? `<button class="tool-btn ${st.mapTool === 'repeater' ? 'active' : ''}" data-t="repeater" title="Перенести «серый» репитер кликом по карте">⌖! Репитер</button>` : ''}` : ''}
+          ${st.city && st.retro ? `<button class="tool-btn ${st.mapTool === 'phone' ? 'active' : ''}" data-t="phone">☎ Линия</button>` : ''}
         </div>
         <div class="tool-group">
           <button class="tool-btn ${st.overlay === 'coverage' ? 'active' : ''}" data-ov="coverage">Покрытие</button>
@@ -1662,7 +1769,7 @@ export class Game {
           <button class="tool-btn wx-btn ${wx === 'wetsnow' ? 'active' : ''}" data-wx="wetsnow" title="Мокрый снег · сильнее на 5G" aria-label="Мокрый снег"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 9h8a2.5 2.5 0 0 0 0-5A3.5 3.5 0 0 0 5.3 4.5 2.3 2.3 0 0 0 4 9Z"/><path d="M5 11v2M8 11v2M11 11v2M4.4 12h1.2M7.4 12h1.2M10.4 12h1.2"/></svg></button>
         </div>` : ''}`;
       box.querySelectorAll('[data-map-zoom]').forEach(b => b.addEventListener('click', () => { const r = this.canvas.getBoundingClientRect(); const action = b.dataset.mapZoom; if (action === 'city') this.mapView.showCity(); else if (action === 'reset') this.mapView.resetView(); else this.mapView.zoomAt(action === 'in' ? 1.5 : 1 / 1.5, r.width / 2, r.height / 2); this._cardPosKey = ''; this.renderMapCard(); }));
-      box.querySelectorAll('[data-t]').forEach(b => b.addEventListener('click', () => this.setMapTool(b.dataset.t)));
+      box.querySelectorAll('[data-t]').forEach(b => b.addEventListener('click', () => { this.setMapTool(b.dataset.t); if (st.city) this.renderTools(); }));
       box.querySelectorAll('[data-ov]').forEach(b => b.addEventListener('click', () => { st.overlay = b.dataset.ov; this.renderToolbar(); }));
       box.querySelectorAll('[data-wx]').forEach(b => b.addEventListener('click', () => {
         st.env.weather = b.dataset.wx;
@@ -2363,7 +2470,7 @@ export class Game {
       if (this.terrain.isWater(cx, cy)) { notes.push(`БС №${i + 1}: точка в бухте — пропущена`); continue; }
       if (accepted.some(a => Math.hypot(a.x - cx, a.y - cy) < 0.08)) { notes.push(`БС №${i + 1}: дублирует соседнюю точку — пропущена`); continue; }
       let fmt = formatById(e.formatId || 'lte1800');
-      if (fmt.retro) { fmt = formatById('lte1800'); dampsReplaced++; }
+      if (fmt.retro || fmt.regionalOnly) { fmt = formatById('lte1800'); dampsReplaced++; }
       const pad = e.padId ? PADS.find(o => o.id === e.padId) : null;
       const mastH = Number(e.mastH) >= 35 ? 40 : 30;
       const forceType = e.forceType === 'rrl' || e.forceType === 'fiber' ? e.forceType : null;
@@ -2382,7 +2489,7 @@ export class Game {
     }
     if (dampsReplaced) notes.push(`Архивный формат недоступен на учебном полигоне — ${dampsReplaced} БС переведены на 4G 1800`);
     let nextFmt = formatById(data.nextFormatId || 'lte1800');
-    if (nextFmt.retro) nextFmt = formatById('lte1800');
+    if (nextFmt.retro || nextFmt.regionalOnly) nextFmt = formatById('lte1800');
     let rpData = null;
     if (data.repeater && data.repeater.active !== false) {
       const rx = Number(data.repeater.x), ry = Number(data.repeater.y);
@@ -2676,8 +2783,8 @@ export class Game {
       const signals = st.stations.filter(s => s.online).map((s, index) => {
         const fmt = formatFor(s);
         const link = links.find(l => l.bsId === s.id) || this.terrain.linkAt(s, st.measurePoint, st.env);
-        const kind = ({ nmt450: 'nmt', cdmaone: 'cdma', damps: 'damps', dect: 'damps', gsm900: 'gsm', umts2100: 'umts', nr3500: 'nr' })[fmt.id] || 'lte';
-        return { id: s.id, kind, audioKind: kind, own: true, tag: fmt.short, fcMHz: fmt.rxMHz + (index % 3) * 0.05, bwMHz: ({ nmt450: 0.025, cdmaone: 1.25, damps: 0.03, dect: 1.728, gsm900: 0.2, umts2100: 5, nr3500: 18 })[fmt.id] || 10, levelDbm: link.rsrp, label: `${s.name} · ${fmt.short} · модель в точке замера` };
+        const kind = ({ wifi868: 'lte', wifi2400: 'lte', wifi5000: 'lte', wibro2300: 'lte', wimax3500: 'lte', nmt450: 'nmt', cdmaone: 'cdma', cdma450: 'cdma', gsm1800: 'gsm', damps: 'damps', dect: 'damps', gsm900: 'gsm', umts2100: 'umts', nr3500: 'nr' })[fmt.id] || 'lte';
+        return { id: s.id, kind, audioKind: kind, own: true, tag: fmt.short, fcMHz: fmt.rxMHz + (index % 3) * 0.05, bwMHz: fmt.omni || fmt.retroStage != null ? fmt.bwMHz : ({ nmt450: 0.025, cdmaone: 1.25, cdma450: 1.25, gsm1800: 0.2, lte450: 5, lte800: 10, damps: 0.03, dect: 1.728, gsm900: 0.2, umts2100: 5, nr3500: 18 })[fmt.id] || 10, levelDbm: link.rsrp, label: `${s.name} · ${fmt.short} · модель в точке замера` };
       });
       return { signals, noiseDbm: -118 };
     }
@@ -2777,7 +2884,7 @@ export class Game {
       cap.style.color = info.onRogue ? '#dfba73' : '';
       cap.title = h ? `${h.label || ''} · ${h.fcMHz.toFixed(2)} МГц · ${Math.round(h.levelDbm)} dBm` : 'Между несущими';
     }
-    document.getElementById('sdr-band-label').textContent = bandLabelAt(this.spectrum.centerMHz);
+    document.getElementById('sdr-band-label').textContent = this.state?.retro && this._selectedSdrBand?.centerMHz === this.spectrum.centerMHz && this._sdrBandAllowed(sdrBandById(this._selectedSdrBand.id)) ? sdrBandById(this._selectedSdrBand.id).title : bandLabelAt(this.spectrum.centerMHz);
     const st = this.state;
     const showMark = (st && st.missionId === 'm3' && st.caseState.index === 0 && !st.caseState.markerOk) || (st && st.missionId === 'sandbox');
     document.getElementById('mark-peak-btn').classList.toggle('hidden', !showMark);
@@ -2903,7 +3010,7 @@ export class Game {
         if (this.state.city && !pointers.size) {
           const r = this.canvas.getBoundingClientRect();
           const hit = this.mapView.pick(e.clientX - r.left, e.clientY - r.top, this.state);
-          if (hit.type === 'sector') down.sector = hit;
+          if (hit.type === 'sector' && this.state.mapTool !== 'phone') down.sector = hit;
         }
         pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
         this.canvas.setPointerCapture(e.pointerId);
