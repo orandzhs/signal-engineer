@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export const SAVE_KEY='efir_sessions_v1';
 export const autoSlot=st=>'auto-'+(st.city?(st.retro?'retro':'city'):st.missionId);
-const excluded=new Set(['mission','evalRes','cityMeasurement']);
+const excluded=new Set(['mission','evalRes','cityMeasurement','mapEval','infrastructureStatus']);
 export function makeSnapshot(game,now=new Date()) {
   const state=JSON.parse(JSON.stringify(game.state,(key,value)=>excluded.has(key)?undefined:value instanceof Set?{$set:[...value]}:value));
   return {version:1,progress:game.progress||{},savedAt:now.toISOString(),state,bsCounter:game.bsCounter,

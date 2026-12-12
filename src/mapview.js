@@ -1,3 +1,4 @@
+import {CONNECTIONS,terminalModel} from './infrastructure.js';
 import { WEATHER_NAMES } from './weather.js';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
@@ -189,7 +190,7 @@ export class MapView {
       this.cityBaseKey = key;
     }
     ctx.drawImage(this.cityBase, 0, 0, w, h);
-    if (!detail && state.evalRes?.stations.length) this._drawCityHeat(ctx, state.evalRes, state.overlay);
+    if (!detail && state.evalRes?.stations.length) this._drawCityHeat(ctx, state.mapEval||state.evalRes, state.overlay);
     ctx.save();
     const labels = [
       ['УССУРИЙСК', 131.951, 43.797], ['НАХОДКА', 132.893, 42.823], ['ХАСАН', 130.638, 42.431],
@@ -604,6 +605,8 @@ export class MapView {
   }
 
   drawPlayableCity(ctx, state) {
+    const networkStations=state.stations;
+    if(state.mapBand && state.mapBand!=='all')state={...state,stations:state.stations.filter(s=>String(formatFor(s).freqMHz)===String(state.mapBand))};
     const { w, h } = this.viewport;
     ctx.save();
     if (state.retro) {
@@ -622,6 +625,24 @@ export class MapView {
         if(r.points.length) {const p=this.toScreen(r.points.at(-1).x,r.points.at(-1).y); drawPill(ctx,p.x,p.y-16,`${r.draft?'Проект':'☎'} ${cached.km.toFixed(1)} км`, '#edc77d');}
         ctx.restore();
       }
+    }
+    const infrastructure=state.infrastructure;
+    if(infrastructure) {
+      const all=[{...REGION_PHONE_ENDPOINTS[0],id:'core'},...networkStations,...infrastructure.houses];
+      for(const l of [...infrastructure.links,...(state.infraDraft?[state.infraDraft]:[])]) {
+        const a=all.find(n=>n.id===l.from),b=all.find(n=>n.id===l.to);
+        const pts=l.type==='fiber'?l.points:a&&b?[a,b]:[];
+        const status=state.infrastructureStatus?.links.find(x=>x.id===l.id)?.status;
+        ctx.beginPath();pts.forEach((pt,j)=>{const p=this.toScreen(pt.x,pt.y);if(j)ctx.lineTo(p.x,p.y);else ctx.moveTo(p.x,p.y);});
+        ctx.strokeStyle=l===state.infraDraft?'#fff':status?.ok?(l.type==='fiber'?'#c094ef':'#77cef0'):'#e78f85';ctx.lineWidth=2;ctx.setLineDash(l.type==='rrl'?[7,4]:[]);ctx.stroke();ctx.setLineDash([]);
+      }
+      for(const t of [...infrastructure.houses,...(state.retro?infrastructure.terminals:[])]) {
+        const p=this.toScreen(t.x,t.y);if(p.x<0||p.x>w||p.y<0||p.y>h)continue;
+        ctx.fillStyle=t.model?'#f3cf82':'#bda0e2';ctx.fillRect(p.x-4,p.y-4,8,8);
+        if(this.zoom>=1.5){ctx.font='10px sans-serif';ctx.fillText(t.model?`${terminalModel(t.model)?.name||t.model} · ${CONNECTIONS[t.connection]||t.connection}`:t.name,p.x+7,p.y+3);}
+      }
+      const core=this.toScreen(REGION_PHONE_ENDPOINTS[0].x,REGION_PHONE_ENDPOINTS[0].y);
+      if(infrastructure.links.length){ctx.fillStyle='#b4e3cf';ctx.fillRect(core.x-6,core.y-6,12,12);}
     }
     const selected = state.stations.find(s => s.id === state.selectedBsId);
     if (selected && formatFor(selected).omni) {

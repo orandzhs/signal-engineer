@@ -1,3 +1,4 @@
+import { multipath, digitalReception } from './radio-effects.js';
 import { weatherLossDb, weatherSignature, tropoEffect } from './weather.js';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Offline city planning model. Land is OpenStreetMap, not a survey of buildable sites.
@@ -127,9 +128,10 @@ export const dollars = n => '$' + Math.round(n).toLocaleString('en-US');
 function receive(path, azimuth, env) {
   const gh = path.omni ? 0 : sectorGain(path.bearing, azimuth);
   const weatherLoss = weatherLossDb(path.dKm, path.freqMHz || 1800, env);
+  const echo=multipath(path);
   const tropo=tropoEffect({id:path.formatId,freqMHz:path.freqMHz},env);
   return { ...path, gh, weatherLoss, tropoGain: tropo.gainDb, rangeFactor:tropo.rangeFactor,
-    rsrp: path.level + gh - weatherLoss + tropo.gainDb };
+    multipath:echo, rsrp: path.level + gh - weatherLoss + tropo.gainDb + echo.gainDb };
 }
 
 function reception(links) {
@@ -137,9 +139,10 @@ function reception(links) {
   for (const l of links) if (l.rsrp > best.rsrp) best = l;
   let power = 1; // referenced to a -124 dBm noise floor
   for (const l of links) if (l !== best && l.interf === best.interf) power += 10 ** ((l.rsrp + 124) / 10);
-  const sinr = best.rsrp - (-124 + 10 * Math.log10(power));
-  const online = best.rsrp >= best.minRsrp && sinr >= -3;
-  return { rsrp: best.rsrp, sinr, link: best, status: online ? 'good' : 'weak', quality: online && sinr >= 3 && !best.voiceOnly };
+  const sinr = best.rsrp - (-124 + 10 * Math.log10(power)) - (best.multipath?.penaltyDb||0);
+  const digital=digitalReception(best.formatId,best.modulation,sinr,best.bwMHz);
+  const online = best.rsrp >= best.minRsrp && sinr >= -3 && (!digital||digital.ok);
+  return { rsrp: best.rsrp, sinr, digital, link: best, status: online ? 'good' : 'weak', quality: online && sinr >= 3 && !best.voiceOnly };
 }
 
 const RX_HEIGHT = 1.6; // handheld receiver above ground, metres
@@ -233,14 +236,14 @@ export class CityTerrain {
     const clutterLoss = rangePenalty + 12 + 15 * Math.log10(Math.max(1, dKm / 0.35));
     const eirp = (fmt.txDbm ?? bs.powerDbm ?? 46) + (fmt.antennaGain ?? 16.2);
     const freeLevel = eirp + gv - fspl - clutterLoss - (fmt.referenceOffset ?? RS_OFFSET_DB);
-    if (freeLevel + 8 < minLevel) return null;
-    const tr = this.trace(bs.x, bs.y, ha, rx.x, rx.y, hr, { freqMHz: fmt.freqMHz, maxLoss: freeLevel + 8 - minLevel });
+    if (freeLevel + 14 < minLevel) return null;
+    const tr = this.trace(bs.x, bs.y, ha, rx.x, rx.y, hr, { freqMHz: fmt.freqMHz, maxLoss: freeLevel + 14 - minLevel });
     if (!tr) return null;
     const level = freeLevel - tr.diffLoss;
     return receive({
       bsId: bs.id, freqMHz: fmt.freqMHz, ...tr, omni: !!fmt.omni, bearing, gv, fspl, eirp, level, clutterLoss,
       forestLoss: 0, indoorLoss: 0, excess: 0, formatId: fmt.id, interf: fmt.interf,
-      voiceOnly: !!fmt.voiceOnly, minRsrp: fmt.minRsrp,
+      voiceOnly: !!fmt.voiceOnly, minRsrp: fmt.minRsrp, modulation:bs.modulation||'auto', bwMHz:fmt.bwMHz ?? (fmt.id==='nr3500'?18:fmt.id.startsWith('lte')?10:5),
     }, bs.azimuth, env);
   }
 
@@ -251,7 +254,7 @@ export class CityTerrain {
 
   _field(s, env) {
     const fmt = formatFor(s);
-    const key = [s.id, s.x, s.y, s.mastH, fmt.id, s.tilt, s.powerDbm].join(':');
+    const key = [s.id, s.x, s.y, s.mastH, fmt.id, s.tilt, s.powerDbm, s.modulation].join(':');
     let field = this.fields.get(s);
     if (!field || field.key !== key) {
       const ha = this.height(s.x, s.y) + (s.mastH || 30);
@@ -280,10 +283,10 @@ export class CityTerrain {
 
   evaluate(stations, env = {}) {
     const fields = stations.map(s => {
-      s.backhaul = { ok: true, type: 'fiber', cost: 0, reason: 'Условное подключение; наличие оптики не проверено' };
-      s.online = true; s.loadMbps = 0; s.capMbps = formatFor(s).capMbps; s.overloaded = false;
-      return this._field(s, env);
-    });
+      s.online = !Array.isArray(env.transportIds) || env.transportIds.includes(s.id);
+      s.backhaul = {ok:s.online,type:Array.isArray(env.transportIds)?'transport':'fiber',cost:0,reason:s.online?(Array.isArray(env.transportIds)?'Подключение к узлу есть':'Условное подключение без проверки транспорта'):'Нет транспортного пути к узлу'}; s.loadMbps = 0; s.capMbps = formatFor(s).capMbps; s.overloaded = false;
+      return s.online?this._field(s, env):null;
+    }).filter(Boolean);
 
     // Keep the list of paths reaching each cell while the sites are fixed.
     // Rotating a station only affects its own footprint (including overlaps).
@@ -301,7 +304,7 @@ export class CityTerrain {
     const { paths, indices } = this.network;
     const changed = [];
     fields.forEach((field, i) => {
-      const { azimuth } = stations[i];
+      const { azimuth } = stations.find(s=>this.fields.get(s)===field);
       if (field.azimuth === azimuth && field.weather === weatherSignature(env)) return;
       for (const c of field.cells) c.link = receive(c.link, azimuth, env);
       field.azimuth = azimuth;
