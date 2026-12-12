@@ -3,17 +3,26 @@
 // Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
 
 // Friendly engineering instruments: terrain ray profile & OTDR fiber trace.
-import { clamp } from './utils.js';
+import { clamp, fmtKm } from './utils.js';
 
 export function drawProfileView(ctx, w, h, model, state, tSec) {
   ctx.fillStyle = '#0c0d0e'; ctx.fillRect(0, 0, w, h);
-  const top = h > 320 ? 88 : 72;
+  ctx.save();
+  const top = state.city ? 126 : h > 320 ? 88 : 72;
   const left = 52, right = 24, bot = 40;
   const pw = w - left - right, ph = h - top - bot;
   const stations = state.evalRes ? state.evalRes.stations : state.stations;
-  let bs = stations.find(s => s.id === state.selectedBsId) || stations[0];
+  let bs = stations.find(s => s.id === state.selectedBsId) || (!state.city && stations[0]);
   let target = state.measurePoint;
 
+  if (state.city && (!bs || !target || Math.hypot(target.x - bs.x, target.y - bs.y) < 0.001)) {
+    ctx.textAlign = 'center'; ctx.fillStyle = '#e4e8ed'; ctx.font = '600 14px sans-serif';
+    ctx.fillText('Профиль луча · Южное Приморье', w / 2, h / 2 - 12, w - 24);
+    ctx.fillStyle = '#b9c6d2'; ctx.font = '12px sans-serif';
+    ctx.fillText(!bs ? 'Поставьте или выберите станцию на карте.' : 'Включите «Замер» и укажите точку вдали от БС.', w / 2, h / 2 + 14, w - 24);
+    ctx.restore();
+    return;
+  }
   if (!bs) {
     // Default illustrative profile: core <-> east across the central ridge.
     bs = { x: 1.50, y: 1.42, mastH: 30, name: 'Пример: Сопка Сосновая' };
@@ -22,24 +31,29 @@ export function drawProfileView(ctx, w, h, model, state, tSec) {
     target = { x: 2.30, y: 2.90, label: 'Центр Бухтово' };
   }
   const prof = model.profile(bs, target.x, target.y);
-  const maxY = Math.max(140, prof.ha + 15, ...prof.pts.map(p => Math.max(p.h, p.fTop))) * 1.08;
-  const X = d => left + (d / Math.max(0.05, prof.dKm)) * pw;
-  const Y = v => top + ph - (v / maxY) * ph;
+  // Long regional paths can cross high mountains or curve below sea level.
+  const low = state.city ? Math.min(...prof.pts.map(p => Math.min(p.h, p.fBot))) : 0;
+  const minY = low > 15 ? Math.floor((low - 8) / 10) * 10 : Math.min(0, low);
+  const high = Math.max(state.city ? 60 : 140, prof.ha + 15, ...prof.pts.map(p => Math.max(p.h, p.fTop)));
+  const maxY = minY + (high - minY) * 1.08;
+  const X = d => left + (d / (prof.dKm || 1)) * pw;
+  const Y = v => top + ph - ((v - minY) / (maxY - minY)) * ph;
 
   // Grid & axes
   ctx.font = '10px "JetBrains Mono", Consolas, monospace';
   ctx.strokeStyle = 'rgba(105,112,123,0.246)'; ctx.fillStyle = '#abb2bb'; ctx.lineWidth = 1;
-  for (let m = 0; m <= maxY; m += 25) {
+  const tick = state.city ? [10, 20, 25, 50, 100, 200, 500, 1000].find(t => t * ph / (maxY - minY) >= 28) || 2000 : 25;
+  for (let m = Math.ceil(minY / tick) * tick; m <= maxY; m += tick) {
     const y = Y(m);
     ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(left + pw, y); ctx.stroke();
     ctx.fillText(`${m}м`, 8, y + 3);
   }
-  const nX = Math.max(3, Math.ceil(prof.dKm * 2));
+  const nX = clamp(Math.ceil(prof.dKm * 2), 3, Math.max(3, Math.floor(pw / 70)));
   for (let i = 0; i <= nX; i++) {
     const d = prof.dKm * i / nX, x = X(d);
     ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, top + ph); ctx.stroke();
     ctx.textAlign = i === 0 ? 'left' : (i === nX ? 'right' : 'center');
-    ctx.fillText(`${d.toFixed(1)} км`, x, top + ph + 16);
+    ctx.fillText(prof.dKm < 1 ? `${Math.round(d * 1000)} м` : `${d.toFixed(1)} км`, x, top + ph + 16);
   }
   ctx.textAlign = 'left';
 
@@ -75,7 +89,9 @@ export function drawProfileView(ctx, w, h, model, state, tSec) {
   ctx.save();
   ctx.strokeStyle = rayCol; ctx.lineWidth = 2;
   if (blocked) ctx.setLineDash([7, 5]);
-  ctx.beginPath(); ctx.moveTo(X(0), Y(prof.ha)); ctx.lineTo(X(prof.dKm), Y(prof.hb)); ctx.stroke();
+  ctx.beginPath();
+  prof.pts.forEach((p, i) => i ? ctx.lineTo(X(p.d), Y(p.ray)) : ctx.moveTo(X(p.d), Y(p.ray)));
+  ctx.stroke();
   ctx.restore();
 
   // Antenna mast at left & receiver at right
@@ -130,6 +146,18 @@ export function drawProfileView(ctx, w, h, model, state, tSec) {
 
   // Header summary card
   ctx.textAlign = 'left';
+  if (state.city) {
+    const link = state.cityMeasurement?.links.find(l => l.bsId === bs.id) || model.linkAt(bs, target, state.env);
+    ctx.font = '600 14px sans-serif'; ctx.fillStyle = blocked ? '#efab87' : '#8fd0b7';
+    ctx.fillText(`${blocked ? 'Радиотень' : 'Прямая видимость'} · потери на рельефе ${link.diffLoss.toFixed(1)} дБ`, left, top - 58, pw);
+    ctx.fillStyle = '#e1e8ed'; ctx.font = '12px sans-serif';
+    ctx.fillText(`${bs.name} (${Math.round(prof.ha)} м) → приёмник (${Math.round(prof.hb)} м) · ${fmtKm(prof.dKm)}`, left, top - 38, pw);
+    ctx.fillStyle = '#b6c5d0'; ctx.font = '11px monospace';
+    ctx.fillText(`${bs.freqMHz} МГц · RSRP ${link.rsrp.toFixed(1)} dBm · азимут A ${bs.azimuth}°`, left, top - 20, pw);
+    ctx.fillText('Расстояние от станции · высоты над уровнем моря', left, h - 6, pw);
+    ctx.restore();
+    return;
+  }
   const link = state.evalRes && bs.id ? model.linkAt(bs, { x: target.x, y: target.y, h: Math.max(1.5, model.height(target.x, target.y)), indoor: 4 }, { weather: (state.env && state.env.weather) || 'clear' }) : null;
   ctx.font = '600 12px Inter, sans-serif';
   ctx.fillStyle = blocked ? '#d9e0e8' : '#8fd0b7';

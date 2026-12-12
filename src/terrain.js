@@ -11,6 +11,22 @@ export const WORLD = { w: 8.0, h: 6.0, nx: 160, ny: 120 };
 const CELL = WORLD.w / WORLD.nx; // 0.05 km = 50 m
 export const RS_OFFSET_DB = 30; // wideband sector power -> reference-signal level (textbook simplification)
 
+// Both maps use the same three panel patterns. A points north at 0°;
+// B and C follow clockwise, spaced by 120°.
+export function sectorGain(bearing, azimuth = 0) {
+  let best = -30;
+  for (let s = 0; s < 3; s++) {
+    const dAz = wrap180(bearing - (azimuth + s * 120));
+    best = Math.max(best, -Math.min(30, 12 * (dAz / 65) ** 2));
+  }
+  return best;
+}
+
+export function verticalGain(deltaHeight, dKm, tilt = 4) {
+  const elevation = deg(Math.atan2(deltaHeight, dKm * 1000));
+  return -Math.min(20, 12 * ((elevation + tilt) / 11) ** 2);
+}
+
 const gauss = (x, y, cx, cy, sx, sy, amp) => amp * Math.exp(-(((x - cx) / sx) ** 2 + ((y - cy) / sy) ** 2));
 
 export function coastY(x) {
@@ -351,14 +367,8 @@ export class TerrainModel {
     const lowBand = f <= 1000;
     const fspl = 32.44 + 20 * Math.log10(dKm) + 20 * Math.log10(f);
     const azTo = bearingDeg(bs.x, bs.y, rx.x, rx.y);
-    let bestGh = -30;
-    for (let s = 0; s < 3; s++) {
-      const dAz = wrap180(azTo - (bs.azimuth + s * 120));
-      bestGh = Math.max(bestGh, -Math.min(30, 12 * (dAz / 65) ** 2));
-    }
-    const el = deg(Math.atan2(hr - ha, dKm * 1000));
-    const dEl = el - (-(bs.tilt || 4));
-    const gv = -Math.min(20, 12 * (dEl / 11) ** 2);
+    const bestGh = sectorGain(azTo, bs.azimuth);
+    const gv = verticalGain(hr - ha, dKm, bs.tilt || 4);
     const wet = env.weather === 'clear' ? 1 : (env.weather === 'rain' ? 1.3 : 1.5);
     const baseForest = lowBand ? 6.5 : (f < 2000 ? 9 : (f < 2500 ? 10.5 : (f < 3200 ? 12.5 : 15)));
     const perKmForest = baseForest * wet;
