@@ -1,3 +1,4 @@
+import { weatherLossDb, weatherSignature, tropoEffect } from './weather.js';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Offline city planning model. Land is OpenStreetMap, not a survey of buildable sites.
 import { CITY_LAND } from './city-map-data.js';
@@ -123,10 +124,12 @@ export const dollars = n => '$' + Math.round(n).toLocaleString('en-US');
 
 // Keep the path budget independent of azimuth and weather: rotating the
 // array must not retrace thousands of identical paths through the DEM.
-function receive(path, azimuth, weather) {
+function receive(path, azimuth, env) {
   const gh = path.omni ? 0 : sectorGain(path.bearing, azimuth);
-  const weatherLoss = path.dKm * (weather === 'rain' ? 0.5 : weather === 'wetsnow' ? 1 : 0);
-  return { ...path, gh, weatherLoss, rsrp: path.level + gh - weatherLoss };
+  const weatherLoss = weatherLossDb(path.dKm, path.freqMHz || 1800, env);
+  const tropo=tropoEffect({id:path.formatId,freqMHz:path.freqMHz},env);
+  return { ...path, gh, weatherLoss, tropoGain: tropo.gainDb, rangeFactor:tropo.rangeFactor,
+    rsrp: path.level + gh - weatherLoss + tropo.gainDb };
 }
 
 function reception(links) {
@@ -230,15 +233,15 @@ export class CityTerrain {
     const clutterLoss = rangePenalty + 12 + 15 * Math.log10(Math.max(1, dKm / 0.35));
     const eirp = (fmt.txDbm ?? bs.powerDbm ?? 46) + (fmt.antennaGain ?? 16.2);
     const freeLevel = eirp + gv - fspl - clutterLoss - (fmt.referenceOffset ?? RS_OFFSET_DB);
-    if (freeLevel < minLevel) return null;
-    const tr = this.trace(bs.x, bs.y, ha, rx.x, rx.y, hr, { freqMHz: fmt.freqMHz, maxLoss: freeLevel - minLevel });
+    if (freeLevel + 8 < minLevel) return null;
+    const tr = this.trace(bs.x, bs.y, ha, rx.x, rx.y, hr, { freqMHz: fmt.freqMHz, maxLoss: freeLevel + 8 - minLevel });
     if (!tr) return null;
     const level = freeLevel - tr.diffLoss;
     return receive({
-      bsId: bs.id, ...tr, omni: !!fmt.omni, bearing, gv, fspl, eirp, level, clutterLoss,
+      bsId: bs.id, freqMHz: fmt.freqMHz, ...tr, omni: !!fmt.omni, bearing, gv, fspl, eirp, level, clutterLoss,
       forestLoss: 0, indoorLoss: 0, excess: 0, formatId: fmt.id, interf: fmt.interf,
       voiceOnly: !!fmt.voiceOnly, minRsrp: fmt.minRsrp,
-    }, bs.azimuth, env.weather);
+    }, bs.azimuth, env);
   }
 
   measureAt(stations, point, env) {
@@ -256,7 +259,7 @@ export class CityTerrain {
       const cells = [];
       // Keep the regional calculation local, extending the window for the
       // longer reach of low-band retro stations.
-      const radius = fmt.coverageRadius ?? (fmt.id === 'dect' ? 1.5 : fmt.freqMHz < 600 ? 30 : fmt.freqMHz < 1000 ? 20 : 12);
+      const radius = 1.6 * (fmt.coverageRadius ?? (fmt.id === 'dect' ? 1.5 : fmt.freqMHz < 600 ? 30 : fmt.freqMHz < 1000 ? 20 : 12));
       const i0 = Math.max(0, Math.floor((s.x - radius - CITY_BOUNDS.minX) / CITY_STEP));
       const i1 = Math.min(CITY_NX - 1, Math.ceil((s.x + radius - CITY_BOUNDS.minX) / CITY_STEP));
       const j0 = Math.max(0, Math.floor((s.y - radius - CITY_BOUNDS.minY) / CITY_STEP));
@@ -269,7 +272,7 @@ export class CityTerrain {
         const link = this.linkAt(s, { x, y }, env, options);
         if (link) cells.push({ idx, link });
       }
-      field = { key, cells, azimuth: s.azimuth, weather: env.weather };
+      field = { key, cells, azimuth: s.azimuth, weather: weatherSignature(env) };
       this.fields.set(s, field);
     }
     return field;
@@ -299,10 +302,10 @@ export class CityTerrain {
     const changed = [];
     fields.forEach((field, i) => {
       const { azimuth } = stations[i];
-      if (field.azimuth === azimuth && field.weather === env.weather) return;
-      for (const c of field.cells) c.link = receive(c.link, azimuth, env.weather);
+      if (field.azimuth === azimuth && field.weather === weatherSignature(env)) return;
+      for (const c of field.cells) c.link = receive(c.link, azimuth, env);
       field.azimuth = azimuth;
-      field.weather = env.weather;
+      field.weather = weatherSignature(env);
       changed.push(field);
     });
     const partial = sameSites && changed.length === 1;

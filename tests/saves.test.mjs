@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {SAVE_KEY,autoSlot,makeSnapshot,restoreState,validSnapshot,writeSave,readSaves} from '../src/saves.js';
+const game={state:{missionId:'m1',stations:[],env:{weather:'clear'},build:{placed:new Set(['mast']),cables:new Set()},caseState:{tried:new Set(['power'])},mission:{title:'derived'},evalRes:{huge:true}},bsCounter:2,mapView:{center:{x:1,y:2},zoom:1},spectrum:{centerMHz:1805,spanMHz:40,vfoMHz:1803}};
+const s=makeSnapshot(game);
+assert.ok(validSnapshot(s));assert.equal(s.state.evalRes,undefined);assert.equal(s.state.mission,undefined);
+const restored=restoreState(s);assert.ok(restored.build.placed instanceof Set);assert.ok(restored.build.placed.has('mast'));assert.ok(restored.caseState.tried.has('power'));
+assert.equal(autoSlot(game.state),'auto-m1');assert.equal(autoSlot({city:true,retro:true}),'auto-retro');
+const data=new Map(),store={getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)};
+writeSave('slot-1',s,store);writeSave('auto-m1',s,store);
+assert.deepEqual(readSaves(store)['slot-1'],s);
+const before=data.get(SAVE_KEY);
+assert.throws(()=>writeSave('slot-1',s,{...store,setItem(){throw Error('QuotaExceededError');}}));
+assert.equal(data.get(SAVE_KEY),before);
+assert.ok(!validSnapshot({version:2}));assert.throws(()=>restoreState({}));
+assert.deepEqual(readSaves({getItem:()=>'{broken'}),{});
+console.log('Session snapshots, nested Sets, independent slots, schema rejection and storage errors passed');

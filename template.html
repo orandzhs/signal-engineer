@@ -28,17 +28,32 @@
       </nav>
       <div class="menu-spacer"></div>
       <div class="menu-status">
+        <button class="icon-btn" data-action="open-saves" aria-label="Сохранения" title="Сохранить / загрузить игру">▣</button>
         <button id="accent-btn" class="pill pill-t2" title="Монохромная тема / высокий контраст">Монохром</button>
         <div class="ui-size" role="group" aria-label="Масштаб интерфейса">
           <button id="ui-zoom-out" class="icon-btn" title="Уменьшить интерфейс">A−</button>
           <button id="ui-zoom-label" class="icon-btn mono" title="Переключить масштаб интерфейса">115%</button>
           <button id="ui-zoom-in" class="icon-btn" title="Увеличить интерфейс">A+</button>
         </div>
-        <span id="clock-label" class="mono dim">08.12 · Владивосток</span>
+
         <button id="audio-btn" class="icon-btn" title="Звуки пульта (M) · прослушка эфира включается отдельно у SDR">Звук: выкл</button>
         <button id="restart-btn" class="icon-btn" title="Начать текущий уровень заново">↺</button>
       </div>
     </header>
+
+    <section id="game-clock" class="game-clock hidden" aria-label="Игровое время">
+      <span id="weather-label" class="mono" aria-label="Погода"></span>
+      <time id="clock-label" class="mono">—</time>
+      <span id="clock-mode" class="dim"></span>
+      <span id="clock-status" class="dim"></span>
+      <div class="clock-controls" role="group" aria-label="Скорость и пауза">
+        <button class="icon-btn" data-clock="slower" aria-label="Снизить скорость времени" title="Медленнее (−)">−</button>
+        <button class="icon-btn" data-clock="pause" aria-pressed="false" title="Пауза / пуск (Пробел)">Ⅱ</button>
+        <button class="icon-btn mono" data-clock="speed" title="Переключить скорость 1–5">1</button>
+        <button class="icon-btn" data-clock="faster" aria-label="Увеличить скорость времени" title="Быстрее (+)">+</button>
+        <button class="icon-btn" data-clock="help" aria-label="О скоростях игрового времени" title="Скорости и пауза">?</button>
+      </div>
+    </section>
 
     <div id="workspace" class="workspace">
       <!-- Left: SDR++ signature visual, kept deliberately simple -->
@@ -244,6 +259,7 @@
 
         <footer class="start-footer mono">
           <div class="st-foot-links">
+            <button type="button" data-action="open-saves">▣ СОХРАНЕНИЯ</button>
             <button type="button" id="start-pitch">О ПРОЕКТЕ</button>
             <button type="button" id="start-crt" aria-pressed="false">ЛИНИИ ЭЛТ: ВЫКЛ</button>
             <button type="button" id="start-close-link" class="hidden">ВЕРНУТЬСЯ В СМЕНУ →</button>
