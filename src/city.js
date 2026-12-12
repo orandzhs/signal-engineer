@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Offline city planning model. Land is Natural Earth, not a survey of buildable sites.
+// Offline city planning model. Land is OpenStreetMap, not a survey of buildable sites.
 import { CITY_LAND } from './city-map-data.js';
 import { DEM, DEM_DATA } from './city-elevation-data.js';
 import { sectorGain, verticalGain, RS_OFFSET_DB } from './terrain.js';
@@ -79,7 +79,7 @@ function decodeElevation() {
   return elev;
 }
 
-// Match the existing Natural Earth shore (including islands). Rasterize at
+// Match the OSM shore (including islands). Rasterize at
 // the DEM nodes once so that tracing a ray never walks polygon edges.
 function makeRegionGrid() {
   const elev = decodeElevation();
@@ -114,6 +114,7 @@ function makeRegionGrid() {
 // Approximate one-off macro-site CAPEX, not a vendor quote or local tender.
 export function cityCost(s) {
   const fmt = formatFor(s);
+  if (fmt.omni) return { tower: (s.mastH || 6) > 6 ? 5000 : 1000, radio: fmt.id === 'wifi868' ? 800 : fmt.id === 'wifi5000' ? 500 : 300, power: 100, backhaul: 500, commissioning: 300 };
   const radio = ({ lte1800: 60000, lte2600: 70000, nr3500: 90000, gsm900: 40000, umts2100: 50000 })[fmt.id] || 50000;
   return { tower: s.mastH > 30 ? 260000 : 230000, radio, power: 20000, backhaul: 25000, commissioning: 20000 };
 }
@@ -123,7 +124,7 @@ export const dollars = n => '$' + Math.round(n).toLocaleString('en-US');
 // Keep the path budget independent of azimuth and weather: rotating the
 // array must not retrace thousands of identical paths through the DEM.
 function receive(path, azimuth, weather) {
-  const gh = sectorGain(path.bearing, azimuth);
+  const gh = path.omni ? 0 : sectorGain(path.bearing, azimuth);
   const weatherLoss = path.dKm * (weather === 'rain' ? 0.5 : weather === 'wetsnow' ? 1 : 0);
   return { ...path, gh, weatherLoss, rsrp: path.level + gh - weatherLoss };
 }
@@ -171,7 +172,7 @@ export class CityTerrain {
   isWater(x, y) { return !isCityLand(x, y); }
   buildingAt() { return null; }
   distToRoad() { return 0; }
-  autoAim(bs) { bs.azimuth = 0; bs.tilt = 4; bs.powerDbm = 46; }
+  autoAim(bs) { bs.azimuth = 0; bs.tilt = 4; bs.powerDbm = formatFor(bs).txDbm ?? 46; }
 
   // Effective Earth radius k = 4/3. In km, the bulge in metres is
   // 1000 d1 d2 / (2 k R). Sample twice per DEM interval, including the
@@ -183,12 +184,14 @@ export class CityTerrain {
     // For heatmaps only, stop once even an aligned sector in clear weather
     // would be below the field cutoff. Inverse of the knife-edge loss below.
     const limit = maxLoss >= MAX_DIFF_DB ? Infinity : Math.max(-0.78, 0.1 + Math.sinh((maxLoss - 6.9) * Math.LN10 / 20));
-    let maxObs = -Infinity, obsKm = 0, obsH = 0, v = -Infinity;
+    let maxObs = -Infinity, obsKm = 0, obsH = 0, v = -Infinity, waterSamples = 0;
     if (pts) pts.push({ d: 0, x: ax, y: ay, h: this.height(ax, ay), ray: ah, fTop: ah, fBot: ah });
     for (let i = 1; i < n; i++) {
       const t = i / n, d = t * dKm;
       const x = lerp(ax, bx, t), y = lerp(ay, by, t);
-      const h = this.height(x, y, true);
+      const water = !this.cityCells[Math.floor((y - CITY_BOUNDS.minY) / CITY_STEP) * CITY_NX + Math.floor((x - CITY_BOUNDS.minX) / CITY_STEP)];
+      if (water) waterSamples++;
+      const h = water ? 0 : this.height(x, y, true);
       const ray = lerp(ah, bh, t) - d * (dKm - d) * 0.0589;
       const f1 = fScale * Math.sqrt(t * (1 - t));
       // Mark the highest obstruction. The worst *relative* Fresnel
@@ -196,12 +199,12 @@ export class CityTerrain {
       if (h - ray > maxObs) { maxObs = h - ray; obsKm = d; obsH = h; }
       if (f1) v = Math.max(v, Math.SQRT2 * (h - ray) / f1);
       if (v > limit) return null;
-      if (pts) pts.push({ d, x, y, h, ray, fTop: ray + f1, fBot: ray - f1 });
+      if (pts) pts.push({ d, x, y, h, water, ray, fTop: ray + f1, fBot: ray - f1 });
     }
     if (pts) pts.push({ d: dKm, x: bx, y: by, h: this.height(bx, by), ray: bh, fTop: bh, fBot: bh });
     // Single knife-edge approximation (ITU-R P.526), capped for the game.
     const diffLoss = v <= -0.78 ? 0 : clamp(6.9 + 20 * Math.asinh(v - 0.1) / Math.LN10, 0, MAX_DIFF_DB);
-    return { dKm, maxObs, obsKm, obsH, diffLoss, los: maxObs <= 0, buildLoss: 0, glassBlock: false, forestKm: 0 };
+    return { dKm, waterKm: dKm * waterSamples / (n - 1), maxObs, obsKm, obsH, diffLoss, los: maxObs <= 0, buildLoss: 0, glassBlock: false, forestKm: 0 };
   }
 
   profile(bs, x, y) {
@@ -222,17 +225,17 @@ export class CityTerrain {
     const dKm = Math.max(0.05, Math.hypot(rx.x - bs.x, rx.y - bs.y));
     const fspl = 32.44 + 20 * Math.log10(dKm) + 20 * Math.log10(fmt.freqMHz);
     const bearing = bearingDeg(bs.x, bs.y, rx.x, rx.y);
-    const gv = verticalGain(hr - ha, dKm, bs.tilt);
-    const rangePenalty = fmt.id === 'dect' ? Math.max(0, dKm - 0.3) * 80 : 0;
+    const gv = fmt.omni ? 0 : verticalGain(hr - ha, dKm, bs.tilt);
+    const rangePenalty = fmt.id === 'dect' ? Math.max(0, dKm - 0.3) * 80 : fmt.omni ? Math.max(0, dKm - fmt.coverageRadius / 3) * 100 : 0;
     const clutterLoss = rangePenalty + 12 + 15 * Math.log10(Math.max(1, dKm / 0.35));
-    const eirp = (bs.powerDbm || 46) + 16.2;
-    const freeLevel = eirp + gv - fspl - clutterLoss - RS_OFFSET_DB;
+    const eirp = (fmt.txDbm ?? bs.powerDbm ?? 46) + (fmt.antennaGain ?? 16.2);
+    const freeLevel = eirp + gv - fspl - clutterLoss - (fmt.referenceOffset ?? RS_OFFSET_DB);
     if (freeLevel < minLevel) return null;
     const tr = this.trace(bs.x, bs.y, ha, rx.x, rx.y, hr, { freqMHz: fmt.freqMHz, maxLoss: freeLevel - minLevel });
     if (!tr) return null;
     const level = freeLevel - tr.diffLoss;
     return receive({
-      bsId: bs.id, ...tr, bearing, gv, fspl, eirp, level, clutterLoss,
+      bsId: bs.id, ...tr, omni: !!fmt.omni, bearing, gv, fspl, eirp, level, clutterLoss,
       forestLoss: 0, indoorLoss: 0, excess: 0, formatId: fmt.id, interf: fmt.interf,
       voiceOnly: !!fmt.voiceOnly, minRsrp: fmt.minRsrp,
     }, bs.azimuth, env.weather);
@@ -253,7 +256,7 @@ export class CityTerrain {
       const cells = [];
       // Keep the regional calculation local, extending the window for the
       // longer reach of low-band retro stations.
-      const radius = fmt.id === 'dect' ? 1.5 : fmt.freqMHz < 600 ? 30 : fmt.freqMHz < 1000 ? 20 : 12;
+      const radius = fmt.coverageRadius ?? (fmt.id === 'dect' ? 1.5 : fmt.freqMHz < 600 ? 30 : fmt.freqMHz < 1000 ? 20 : 12);
       const i0 = Math.max(0, Math.floor((s.x - radius - CITY_BOUNDS.minX) / CITY_STEP));
       const i1 = Math.min(CITY_NX - 1, Math.ceil((s.x + radius - CITY_BOUNDS.minX) / CITY_STEP));
       const j0 = Math.max(0, Math.floor((s.y - radius - CITY_BOUNDS.minY) / CITY_STEP));
@@ -323,23 +326,26 @@ export class CityTerrain {
   }
 }
 
-// Regional campaign: grant amounts are in USD and decrease at each stage.
+// Regional campaign: 1%, then five percentage-point steps to 40% of land.
+// Regional rollout budgets and site limits are separate from the training sandbox.
+export const REGION_MAX_STATIONS = 512;
 export const REGION_STAGES = [
-  { goal: 'Постройте первую станцию 3G', type: 'build', count: 1 },
+  { goal: 'Постройте первую станцию', type: 'build', count: 1 },
   { goal: 'Измерьте сигнал рядом с Владивостоком', type: 'measure', city: 'vladivostok' },
-  { goal: 'Обеспечьте сигнал на 0,02% суши', type: 'coverage', coverage: 0.02 },
+  { goal: 'Обеспечьте сигнал на 1% суши', type: 'coverage', coverage: 1 },
   { goal: 'Постройте две станции', type: 'build', count: 2, unlock: 'lte1800' },
-  { goal: 'Измерьте сигнал рядом с Уссурийском', type: 'measure', city: 'ussuriysk' },
-  { goal: 'Постройте три станции', type: 'build', count: 3 },
-  { goal: 'Обеспечьте сигнал на 0,05% суши', type: 'coverage', coverage: 0.05 },
-  { goal: 'Постройте четыре станции', type: 'build', count: 4, unlock: 'lte2600' },
-  { goal: 'Измерьте сигнал рядом с Находкой', type: 'measure', city: 'nakhodka' },
-  { goal: 'Постройте пять станций', type: 'build', count: 5, unlock: 'nr3500' },
-  { goal: 'Измерьте сигнал рядом с Хасаном', type: 'measure', city: 'khasan' },
-  { goal: 'Обеспечьте сигнал на 0,10% суши', type: 'coverage', coverage: 0.10 },
-].map((stage, index) => ({ ...stage, grant: (1800 - 100 * index) * 1000 }));
+  { goal: 'Обеспечьте сигнал на 5% суши', type: 'coverage', coverage: 5 },
+  { goal: 'Обеспечьте сигнал на 10% суши', type: 'coverage', coverage: 10 },
+  { goal: 'Обеспечьте сигнал на 15% суши', type: 'coverage', coverage: 15 },
+  { goal: 'Обеспечьте сигнал на 20% суши', type: 'coverage', coverage: 20, unlock: 'lte2600' },
+  { goal: 'Обеспечьте сигнал на 25% суши', type: 'coverage', coverage: 25 },
+  { goal: 'Обеспечьте сигнал на 30% суши', type: 'coverage', coverage: 30, unlock: 'nr3500' },
+  { goal: 'Обеспечьте сигнал на 35% суши', type: 'coverage', coverage: 35 },
+  { goal: 'Обеспечьте сигнал на 40% суши', type: 'coverage', coverage: 40 },
+].map((stage, index) => ({ ...stage, grant: (24 - index) * 1000000 }));
+// Stage is zero-based: entering stage 7 means six tasks have been completed.
 export function regionFormats(stage) {
-  return ['umts2100', ...REGION_STAGES.slice(0, stage + 1).filter(s => s.unlock).map(s => s.unlock)];
+  return ['umts2100', 'gsm900', 'gsm1800', 'lte800', 'wifi868', 'wifi2400', 'wifi5000', ...(stage >= REGION_STAGES.length / 2 ? ['lte450'] : []), ...REGION_STAGES.slice(0, stage + 1).filter(s => s.unlock).map(s => s.unlock)];
 }
 export function regionFunding(stage, legacyCredit = 0) {
   return legacyCredit + REGION_STAGES.slice(0, stage + 1).reduce((sum, s) => sum + s.grant, 0);

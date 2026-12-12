@@ -26,7 +26,7 @@ assert.ok(ev.covPct > 0 && ev.qualPct > 0);
 assert.ok(terrain.linkAt(station, spots[1], {}).rsrp > terrain.linkAt(station, spots[3], {}).rsrp);
 assert.equal(station.backhaul.ok, true);
 const model = {
-  state: { city: true, regionStage: 0, regionLegacyCredit: 0, mapTool: 'place', stations: [], maxStations: 40, nextFormatId: 'lte1800' },
+  state: { city: true, regionStage: 3, regionLegacyCredit: 0, mapTool: 'place', stations: [], maxStations: 40, nextFormatId: 'lte1800' },
   terrain,
   mapView: { pick: (x, y) => ({ type: 'ground', wx: x, wy: y }) },
   makeStation(x, y, opts) { return { id: `bs${this.state.stations.length + 1}`, name: 'test', x, y, formatId: opts.formatId, mastH: opts.mastH }; },

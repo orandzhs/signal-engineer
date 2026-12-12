@@ -70,9 +70,19 @@ export const BS_FORMATS = [
   { id: 'nmt450', group: 'retro', short: 'NMT-450', gen: 'Ретро · NMT-450', band: '450', freqMHz: 450, interf: 'nmt450', label: 'NMT-450 · 450', role: 'Аналоговая сотовая связь, голос', costDelta: -3, capMbps: 6, bwMHz: 1, rxMHz: 463.5, spanMHz: 8, fanKm: 4.0, minRsrp: -119, voiceOnly: true, retro: true, sub: '450 МГц · голос', note: 'Аналоговая сотовая связь, голос. Учебная модель покрытия.', rxNote: 'РЕТРО · ГОЛОС' },
   { id: 'dect', group: 'retro', short: 'DECT', gen: 'Ретро · DECT', band: '1900', freqMHz: 1900, interf: 'dect', label: 'DECT · 1900', role: 'Цифровая беспроводная телефония малого радиуса', costDelta: -3, capMbps: 6, bwMHz: 1, rxMHz: 1900, spanMHz: 24, fanKm: 0.35, minRsrp: -105, voiceOnly: true, retro: true, sub: '1900 МГц · голос', note: 'Цифровая беспроводная телефония малого радиуса. Учебная модель покрытия.', rxNote: 'РЕТРО · ГОЛОС' },
   { id: 'cdmaone', group: 'retro', short: 'cdmaOne', gen: 'Ретро · cdmaOne', band: '800', freqMHz: 800, interf: 'cdmaone', label: 'cdmaOne · 800', role: 'Цифровая сотовая связь CDMA, голос', costDelta: -3, capMbps: 6, bwMHz: 1, rxMHz: 875, spanMHz: 8, fanKm: 2.2, minRsrp: -115, voiceOnly: true, retro: true, sub: '800 МГц · голос', note: 'Цифровая сотовая связь CDMA, голос. Учебная модель покрытия.', rxNote: 'РЕТРО · ГОЛОС' },
+  { id: 'lte800', group: 'data', short: '4G B20', gen: '4G · LTE', band: 'B20', freqMHz: 800, interf: '800', label: 'LTE-800 · B20', role: 'покрытие пригородов', costDelta: 1, capMbps: 100, bwMHz: 10, rxMHz: 806, spanMHz: 30, fanKm: 3, minRsrp: -112, voiceOnly: false, regionalOnly: true, sub: '800 МГц · +1 б. · ~100 Мбит/с', note: 'Низкочастотный LTE для протяжённых трасс и пригородов. Узкая полоса ограничивает ёмкость.', rxNote: 'ПРИЁМ · 791–821 МГц' },
+  { id: 'lte450', group: 'data', short: '4G B31', gen: '4G · LTE', band: 'B31', freqMHz: 450, interf: '450', label: 'LTE-450 · B31', role: 'дальнее покрытие', costDelta: 3, capMbps: 35, bwMHz: 5, rxMHz: 465, spanMHz: 8, fanKm: 4, minRsrp: -115, voiceOnly: false, regionalOnly: true, sub: '450 МГц · +3 б. · после 6 этапов', note: 'Открывается после шестого из 12 этапов. Дальнее покрытие при небольшой ёмкости; рельеф всё равно создаёт радиотени.', rxNote: 'ПРИЁМ · 462,5–467,5 МГц' },
+  { id: 'gsm1800', group: 'voice', short: 'GSM-1800', gen: '2G · GSM', band: 'DCS1800', freqMHz: 1800, interf: '1800', label: 'GSM-1800', role: 'городской голос и SMS', costDelta: -3, capMbps: 18, bwMHz: 0.2, rxMHz: 1842, spanMHz: 30, fanKm: 1.8, minRsrp: -112, voiceOnly: true, regionalOnly: true, sub: '1800 МГц · −3 б. · голос/SMS', note: 'GSM в диапазоне DCS-1800: узкие каналы 200 кГц, голос и SMS; дальность меньше, чем у GSM-900.', rxNote: 'ПРИЁМ · 1805–1880 МГц' },
+  { id: 'cdma450', group: 'retro', short: 'CDMA-450', gen: 'Ретро · CDMA2000', band: 'BC5', freqMHz: 450, interf: '450', label: 'CDMA-450', role: 'дальний голос и пакетные данные', costDelta: -2, capMbps: 2.4, bwMHz: 1.25, rxMHz: 463.5, spanMHz: 8, fanKm: 4, minRsrp: -118, voiceOnly: false, retro: true, sub: '450 МГц · CDMA2000 · ~2,4 Мбит/с', note: 'Ретро-сеть CDMA2000 в диапазоне 450 МГц. Широкополосная несущая 1,25 МГц, голос и медленные пакетные данные.', rxNote: 'РЕТРО · CDMA2000 · 1,25 МГц' },
+  { id: 'wifi868', group: 'retro', short: 'Wi-Fi 868', gen: 'Wi-Fi · локальный доступ', band: '868', freqMHz: 868, interf: 'wifi868', label: 'Wi-Fi · 868 МГц', role: 'локальная точка доступа', costDelta: 0, capMbps: 4, bwMHz: 1, rxMHz: 868, spanMHz: 20, fanKm: 1.5, minRsrp: -90, voiceOnly: false, retro: true, retroStage: 9, omni: true, txDbm: 20, antennaGain: 2, referenceOffset: 0, coverageRadius: 1.5, defaultMast: 6, sub: 'Этап 10/12 · ~4 Мбит/с', note: 'Субгигагерцовый учебный профиль по мотивам Wi-Fi HaLow / IEEE 802.11ah на 868 МГц. Полоса, мощность и разрешения зависят от страны; это не нормативная конфигурация оборудования.', rxNote: 'WI-FI · OFDM · учебная модель' },
+  { id: 'wifi2400', group: 'retro', short: 'Wi-Fi 2,4', gen: 'Wi-Fi · локальный доступ', band: '2400', freqMHz: 2400, interf: 'wifi2400', label: 'Wi-Fi · 2,4 ГГц', role: 'локальная точка доступа', costDelta: 0, capMbps: 54, bwMHz: 20, rxMHz: 2437, spanMHz: 40, fanKm: 0.6, minRsrp: -85, voiceOnly: false, retro: true, retroStage: 9, omni: true, txDbm: 20, antennaGain: 2, referenceOffset: 0, coverageRadius: 0.6, defaultMast: 6, sub: 'Этап 10/12 · ~54 Мбит/с', note: 'Локальная круговая точка доступа. Мощность и дальность учебные, не нормативный предел EIRP.', rxNote: 'WI-FI · OFDM · учебная модель' },
+  { id: 'wifi5000', group: 'data', short: 'Wi-Fi 5', gen: 'Wi-Fi · локальный доступ', band: '5200', freqMHz: 5200, interf: 'wifi5000', label: 'Wi-Fi · 5 ГГц', role: 'локальная точка доступа', costDelta: 0, capMbps: 150, bwMHz: 20, rxMHz: 5200, spanMHz: 40, fanKm: 0.35, minRsrp: -85, voiceOnly: false, retro: false, regionalOnly: true, omni: true, txDbm: 23, antennaGain: 2, referenceOffset: 0, coverageRadius: 0.35, defaultMast: 6, sub: 'Регион · ~150 Мбит/с', note: 'Локальная круговая точка доступа. Мощность и дальность учебные, не нормативный предел EIRP.', rxNote: 'WI-FI · OFDM · учебная модель' },
+  { id: 'wibro2300', group: 'retro', short: 'WiBro', gen: 'Ретро · широкополосный доступ', band: '2300', freqMHz: 2300, interf: '2300', label: 'WiBro · 2,3 ГГц', role: 'широкополосный радиодоступ', costDelta: 0, capMbps: 40, bwMHz: 10, rxMHz: 2300, spanMHz: 20, fanKm: 8, minRsrp: -105, voiceOnly: false, retro: true, retroStage: 10, omni: false, txDbm: 35, antennaGain: 12, referenceOffset: 20, coverageRadius: 8, defaultMast: 30, sub: 'Этап 11/12 · ~40 Мбит/с', note: 'Ретро широкополосный радиодоступ семейства IEEE 802.16. Три сектора, рельеф, дифракция и помехи; параметры учебные.', rxNote: 'РЕТРО · OFDM · учебная модель' },
+  { id: 'wimax3500', group: 'retro', short: 'WiMAX', gen: 'Ретро · широкополосный доступ', band: '3500', freqMHz: 3500, interf: '3500', label: 'WiMAX · 3,5 ГГц', role: 'широкополосный радиодоступ', costDelta: 0, capMbps: 70, bwMHz: 10, rxMHz: 3500, spanMHz: 20, fanKm: 12, minRsrp: -105, voiceOnly: false, retro: true, retroStage: 11, omni: false, txDbm: 37, antennaGain: 15, referenceOffset: 20, coverageRadius: 12, defaultMast: 30, sub: 'Этап 12/12 · ~70 Мбит/с', note: 'Ретро широкополосный радиодоступ семейства IEEE 802.16. Три сектора, рельеф, дифракция и помехи; параметры учебные.', rxNote: 'РЕТРО · OFDM · учебная модель' },
 ];
 
-export function formatById(id) { return BS_FORMATS.find(f => f.id === id) || BS_FORMATS[0]; }
+// Migrate the earlier experimental 800 MHz Wi-Fi identifier on load.
+export function formatById(id) { if (id === 'wifi800') id = 'wifi868'; return BS_FORMATS.find(f => f.id === id) || BS_FORMATS[0]; }
 
 export function formatFor(s) {
   if (!s) return BS_FORMATS[0];
@@ -92,6 +102,10 @@ export function shiftsCompleted(progress) {
 
 export function isDampsUnlocked(progress) { return shiftsCompleted(progress) >= 3; }
 
+export const RETRO_FORMAT_IDS = ['damps', 'nmt450', 'dect', 'cdmaone', 'cdma450', 'gsm900', 'gsm1800', 'wifi868', 'wifi2400', 'wibro2300', 'wimax3500'];
+
+export function retroFormats(stage = 0) { return RETRO_FORMAT_IDS.filter(id => (formatById(id).retroStage || 0) <= stage); }
+
 // Quick SDR receiver presets: pupils can inspect & listen to other bands without placing a BS first.
 // D-AMPS (800) keeps the campaign lock until all 3 shifts are completed.
 export const SDR_BANDS = [
@@ -110,8 +124,20 @@ export const SDR_BANDS = [
   { id: '1900', fmtId: 'dect', short: '1900', gen: 'DECT', title: 'DECT · 1900 МГц', centerMHz: 1900, spanMHz: 24, vfoMHz: 1900, archive: true, listen: 'цифровая беспроводная телефония · учебная модель' },
   { id: '800', fmtId: 'damps', short: '800', gen: 'TDMA', title: 'Архив · D-AMPS 800/1900', centerMHz: 881, spanMHz: 24, vfoMHz: 880.3, archive: true,
     listen: 'узкие каналы 30 кГц · кадры TDMA 50 Гц' },
+  { id: 'lte800', fmtId: 'lte800', short: '800', gen: 'LTE', title: 'LTE-800 · B20', centerMHz: 806, spanMHz: 30, vfoMHz: 806, regionalOnly: true, listen: 'OFDM · полоса 10 МГц' },
+  { id: 'lte450', fmtId: 'lte450', short: '450', gen: 'LTE', title: 'LTE-450 · B31', centerMHz: 465, spanMHz: 8, vfoMHz: 465, regionalOnly: true, listen: 'OFDM · полоса 5 МГц' },
+  { id: 'gsm1800', fmtId: 'gsm1800', short: '1800', gen: 'GSM', title: 'GSM-1800 · DCS', centerMHz: 1842, spanMHz: 30, vfoMHz: 1842, regionalOnly: true, listen: 'каналы 200 кГц · TDMA' },
+  { id: 'cdma450', fmtId: 'cdma450', short: '450', gen: 'CDMA', title: 'CDMA-450 · BC5', centerMHz: 463.5, spanMHz: 8, vfoMHz: 463.5, archive: true, listen: 'CDMA2000 · полоса 1,25 МГц' },
+  { id:'wifi868',fmtId:'wifi868',short:'Wi-Fi 868',gen:'OFDM',title:'Wi-Fi 868',centerMHz:868,spanMHz:20,vfoMHz:868,regionalOnly:true,listen:'Широкополосный OFDM · учебный синтез' },
+  { id:'wifi2400',fmtId:'wifi2400',short:'Wi-Fi 2,4',gen:'OFDM',title:'Wi-Fi 2,4',centerMHz:2437,spanMHz:40,vfoMHz:2437,regionalOnly:true,listen:'Широкополосный OFDM · учебный синтез' },
+  { id:'wifi5000',fmtId:'wifi5000',short:'Wi-Fi 5',gen:'OFDM',title:'Wi-Fi 5',centerMHz:5200,spanMHz:40,vfoMHz:5200,regionalOnly:true,listen:'Широкополосный OFDM · учебный синтез' },
+  { id:'wibro2300',fmtId:'wibro2300',short:'WiBro',gen:'OFDM',title:'WiBro · ретро',centerMHz:2300,spanMHz:20,vfoMHz:2300,archive:true,listen:'Широкополосный OFDM · учебный синтез' },
+  { id:'wimax3500',fmtId:'wimax3500',short:'WiMAX',gen:'OFDM',title:'WiMAX · ретро',centerMHz:3500,spanMHz:20,vfoMHz:3500,archive:true,listen:'Широкополосный OFDM · учебный синтез' },
 ];
 export function sdrBandAt(mhz) {
+  if (mhz >= 4900) return 'wifi5000';
+  if (mhz >= 2400 && mhz < 2500) return 'wifi2400';
+  if (mhz >= 2250 && mhz < 2400) return 'wibro2300';
   if (mhz >= 3200) return '3500';
   if (mhz >= 2400) return '2600';
   if (mhz >= 1950) return '2100';
@@ -125,6 +151,9 @@ export function sdrBandAt(mhz) {
 export function sdrBandById(id) { return SDR_BANDS.find(b => b.id === String(id)) || SDR_BANDS[1]; }
 
 export function bandLabelAt(mhz) {
+  if (mhz >= 4900) return '5 ГГц · Wi-Fi';
+  if (mhz >= 2400 && mhz < 2500) return '2,4 ГГц · Wi-Fi';
+  if (mhz >= 2250 && mhz < 2400) return '2,3 ГГц · WiBro';
   if (mhz >= 3200) return '3500 МГц · n78';
   if (mhz >= 2400) return '2600 МГц · B7';
   if (mhz >= 1950) return '2100 МГц · B1';

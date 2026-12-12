@@ -3,6 +3,7 @@
 // Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
 
 // Friendly engineering instruments: terrain ray profile & OTDR fiber trace.
+import { formatFor } from './data.js';
 import { clamp, fmtKm } from './utils.js';
 
 export function drawProfileView(ctx, w, h, model, state, tSec) {
@@ -32,7 +33,7 @@ export function drawProfileView(ctx, w, h, model, state, tSec) {
   }
   const prof = model.profile(bs, target.x, target.y);
   // Long regional paths can cross high mountains or curve below sea level.
-  const low = state.city ? Math.min(...prof.pts.map(p => Math.min(p.h, p.fBot))) : 0;
+  const low = state.city ? Math.min(0, ...prof.pts.map(p => Math.min(p.h, p.fBot))) : 0;
   const minY = low > 15 ? Math.floor((low - 8) / 10) * 10 : Math.min(0, low);
   const high = Math.max(state.city ? 60 : 140, prof.ha + 15, ...prof.pts.map(p => Math.max(p.h, p.fTop)));
   const maxY = minY + (high - minY) * 1.08;
@@ -74,6 +75,16 @@ export function drawProfileView(ctx, w, h, model, state, tSec) {
   ctx.beginPath(); prof.pts.forEach((p, i) => i ? ctx.lineTo(X(p.d), Y(p.h)) : ctx.moveTo(X(p.d), Y(p.h)));
   ctx.strokeStyle = '#b0b7c0'; ctx.lineWidth = 1.6; ctx.stroke();
 
+  // Sea is a surface at 0 m, not a transparent solid or bathymetry.
+  if (state.city) {
+    for (let i=1;i<prof.pts.length;i++) {
+      const p=prof.pts[i],prev=prof.pts[i-1]; if(!p.water) continue;
+      ctx.fillStyle='rgba(61,159,196,.26)';ctx.fillRect(X(prev.d),Y(0),Math.max(1,X(p.d)-X(prev.d)),Math.max(0,top+ph-Y(0)));
+      ctx.strokeStyle='#71d6ee';ctx.lineWidth=2.5;
+      ctx.beginPath();ctx.moveTo(X(prev.d),Y(0));ctx.lineTo(X(p.d),Y(0));ctx.stroke();
+    }
+  }
+
   // Forest band markers along ground
   ctx.fillStyle = '#6e7682';
   for (let i = 2; i < prof.pts.length - 2; i += 4) {
@@ -93,6 +104,11 @@ export function drawProfileView(ctx, w, h, model, state, tSec) {
   prof.pts.forEach((p, i) => i ? ctx.lineTo(X(p.d), Y(p.ray)) : ctx.moveTo(X(p.d), Y(p.ray)));
   ctx.stroke();
   ctx.restore();
+
+  if (state.city) {
+    ctx.strokeStyle='#71d6ee'; ctx.lineWidth=3;
+    for(let i=1;i<prof.pts.length;i++){const p=prof.pts[i],prev=prof.pts[i-1];if(!p.water)continue;ctx.beginPath();ctx.moveTo(X(prev.d),Y(prev.ray));ctx.lineTo(X(p.d),Y(p.ray));ctx.stroke();}
+  }
 
   // Antenna mast at left & receiver at right
   const hSite = model.height(bs.x, bs.y);
@@ -153,8 +169,8 @@ export function drawProfileView(ctx, w, h, model, state, tSec) {
     ctx.fillStyle = '#e1e8ed'; ctx.font = '12px sans-serif';
     ctx.fillText(`${bs.name} (${Math.round(prof.ha)} м) → приёмник (${Math.round(prof.hb)} м) · ${fmtKm(prof.dKm)}`, left, top - 38, pw);
     ctx.fillStyle = '#b6c5d0'; ctx.font = '11px monospace';
-    ctx.fillText(`${bs.freqMHz} МГц · RSRP ${link.rsrp.toFixed(1)} dBm · азимут A ${bs.azimuth}°`, left, top - 20, pw);
-    ctx.fillText('Расстояние от станции · высоты над уровнем моря', left, h - 6, pw);
+    ctx.fillText(`${bs.freqMHz} МГц · RSRP ${link.rsrp.toFixed(1)} dBm · ${formatFor(bs).omni ? 'круговая ТД' : `азимут A ${bs.azimuth}°`}`, left, top - 20, pw);
+    ctx.fillText(`Голубой — над водой: ${(prof.tr.waterKm || 0).toFixed(2)} км · не подводная радиосвязь`, left, h - 6, pw);
     ctx.restore();
     return;
   }

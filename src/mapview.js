@@ -7,6 +7,7 @@ import { WORLD, PADS, CORE, ROADS, BUILDINGS, HOUSES, CLUSTERS, coastY } from '.
 import { formatFor } from './data.js';
 import { CITY_LAND, CITY_ROADS, REGION_ROADS } from './city-map-data.js';
 import { CITY_BOUNDS, CITY_STEP, CITY_NX, CITY_NY, REGION_PHONE_ENDPOINTS, cityCoord, cityGeo } from './city.js';
+import { routeStats } from './telephone.js';
 import { ReliefLayer } from './relief.js';
 import { clamp, lerp, rad, dirVec, wrap360 } from './utils.js';
 
@@ -156,7 +157,7 @@ export class MapView {
       return path;
     };
     this.cityLandPath = pathFor(CITY_LAND.flat(), true);
-    this.cityRoadPath = pathFor(CITY_ROADS);
+    this.cityRoadPath = pathFor([...CITY_ROADS, ...(this.extraStreets || [])]);
     this.regionRoadPath = pathFor(REGION_ROADS);
   }
 
@@ -196,6 +197,14 @@ export class MapView {
       ['САДГОРОД', 132.035, 43.265], ['ЧУРКИН', 131.935, 43.10],
       ['о. РУССКИЙ', 131.86, 42.99], ['АМУРСКИЙ ЗАЛИВ', 131.78, 43.15],
       ['УССУРИЙСКИЙ ЗАЛИВ', 132.13, 43.12],
+      ['ЗОЛОТОЙ РОГ', 131.915, 43.108], ['ДИОМИД', 131.926, 43.086],
+      ['ПАТРОКЛ', 131.975, 43.073], ['ЭГЕРШЕЛЬД', 131.852, 43.094],
+      ['о. ЕЛЕНЫ', 131.848, 43.056], ['о. ПОПОВА', 131.727, 42.965],
+      ['о. РЕЙНЕКЕ', 131.727, 42.916], ['о. ШКОТА', 131.869, 42.808],
+      ['БОСФОР ВОСТОЧНЫЙ', 131.887, 43.062], ['БУХТА АЯКС', 131.889, 43.026],
+      ['АРТЁМ', 132.189, 43.355], ['БОЛЬШОЙ КАМЕНЬ', 132.354, 43.112],
+      ['ФОКИНО', 132.41, 42.973], ['СЛАВЯНКА', 131.385, 42.862],
+      ['ТРУДОВОЕ', 132.083, 43.303], ['ТАВРИЧАНКА', 131.865, 43.326],
     ];
     const occupied = state.stations.map(bs => this.toScreen(bs.x, bs.y));
     const selected = state.stations.find(s => s.id === state.selectedBsId);
@@ -565,6 +574,7 @@ export class MapView {
   // These are orientation handles, not a claimed cell boundary. Keep them
   // large enough for touch even at the overview scale.
   sectorHandles(bs) {
+    if (formatFor(bs).omni) return [];
     const p = this.toScreen(bs.x, bs.y);
     const radius = clamp(this.box.s, 44, 105);
     return [0, 1, 2].map(i => {
@@ -595,14 +605,28 @@ export class MapView {
   drawPlayableCity(ctx, state) {
     const { w, h } = this.viewport;
     ctx.save();
-    if (state.retro && state.telephoneLines?.length) {
-      const origin = this.toScreen(REGION_PHONE_ENDPOINTS[0].x, REGION_PHONE_ENDPOINTS[0].y);
-      ctx.save(); ctx.strokeStyle = '#edc77d'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
-      for (const id of state.telephoneLines) { const target = REGION_PHONE_ENDPOINTS.find(c => c.id === id); if (!target) continue; const p = this.toScreen(target.x, target.y); ctx.beginPath(); ctx.moveTo(origin.x, origin.y); ctx.lineTo(p.x, p.y); ctx.stroke(); }
-      ctx.restore();
+    if (state.retro) {
+      this.phoneGeometry ??= new WeakMap();
+      for (const r of [...(state.telephoneRoutes || []), ...(state.phoneDraft ? [{points:state.phoneDraft,draft:true}] : [])]) {
+        let cached = this.phoneGeometry.get(r.points);
+        if (!cached || cached.n !== r.points.length || cached.last !== r.points.at(-1)) { cached = {n:r.points.length, last:r.points.at(-1), ...routeStats(r.points)}; this.phoneGeometry.set(r.points,cached); }
+        ctx.save(); ctx.lineWidth = r.draft ? 2 : 2.8;
+        ctx.setLineDash(r.draft ? [6,4] : []);
+        for (const s of cached.sections) {
+          const a=this.toScreen(s.a.x,s.a.y), b=this.toScreen(s.b.x,s.b.y);
+          ctx.strokeStyle=s.water?'#71d6ee':'#edc77d'; ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
+        }
+        ctx.setLineDash([]);
+        for (const pt of r.points) {const p=this.toScreen(pt.x,pt.y);ctx.fillStyle=r.draft?'#ffffff':'#edc77d';ctx.beginPath();ctx.arc(p.x,p.y,3.5,0,Math.PI*2);ctx.fill();}
+        if(r.points.length) {const p=this.toScreen(r.points.at(-1).x,r.points.at(-1).y); drawPill(ctx,p.x,p.y-16,`${r.draft?'Проект':'☎'} ${cached.km.toFixed(1)} км`, '#edc77d');}
+        ctx.restore();
+      }
     }
     const selected = state.stations.find(s => s.id === state.selectedBsId);
-    if (selected) this._drawCitySectors(ctx, selected);
+    if (selected && formatFor(selected).omni) {
+      const p=this.toScreen(selected.x,selected.y);ctx.save();ctx.strokeStyle='#8fd0b7';ctx.lineWidth=1.5;
+      ctx.beginPath();ctx.arc(p.x,p.y,Math.max(8,Math.min(120,formatFor(selected).coverageRadius*this.box.s)),0,Math.PI*2);ctx.stroke();ctx.restore();
+    } else if (selected) this._drawCitySectors(ctx, selected);
     if (state.measurePoint) {
       const p = this.toScreen(state.measurePoint.x, state.measurePoint.y);
       const link = state.cityMeasurement?.links.find(l => l.bsId === selected?.id);
@@ -611,6 +635,13 @@ export class MapView {
       if (link) {
         const a = this.toScreen(selected.x, selected.y);
         ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(p.x, p.y); ctx.stroke(); ctx.setLineDash([]);
+        const prof = this.terrain.profile(selected, state.measurePoint.x, state.measurePoint.y);
+        ctx.strokeStyle = '#71d6ee'; ctx.lineWidth = 3;
+        for (let i=1;i<prof.pts.length;i++) {
+          const q=prof.pts[i], prev=prof.pts[i-1]; if(!q.water) continue;
+          const u=this.toScreen(prev.x,prev.y),v=this.toScreen(q.x,q.y);
+          ctx.beginPath();ctx.moveTo(u.x,u.y);ctx.lineTo(v.x,v.y);ctx.stroke();
+        }
         if (!link.los) {
           const t = link.obsKm / link.dKm;
           drawBadge(ctx, lerp(a.x, p.x, t), lerp(a.y, p.y, t), '▲', color);
