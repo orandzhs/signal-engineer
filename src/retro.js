@@ -15,3 +15,14 @@ export function retroGoalDone(state) {
   if(task.type==='measure')return !!state.measurePoint && !!state.cityMeasurement?.link && state.cityMeasurement.link.rsrp >= state.cityMeasurement.link.minRsrp;
   return task.formats.every(id=>state.stations.some(s=>s.formatId===id && s.online!==false));
 }
+
+// Stage is zero based: migration happens on entry to the sixth stage.
+export function migrateRetro450(state) {
+  if(!state.retro || (state.retroStage||0)<5)return 0;
+  let changed=0;
+  for(const s of state.stations)if(s.formatId==='nmt450') {
+    s.formatId='cdma450';s.freqMHz=450;s.modulation='auto';changed++;
+  }
+  if(state.nextFormatId==='nmt450')state.nextFormatId='cdma450';
+  return changed;
+}

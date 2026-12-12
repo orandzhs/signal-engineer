@@ -104,7 +104,7 @@ export function isDampsUnlocked(progress) { return shiftsCompleted(progress) >= 
 
 export const RETRO_FORMAT_IDS = ['damps', 'nmt450', 'dect', 'cdmaone', 'cdma450', 'gsm900', 'gsm1800', 'wifi868', 'wifi2400', 'wibro2300', 'wimax3500'];
 
-export function retroFormats(stage = 0) { return RETRO_FORMAT_IDS.filter(id => (formatById(id).retroStage || 0) <= stage); }
+export function retroFormats(stage = 0) { return RETRO_FORMAT_IDS.filter(id => !(stage>=5 && id==='nmt450') && (formatById(id).retroStage || 0) <= stage); }
 
 // Quick SDR receiver presets: pupils can inspect & listen to other bands without placing a BS first.
 // D-AMPS (800) keeps the campaign lock until all 3 shifts are completed.
