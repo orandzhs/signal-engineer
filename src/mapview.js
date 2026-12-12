@@ -1,3 +1,4 @@
+import { WEATHER_NAMES } from './weather.js';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
 // Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
@@ -541,14 +542,14 @@ export class MapView {
     }
 
     // Weather as a quiet static veil + small tag (no flying particles over the whole map).
-    if (state.env && state.env.weather && state.env.weather !== 'clear') {
-      const snow = state.env.weather === 'wetsnow';
+    if (state.env && state.env.weather && !['clear','fog'].includes(state.env.weather)) {
+      const snow = ['wetsnow','snow','blizzard'].includes(state.env.weather);
       const fog = ctx.createLinearGradient(0, b.y, 0, b.y + b.h);
       fog.addColorStop(0, snow ? 'rgba(205,218,230,.05)' : 'rgba(170,190,205,.03)');
       fog.addColorStop(1, snow ? 'rgba(205,218,230,.12)' : 'rgba(170,190,205,.08)');
       ctx.fillStyle = fog; ctx.fillRect(b.x, b.y, b.w, b.h);
       const wy = state.mapTool === 'repeater' ? b.y + b.h - 38 : b.y + b.h - 18;
-      drawPill(ctx, b.x + b.w - 64, wy, snow ? 'Мокрый снег' : 'Дождь', '#d8e1ea');
+      drawPill(ctx, b.x + b.w - 64, wy, WEATHER_NAMES[state.env.weather] || state.env.weather, '#d8e1ea');
     }
     if (state.missionId === 'sandbox' && state.mapTool === 'repeater') {
       drawPill(ctx, b.x + b.w * 0.5, b.y + b.h - 16, 'Репитер: клик по суше — перенести · Esc — назад', '#e8d3a3');
@@ -665,6 +666,11 @@ export class MapView {
         ctx.font = '11px sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = '#142026';
         ctx.strokeText(bs.name, p.x + 15, p.y - 6); ctx.fillStyle = '#fff'; ctx.fillText(bs.name, p.x + 15, p.y - 6);
       }
+    }
+    if(state.env.weather !== 'clear' && state.env.climate) {
+      const snow=['snow','wetsnow','blizzard'].includes(state.env.weather);
+      ctx.fillStyle=snow?'rgba(210,225,240,.06)':state.env.weather==='fog'?'rgba(205,215,225,.10)':'rgba(130,160,185,.05)';
+      ctx.fillRect(0,0,w,h);
     }
     this._drawCityScale(ctx, w, h, state);
     ctx.restore();

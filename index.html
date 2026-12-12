@@ -839,6 +839,27 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .bottom-bar { padding: 7px 9px; }
 }
 
+/* Regional simulation clock: always visible, including narrow mobile screens. */
+.game-clock { flex: 0 0 auto; display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 7px; padding: 4px 10px; background: #11161c; border-bottom: 1px solid var(--line); font-size: 11px; }
+.game-clock #clock-label { display: inline; white-space: nowrap; font-size: 12px; color: #e8edf2; }
+.clock-controls { display: flex; gap: 3px; }
+.clock-controls .icon-btn { min-width: 31px; padding: 3px 7px; }
+#clock-status { min-width: 84px; text-align: right; }
+@media (max-width:560px) {
+  .game-clock { justify-content: space-between; gap: 3px; padding: 3px 6px; }
+  #clock-mode { display: none; }
+  .game-clock #clock-label { font-size: 10px; }
+  #clock-status { min-width: 0; font-size: 10px; }
+  .clock-controls { gap: 2px; }
+  .clock-controls .icon-btn { min-width: 28px; min-height: 30px; padding: 3px 5px; font-size: 10px; }
+}
+
+#weather-label { margin-right: auto; font-size: 11px; color: #b7ccd9; }
+@media(max-width:800px) { #weather-label { flex-basis:100%; font-size:10px; } }
+
+.save-row { border-top:1px solid var(--line); padding:12px 0; display:grid; gap:7px; }
+.save-row > div { display:flex; flex-wrap:wrap; gap:6px; }
+
 </style>
 </head>
 <body>
@@ -856,17 +877,32 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
       </nav>
       <div class="menu-spacer"></div>
       <div class="menu-status">
+        <button class="icon-btn" data-action="open-saves" aria-label="Сохранения" title="Сохранить / загрузить игру">▣</button>
         <button id="accent-btn" class="pill pill-t2" title="Монохромная тема / высокий контраст">Монохром</button>
         <div class="ui-size" role="group" aria-label="Масштаб интерфейса">
           <button id="ui-zoom-out" class="icon-btn" title="Уменьшить интерфейс">A−</button>
           <button id="ui-zoom-label" class="icon-btn mono" title="Переключить масштаб интерфейса">115%</button>
           <button id="ui-zoom-in" class="icon-btn" title="Увеличить интерфейс">A+</button>
         </div>
-        <span id="clock-label" class="mono dim">08.12 · Владивосток</span>
+
         <button id="audio-btn" class="icon-btn" title="Звуки пульта (M) · прослушка эфира включается отдельно у SDR">Звук: выкл</button>
         <button id="restart-btn" class="icon-btn" title="Начать текущий уровень заново">↺</button>
       </div>
     </header>
+
+    <section id="game-clock" class="game-clock hidden" aria-label="Игровое время">
+      <span id="weather-label" class="mono" aria-label="Погода"></span>
+      <time id="clock-label" class="mono">—</time>
+      <span id="clock-mode" class="dim"></span>
+      <span id="clock-status" class="dim"></span>
+      <div class="clock-controls" role="group" aria-label="Скорость и пауза">
+        <button class="icon-btn" data-clock="slower" aria-label="Снизить скорость времени" title="Медленнее (−)">−</button>
+        <button class="icon-btn" data-clock="pause" aria-pressed="false" title="Пауза / пуск (Пробел)">Ⅱ</button>
+        <button class="icon-btn mono" data-clock="speed" title="Переключить скорость 1–5">1</button>
+        <button class="icon-btn" data-clock="faster" aria-label="Увеличить скорость времени" title="Быстрее (+)">+</button>
+        <button class="icon-btn" data-clock="help" aria-label="О скоростях игрового времени" title="Скорости и пауза">?</button>
+      </div>
+    </section>
 
     <div id="workspace" class="workspace">
       <!-- Left: SDR++ signature visual, kept deliberately simple -->
@@ -1072,6 +1108,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
         <footer class="start-footer mono">
           <div class="st-foot-links">
+            <button type="button" data-action="open-saves">▣ СОХРАНЕНИЯ</button>
             <button type="button" id="start-pitch">О ПРОЕКТЕ</button>
             <button type="button" id="start-crt" aria-pressed="false">ЛИНИИ ЭЛТ: ВЫКЛ</button>
             <button type="button" id="start-close-link" class="hidden">ВЕРНУТЬСЯ В СМЕНУ →</button>
@@ -1088,6 +1125,169 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 (function(){
 "use strict";
 const __cache = Object.create(null);
+
+// ---- saves.js ----
+__cache["saves.js"] = (function(){
+const __exports = {};
+// SPDX-License-Identifier: AGPL-3.0-or-later
+const SAVE_KEY='efir_sessions_v1';
+const autoSlot=st=>'auto-'+(st.city?(st.retro?'retro':'city'):st.missionId);
+const excluded=new Set(['mission','evalRes','cityMeasurement']);
+function makeSnapshot(game,now=new Date()) {
+  const state=JSON.parse(JSON.stringify(game.state,(key,value)=>excluded.has(key)?undefined:value instanceof Set?{$set:[...value]}:value));
+  return {version:1,progress:game.progress||{},savedAt:now.toISOString(),state,bsCounter:game.bsCounter,
+    camera:{center:game.mapView.center,zoom:game.mapView.zoom},
+    spectrum:{center:game.spectrum.centerMHz,span:game.spectrum.spanMHz,vfo:game.spectrum.vfoMHz}};
+}
+function validSnapshot(s) {
+  return s?.version===1&&typeof s.savedAt==='string'&&['m1','m2','m3','sandbox'].includes(s.state?.missionId)&&
+    Array.isArray(s.state.stations)&&s.state.stations.length<=512&&s.state.stations.every(b=>Number.isFinite(b.x)&&Number.isFinite(b.y))&&
+    !!s.state.build&&!!s.state.env&&!!s.state.caseState;
+}
+function restoreState(snapshot) {
+  if(!validSnapshot(snapshot))throw new Error('Неподдерживаемое или повреждённое сохранение');
+  return JSON.parse(JSON.stringify(snapshot.state),(key,value)=>value&&Array.isArray(value.$set)?new Set(value.$set):value);
+}
+function readSaves(store=localStorage) {
+  try {const data=JSON.parse(store.getItem(SAVE_KEY)||'{}');return data&&typeof data==='object'&&!Array.isArray(data)?data:{};}catch{return {};}
+}
+function writeSave(slot,snapshot,store=localStorage) {
+  if(!validSnapshot(snapshot))throw new Error('Некорректные данные сохранения');
+  const saves=readSaves(store);saves[slot]=snapshot;
+  // One atomic localStorage write: quota/permission errors leave previous slots intact.
+  store.setItem(SAVE_KEY,JSON.stringify(saves));
+}
+
+__exports.SAVE_KEY = SAVE_KEY;
+__exports.autoSlot = autoSlot;
+__exports.makeSnapshot = makeSnapshot;
+__exports.validSnapshot = validSnapshot;
+__exports.restoreState = restoreState;
+__exports.readSaves = readSaves;
+__exports.writeSave = writeSave;
+return __exports;
+});
+
+// ---- weather.js ----
+__cache["weather.js"] = (function(){
+const __exports = {};
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Coastal Vladivostok baseline, not a forecast or a station-by-station model.
+// Monthly humidity/temperature: climate-data.org, 1991–2021 (see README).
+const CLIMATE = [
+  [-9.3,62,.10],[-6,63,.12],[-.5,64,.18],[6,74,.26],[10.5,83,.40],[14.5,89,.52],
+  [19,91,.57],[20,86,.54],[16,75,.35],[9,65,.25],[0,61,.20],[-7,60,.13],
+];
+const WEATHER_NAMES = {clear:'Ясно',fog:'Морской туман',rain:'Дождь',monsoon:'Муссонный дождь',storm:'Шторм',snow:'Снег',blizzard:'Метель',wetsnow:'Мокрый снег'};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function random(n,salt=0) {let x=(n+salt)|0;x=Math.imul(x^(x>>>16),0x45d9f3b);x=Math.imul(x^(x>>>16),0x45d9f3b);return ((x^(x>>>16))>>>0)/4294967296;}
+function baseWeatherAt(timeMs) {
+  const d=new Date(timeMs),month=d.getMonth();
+  // Local civil blocks do not drift across timezones or lose persistence on reload.
+  const day=Math.floor(Date.UTC(d.getFullYear(),month,d.getDate())/86400000);
+  const block=day*2+Math.floor(d.getHours()/12),[mean,rh,wetChance]=CLIMATE[month];
+  const wet=random(block,71)<wetChance, summer=month>=5&&month<=8;
+  const tempC=Math.round((mean+(random(block,5)-.5)*9)*10)/10;
+  const severe=wet&&random(block,83)<(summer?.19:.12);
+  const kind=wet?(tempC < -1?(severe?'blizzard':'snow'):tempC<2?'wetsnow':severe?'storm':summer?'monsoon':'rain'):
+    summer&&random(block,97)<.38?'fog':'clear';
+  const humidity=Math.round(clamp(rh+(random(block,23)-.5)*12+(wet?6:0),35,99));
+  const windMs=Math.round((severe?18+random(block,41)*14:3+random(block,41)*8)*10)/10;
+  const precipitation=wet?Math.round((severe?12+random(block,53)*23:kind==='monsoon'?2+random(block,53)*10:.3+random(block,53)*3)*10)/10:0;
+  return {key:block,kind,tempC,humidity,windMs,precipitation,windDirection:summer?'ЮВ':'СЗ'};
+}
+function weatherAt(timeMs) {
+  const c=baseWeatherAt(timeMs), previous=baseWeatherAt(timeMs-12*3600000);
+  const change=Math.abs(c.tempC-previous.tempC)/6+Math.abs(c.humidity-previous.humidity)/18+
+    (c.kind!==previous.kind?.7:0);
+  // A persistent synthetic inversion proxy, not measured refractivity / an ITU model.
+  const active=c.humidity>=80 && change>=.8;
+  c.tropo={active,strength:active?clamp((c.humidity-75)/25*.6+change*.15,0,1):0,change};
+  return c;
+}
+function tropoEffect(fmt,env={}) {
+  const t=env.climate?.tropo;
+  if(!t?.active)return {rangeFactor:1,gainDb:0};
+  const id=fmt.id||fmt.formatId||'',f=fmt.freqMHz||1800;
+  const old=/^(nmt|damps|gsm|cdma|dect)/.test(id)?1:id==='umts2100'?.7:id==='nr3500'?.15:.4;
+  const low=clamp((3500-f)/3050,0,1);
+  const susceptibility=.65*old+.35*low;
+  const rangeFactor=1+.3+.3*susceptibility*clamp(t.strength,0,1);
+  // Equivalent range scaling for the regional 35 dB/decade distance budget.
+  return {rangeFactor,gainDb:35*Math.log10(rangeFactor)};
+}
+function weatherSignature(env={}) {
+  return [env.weather,env.climate?.humidity,env.climate?.precipitation,env.climate?.windMs,env.climate?.tropo?.active,env.climate?.tropo?.strength].join(':');
+}
+// Pedagogical excess loss: wet vegetation/radomes + precipitation + wind fading.
+// Not ITU rain attenuation: below 6 GHz direct rain/gas absorption is small.
+function weatherLossDb(dKm,freqMHz,env={}) {
+  const kind=env.weather||'clear', c=env.climate;
+  if(!c)return dKm*(kind==='rain'?.5:kind==='wetsnow'?1:0); // training compatibility
+  const f=clamp(freqMHz/1000,.3,6),distance=Math.min(Math.max(dKm,0),20);
+  const wet=['rain','monsoon','storm','wetsnow'].includes(kind);
+  const snow=['snow','blizzard'].includes(kind);
+  const moisture=Math.max(0,c.humidity-65)/35;
+  const foliage=moisture*(.08+.16*f)*Math.min(distance,5);
+  const rain=wet?(c.precipitation*.0008*f*f*distance+(.4+.45*f)*(kind==='wetsnow'?1.8:1)):0;
+  const ice=snow?(.15+.1*f)*(kind==='blizzard'?2:1):0;
+  const wind=Math.max(0,c.windMs-12)*.04*Math.sqrt(f);
+  return foliage+rain+ice+wind;
+}
+function weatherText(c) {
+  return `${WEATHER_NAMES[c.kind]} · ${c.tempC>0?'+':''}${c.tempC} °C · RH ${c.humidity}% · ${c.windDirection} ${c.windMs} м/с · ${c.precipitation} мм/ч${c.tropo?.active?' · Тропо ↑':''}`;
+}
+
+__exports.CLIMATE = CLIMATE;
+__exports.WEATHER_NAMES = WEATHER_NAMES;
+__exports.weatherAt = weatherAt;
+__exports.tropoEffect = tropoEffect;
+__exports.weatherSignature = weatherSignature;
+__exports.weatherLossDb = weatherLossDb;
+__exports.weatherText = weatherText;
+return __exports;
+});
+
+// ---- clock.js ----
+__cache["clock.js"] = (function(){
+const __exports = {};
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Calendar time for the two regional modes; all timestamps are local-display instants.
+const HOUR_MS = 3600000;
+const CLOCK_RATES = [0, .5, 2, 5, 10]; // game hours per real second
+const CLOCK_SPEED_TEXT = ['','2 с / час','0,5 с / час','0,2 с / час','0,1 с / час','Макс · час / кадр'];
+const LIMIT = new Date(9999,11,31,23,59,59).getTime();
+const clockKey = retro => retro ? 'efir_retro_clock_v1' : 'efir_city_clock_v1';
+function createClock(retro=false,saved=null,now=new Date()) {
+  const origin = retro ? new Date(2000,0,1,0,0,0).getTime() : now.getTime();
+  const valid = saved?.version===1 && Number.isFinite(saved.timeMs) && saved.timeMs>=new Date(1900,0,1).getTime() && saved.timeMs<=LIMIT;
+  return {version:1,timeMs:valid?saved.timeMs:origin,speed:valid&&Number.isInteger(saved.speed)&&saved.speed>=1&&saved.speed<=5?saved.speed:1,paused:valid&&saved.paused===true};
+}
+function advanceClock(clock,dt,blocked=false) {
+  if (!clock || clock.paused || blocked || !Number.isFinite(dt) || dt<=0) return 0;
+  // Never simulate time spent suspended in a hidden tab. Speed 5 removes the
+  // artificial hour delay but yields every animation frame instead of busy-looping.
+  dt=Math.min(dt,.1);
+  const hours=clock.speed===5?Math.max(1,Math.ceil(dt*10)):dt*CLOCK_RATES[clock.speed];
+  const next=Math.min(LIMIT,clock.timeMs+hours*HOUR_MS), elapsed=(next-clock.timeMs)/HOUR_MS;
+  clock.timeMs=next;
+  if(next===LIMIT)clock.paused=true;
+  return elapsed;
+}
+function formatClock(clock) {
+  const d=new Date(clock.timeMs),pad=n=>String(n).padStart(2,'0');
+  return `${pad(d.getDate())}.${pad(d.getMonth()+1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+__exports.HOUR_MS = HOUR_MS;
+__exports.CLOCK_RATES = CLOCK_RATES;
+__exports.CLOCK_SPEED_TEXT = CLOCK_SPEED_TEXT;
+__exports.clockKey = clockKey;
+__exports.createClock = createClock;
+__exports.advanceClock = advanceClock;
+__exports.formatClock = formatClock;
+return __exports;
+});
 
 // ---- city-map-data.js ----
 __cache["city-map-data.js"] = (function(){
@@ -2289,6 +2489,7 @@ return __exports;
 // ---- city.js ----
 __cache["city.js"] = (function(){
 const __exports = {};
+const { weatherLossDb: weatherLossDb, weatherSignature: weatherSignature, tropoEffect: tropoEffect } = __load("weather.js");
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Offline city planning model. Land is OpenStreetMap, not a survey of buildable sites.
 const { CITY_LAND: CITY_LAND } = __load("city-map-data.js");
@@ -2413,10 +2614,12 @@ const dollars = n => '$' + Math.round(n).toLocaleString('en-US');
 
 // Keep the path budget independent of azimuth and weather: rotating the
 // array must not retrace thousands of identical paths through the DEM.
-function receive(path, azimuth, weather) {
+function receive(path, azimuth, env) {
   const gh = path.omni ? 0 : sectorGain(path.bearing, azimuth);
-  const weatherLoss = path.dKm * (weather === 'rain' ? 0.5 : weather === 'wetsnow' ? 1 : 0);
-  return { ...path, gh, weatherLoss, rsrp: path.level + gh - weatherLoss };
+  const weatherLoss = weatherLossDb(path.dKm, path.freqMHz || 1800, env);
+  const tropo=tropoEffect({id:path.formatId,freqMHz:path.freqMHz},env);
+  return { ...path, gh, weatherLoss, tropoGain: tropo.gainDb, rangeFactor:tropo.rangeFactor,
+    rsrp: path.level + gh - weatherLoss + tropo.gainDb };
 }
 
 function reception(links) {
@@ -2520,15 +2723,15 @@ class CityTerrain {
     const clutterLoss = rangePenalty + 12 + 15 * Math.log10(Math.max(1, dKm / 0.35));
     const eirp = (fmt.txDbm ?? bs.powerDbm ?? 46) + (fmt.antennaGain ?? 16.2);
     const freeLevel = eirp + gv - fspl - clutterLoss - (fmt.referenceOffset ?? RS_OFFSET_DB);
-    if (freeLevel < minLevel) return null;
-    const tr = this.trace(bs.x, bs.y, ha, rx.x, rx.y, hr, { freqMHz: fmt.freqMHz, maxLoss: freeLevel - minLevel });
+    if (freeLevel + 8 < minLevel) return null;
+    const tr = this.trace(bs.x, bs.y, ha, rx.x, rx.y, hr, { freqMHz: fmt.freqMHz, maxLoss: freeLevel + 8 - minLevel });
     if (!tr) return null;
     const level = freeLevel - tr.diffLoss;
     return receive({
-      bsId: bs.id, ...tr, omni: !!fmt.omni, bearing, gv, fspl, eirp, level, clutterLoss,
+      bsId: bs.id, freqMHz: fmt.freqMHz, ...tr, omni: !!fmt.omni, bearing, gv, fspl, eirp, level, clutterLoss,
       forestLoss: 0, indoorLoss: 0, excess: 0, formatId: fmt.id, interf: fmt.interf,
       voiceOnly: !!fmt.voiceOnly, minRsrp: fmt.minRsrp,
-    }, bs.azimuth, env.weather);
+    }, bs.azimuth, env);
   }
 
   measureAt(stations, point, env) {
@@ -2546,7 +2749,7 @@ class CityTerrain {
       const cells = [];
       // Keep the regional calculation local, extending the window for the
       // longer reach of low-band retro stations.
-      const radius = fmt.coverageRadius ?? (fmt.id === 'dect' ? 1.5 : fmt.freqMHz < 600 ? 30 : fmt.freqMHz < 1000 ? 20 : 12);
+      const radius = 1.6 * (fmt.coverageRadius ?? (fmt.id === 'dect' ? 1.5 : fmt.freqMHz < 600 ? 30 : fmt.freqMHz < 1000 ? 20 : 12));
       const i0 = Math.max(0, Math.floor((s.x - radius - CITY_BOUNDS.minX) / CITY_STEP));
       const i1 = Math.min(CITY_NX - 1, Math.ceil((s.x + radius - CITY_BOUNDS.minX) / CITY_STEP));
       const j0 = Math.max(0, Math.floor((s.y - radius - CITY_BOUNDS.minY) / CITY_STEP));
@@ -2559,7 +2762,7 @@ class CityTerrain {
         const link = this.linkAt(s, { x, y }, env, options);
         if (link) cells.push({ idx, link });
       }
-      field = { key, cells, azimuth: s.azimuth, weather: env.weather };
+      field = { key, cells, azimuth: s.azimuth, weather: weatherSignature(env) };
       this.fields.set(s, field);
     }
     return field;
@@ -2589,10 +2792,10 @@ class CityTerrain {
     const changed = [];
     fields.forEach((field, i) => {
       const { azimuth } = stations[i];
-      if (field.azimuth === azimuth && field.weather === env.weather) return;
-      for (const c of field.cells) c.link = receive(c.link, azimuth, env.weather);
+      if (field.azimuth === azimuth && field.weather === weatherSignature(env)) return;
+      for (const c of field.cells) c.link = receive(c.link, azimuth, env);
       field.azimuth = azimuth;
-      field.weather = env.weather;
+      field.weather = weatherSignature(env);
       changed.push(field);
     });
     const partial = sameSites && changed.length === 1;
@@ -2984,6 +3187,7 @@ return __exports;
 // ---- mapview.js ----
 __cache["mapview.js"] = (function(){
 const __exports = {};
+const { WEATHER_NAMES: WEATHER_NAMES } = __load("weather.js");
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
 // Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
@@ -3526,14 +3730,14 @@ class MapView {
     }
 
     // Weather as a quiet static veil + small tag (no flying particles over the whole map).
-    if (state.env && state.env.weather && state.env.weather !== 'clear') {
-      const snow = state.env.weather === 'wetsnow';
+    if (state.env && state.env.weather && !['clear','fog'].includes(state.env.weather)) {
+      const snow = ['wetsnow','snow','blizzard'].includes(state.env.weather);
       const fog = ctx.createLinearGradient(0, b.y, 0, b.y + b.h);
       fog.addColorStop(0, snow ? 'rgba(205,218,230,.05)' : 'rgba(170,190,205,.03)');
       fog.addColorStop(1, snow ? 'rgba(205,218,230,.12)' : 'rgba(170,190,205,.08)');
       ctx.fillStyle = fog; ctx.fillRect(b.x, b.y, b.w, b.h);
       const wy = state.mapTool === 'repeater' ? b.y + b.h - 38 : b.y + b.h - 18;
-      drawPill(ctx, b.x + b.w - 64, wy, snow ? 'Мокрый снег' : 'Дождь', '#d8e1ea');
+      drawPill(ctx, b.x + b.w - 64, wy, WEATHER_NAMES[state.env.weather] || state.env.weather, '#d8e1ea');
     }
     if (state.missionId === 'sandbox' && state.mapTool === 'repeater') {
       drawPill(ctx, b.x + b.w * 0.5, b.y + b.h - 16, 'Репитер: клик по суше — перенести · Esc — назад', '#e8d3a3');
@@ -3650,6 +3854,11 @@ class MapView {
         ctx.font = '11px sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = '#142026';
         ctx.strokeText(bs.name, p.x + 15, p.y - 6); ctx.fillStyle = '#fff'; ctx.fillText(bs.name, p.x + 15, p.y - 6);
       }
+    }
+    if(state.env.weather !== 'clear' && state.env.climate) {
+      const snow=['snow','wetsnow','blizzard'].includes(state.env.weather);
+      ctx.fillStyle=snow?'rgba(210,225,240,.06)':state.env.weather==='fog'?'rgba(205,215,225,.10)':'rgba(130,160,185,.05)';
+      ctx.fillRect(0,0,w,h);
     }
     this._drawCityScale(ctx, w, h, state);
     ctx.restore();
@@ -6873,11 +7082,14 @@ return __exports;
 // ---- game.js ----
 __cache["game.js"] = (function(){
 const __exports = {};
+const { autoSlot: autoSlot, makeSnapshot: makeSnapshot, validSnapshot: validSnapshot, restoreState: restoreState, readSaves: readSaves, writeSave: writeSave } = __load("saves.js");
+const { weatherAt: weatherAt, weatherText: weatherText, WEATHER_NAMES: WEATHER_NAMES } = __load("weather.js");
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
 // Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
 
 // Main game controller: three guided shifts + sandbox, minimal controls outside, real RF inside.
+const { createClock: createClock, advanceClock: advanceClock, formatClock: formatClock, clockKey: clockKey, CLOCK_SPEED_TEXT: CLOCK_SPEED_TEXT } = __load("clock.js");
 const { RETRO_STAGES: RETRO_STAGES, retroGoalDone: retroGoalDone } = __load("retro.js");
 const { STREET_TOWNS: STREET_TOWNS, readStreetCache: readStreetCache, downloadTownStreets: downloadTownStreets } = __load("streets.js");
 const { routeStats: routeStats, loadTelephoneRoutes: loadTelephoneRoutes, validRoutePoint: validRoutePoint } = __load("telephone.js");
@@ -6981,7 +7193,7 @@ function refreshCityMeasurement(game) {
   const altitude = Math.round(game.terrain.height(point.x, point.y));
   if (!link) { game.say(`Замер · высота ${altitude} м. Станций пока нет — сигнала нет.`); return; }
   const name = st.stations.find(s => s.id === link.bsId).name;
-  game.say(`Замер · ${altitude} м. Лучшая БС: ${name} · ${link.rsrp.toFixed(1)} dBm · SINR ${sinr.toFixed(1)} дБ. ${link.los ? 'Прямая видимость' : 'Радиотень'} · над водой ${(link.waterKm || 0).toFixed(2)} км · потери на рельефе ${link.diffLoss.toFixed(1)} дБ.`);
+  game.say(`Замер · ${altitude} м. Лучшая БС: ${name} · ${link.rsrp.toFixed(1)} dBm · SINR ${sinr.toFixed(1)} дБ. ${link.los ? 'Прямая видимость' : 'Радиотень'} · над водой ${(link.waterKm || 0).toFixed(2)} км · потери на рельефе ${link.diffLoss.toFixed(1)} дБ.${link.tropoGain>0?` Тропопрохождение: +${Math.round((link.rangeFactor-1)*100)}% расчётной дальности · +${link.tropoGain.toFixed(1)} дБ.`:''}`);
 }
 
 class Game {
@@ -7150,6 +7362,7 @@ class Game {
   }
 
   showStartScreen() {
+    this.autoSave();
     if (this.startScreen) this.startScreen.open({ initial: false });
   }
 
@@ -7213,6 +7426,7 @@ class Game {
       else if (a === 'open-retro') this.openRetro();
       else if (a === 'open-city') this.openCity();
       else if (a === 'open-start') this.showStartScreen();
+      else if (a === 'open-saves') this.openSaves();
       else if (a === 'open-help') showHelp();
       else if (a === 'open-training') showTraining(this);
       else if (a === 'open-career') showCareer();
@@ -7286,13 +7500,22 @@ class Game {
       if (next === 'left' && this.state.stage === 'sdr') this.setStage('map');
     }));
 
+    document.querySelectorAll('[data-clock]').forEach(b=>b.addEventListener('click',()=>this._clockAction(b.dataset.clock)));
+    window.addEventListener('pagehide',()=>{this._saveGameClock();this.autoSave();});
+    document.addEventListener('visibilitychange',()=>{this.lastFrame=0;this._saveGameClock();if(document.hidden)this.autoSave();});
     document.addEventListener('keydown', e => {
-      if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+      if (e.target && (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable)) return;
       if (this.startScreen && this.startScreen.isOpen) {
         if (isModalOpen()) return;
         if (e.key === 'Enter') { e.preventDefault(); this.startScreen.startPath(); }
         else if (e.key === 'Escape') { e.preventDefault(); this.startScreen.close(); }
         return;
+      }
+      if (this.state?.city && !isModalOpen() && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const action = e.code==='Space' || e.key===' ' ? 'pause' : ['+','=','Add'].includes(e.key) ? 'faster' : ['-','−','Subtract'].includes(e.key) ? 'slower' : null;
+        if(action) {
+          e.preventDefault();if(!e.repeat)this._clockAction(action);return;
+        }
       }
       if (e.key === 'Escape' && !isModalOpen() && this.state?.mapTool === 'phone') {
         e.preventDefault(); this.setMapTool('place'); this.renderTools(); return;
@@ -7315,6 +7538,123 @@ class Game {
         if (tab) this.setStage(tab.id);
       }
     });
+  }
+
+  saveSession(slot,{silent=false}={}) {
+    if(!this.state || this._restoring)return false;
+    try {
+      writeSave(slot,makeSnapshot(this));
+      this.lastSessionSave=new Date().toLocaleTimeString();
+      if(!silent)toast('Игра сохранена','ok');
+      return true;
+    } catch(error) {
+      if(!silent || !this._saveErrorShown)toast('Не удалось сохранить игру','err','Хранилище сайта недоступно или переполнено. Предыдущие слоты не изменены.');
+      this._saveErrorShown=true;return false;
+    }
+  }
+
+  autoSave() {
+    if(this._restoring || !this.state || this.startScreen?.isOpen)return;
+    this.saveSession(autoSlot(this.state),{silent:true});
+  }
+
+  loadSession(slot) {
+    const snapshot=readSaves()[slot];
+    if(!validSnapshot(snapshot))return toast('Сохранение повреждено или несовместимо','err');
+    // Preserve the outgoing game before replacing it; read the incoming snapshot first.
+    this.autoSave();
+    try {
+      const restored=restoreState(snapshot);
+      for(const [id,result] of Object.entries(snapshot.progress||{})) {
+        if(['m1','m2','m3'].includes(id) && Number.isFinite(result?.stars) && result.stars>(this.progress[id]?.stars||0))this.progress[id]=result;
+      }
+      storage.set('efir_progress_v1',this.progress);
+      if(restored.city && !this._trainingComplete())return toast('Для регионального сохранения нужно завершить обучение','warn');
+      this._restoring=true;
+      this.startMission(restored.missionId,{city:!!restored.city,retro:!!restored.retro,silent:true,preset:'empty'});
+      const mission=this.state.mission;
+      this.state={...this.state,...restored,mission,evalRes:null,cityMeasurement:null};
+      this.bsCounter=snapshot.bsCounter||this.state.stations.length;
+      if(this.state.city)this.state.clock=createClock(this.state.retro,this.state.clock);
+      this._buildSdrBands();
+      const camera=snapshot.camera;
+      if(camera?.center&&Number.isFinite(camera.center.x)&&Number.isFinite(camera.center.y))this.mapView.center={...camera.center};
+      if(Number.isFinite(camera?.zoom))this.mapView.zoom=clamp(camera.zoom,this.mapView.minZoom,12);
+      const radio=snapshot.spectrum;
+      if(Number.isFinite(radio?.center)&&Number.isFinite(radio?.span)&&Number.isFinite(radio?.vfo))this.spectrum.resetView(radio.center,radio.span,radio.vfo);
+      this._updateWeather(true);this.recompute();this.renderAll();this._syncGameClock();
+      this._saveGameClock();this.lastFrame=0;this.sessionSaveTimer=0;
+      closeModal();toast('Сохранение загружено','ok');
+    } catch(error) {toast('Не удалось загрузить сохранение','err');}
+    finally {this._restoring=false;}
+  }
+
+  openSaves() {
+    const saves=readSaves(),manual=['slot-1','slot-2','slot-3'];
+    const slots=[...manual,...Object.keys(saves).filter(k=>k.startsWith('auto-')).sort()];
+    openModal({title:'Сохранения',sub:'Локально в этом браузере · автосохранение каждые 3 минуты игры',
+      html:`<p class="dim">Сохраняются текущая смена, сеть, дата, погода и камера. Ручные слоты не перезаписываются автоматически. Очистка данных сайта удалит сохранения.</p>${slots.map(slot=>{
+        const s=saves[slot],valid=validSnapshot(s),st=s?.state;
+        const name=manual.includes(slot)?`Слот ${slot.at(-1)}`:'Авто · '+(st?.city?(st.retro?'Ретро':'Владивосток'):st?.missionId||'смена');
+        return `<section class="save-row"><b>${escapeHtml(name)}</b><small class="dim">${valid?escapeHtml(new Date(s.savedAt).toLocaleString())+' · '+(st.city?(st.retro?'Ретро':'Владивосток'):escapeHtml(st.missionId))+' · БС: '+st.stations.length:'Пусто или несовместимо'}</small><div>${manual.includes(slot)?`<button class="btn btn-small" data-session-save="${slot}">${valid?'Перезаписать':'Сохранить'}</button>`:''} <button class="btn btn-small" data-session-load="${slot}" ${!valid?'disabled':''}>Загрузить</button></div></section>`;
+      }).join('')}`,
+      onMount:root=>{
+        root.querySelectorAll('[data-session-save]').forEach(b=>b.onclick=()=>{
+          const slot=b.dataset.sessionSave;
+          if(validSnapshot(saves[slot]))openModal({title:'Перезаписать слот?',html:'Предыдущее ручное сохранение будет заменено.',actions:[{label:'Отмена',onClick:()=>this.openSaves()},{label:'Перезаписать',onClick:()=>{this.saveSession(slot);this.openSaves();}}]});
+          else {this.saveSession(slot);this.openSaves();}
+        });
+        root.querySelectorAll('[data-session-load]').forEach(b=>b.onclick=()=>openModal({title:'Загрузить сохранение?',html:'Текущая игра будет заменена. Активная игра сначала попадёт в автосохранение.',actions:[{label:'Отмена',onClick:()=>this.openSaves()},{label:'Загрузить',onClick:()=>this.loadSession(b.dataset.sessionLoad)}]}));
+      }});
+  }
+
+  _updateWeather(force=false) {
+    const st=this.state;
+    if(!st?.city || !st.clock || st.weatherManual)return;
+    const climate=weatherAt(st.clock.timeMs);
+    if(!force && st.env.climate?.key===climate.key)return;
+    st.env.climate=climate; st.env.weather=climate.kind;
+    if(st.evalRes) {this.recompute({keepTools:true});this.renderToolbar();}
+    this._syncGameClock();
+  }
+
+  _saveGameClock() {
+    const st=this.state;
+    if (st?.city && st.clock) storage.set(clockKey(st.retro),st.clock);
+  }
+
+  _clockAction(action) {
+    const clock=this.state?.city && this.state.clock;
+    if (!clock) return;
+    if (action==='help') {
+      toast('Скорости: 1 — 2 с/час; 2 — 0,5 с/час; 3 — 0,2 с/час; 4 — 0,1 с/час; 5 — без задержки, час за кадр.', 'info', 'Пробел — пауза/пуск; + и − — скорость. На паузе можно планировать сеть. Календарь не открывает технологии: для этого проходите этапы.');
+      return;
+    }
+    if (action==='pause') clock.paused=!clock.paused;
+    else if (action==='faster') clock.speed=Math.min(5,clock.speed+1);
+    else if (action==='slower') clock.speed=Math.max(1,clock.speed-1);
+    else if (action==='speed') clock.speed=clock.speed%5+1;
+    this._saveGameClock(); this._syncGameClock();
+  }
+
+  _syncGameClock(blocked=false) {
+    const st=this.state,box=document.getElementById('game-clock');
+    if(!box)return;
+    box.classList.toggle('hidden',!st?.city);
+    if(!st?.city || !st.clock)return;
+    const wx=document.getElementById('weather-label');
+    if(wx) {wx.textContent=st.env.climate?weatherText(st.env.climate):`Ручная погода: ${WEATHER_NAMES[st.env.weather]||st.env.weather}`;wx.title='Климатическая симуляция, не прогноз. Тропо: высокая влажность + резкая смена фронта, +30–60% расчётной дальности; старые стандарты и низкие диапазоны чувствительнее. Рельеф и потери от осадков сохраняются.';}
+    const c=st.clock,label=formatClock(c),pause=box.querySelector('[data-clock="pause"]');
+    document.getElementById('clock-label').textContent=label;
+    document.getElementById('clock-label').dateTime=new Date(c.timeMs).toISOString();
+    document.getElementById('clock-mode').textContent=st.retro?'Ретро':'Владивосток';
+    document.getElementById('clock-status').textContent=c.paused?'Ⅱ Пауза':blocked?'Ⅱ Автопауза':CLOCK_SPEED_TEXT[c.speed];
+    pause.textContent=c.paused?'▶':'Ⅱ';pause.setAttribute('aria-pressed',String(c.paused));
+    pause.setAttribute('aria-label',c.paused?'Продолжить время':'Пауза');
+    box.querySelector('[data-clock="speed"]').textContent=`${c.speed}${c.speed===5?' · Макс':''}`;
+    box.querySelector('[data-clock="speed"]').title=`Скорость ${c.speed}: ${CLOCK_SPEED_TEXT[c.speed]}. Нажмите для переключения.`;
+    box.querySelector('[data-clock="slower"]').disabled=c.speed===1;
+    box.querySelector('[data-clock="faster"]').disabled=c.speed===5;
   }
 
   _syncAudioButtons() {
@@ -7490,6 +7830,8 @@ class Game {
 
   startMission(id, { silent = false, formatId = null, preset = 'pair', retro = false, city = false } = {}) {
     if ((city || retro) && !this._requireTraining()) return;
+    this.autoSave();
+    this._saveGameClock();
     if (this.state?.city) this.cityTerrain.clearCoverage();
     if (city && !this.cityTerrain) this.cityTerrain = new CityTerrain();
     this.terrain = city ? this.cityTerrain : this.trainingTerrain;
@@ -7528,6 +7870,8 @@ class Game {
       elapsed: 0, extraSpent: 0, hintsUsed: 0, finished: false,
       coachMsg: mission.coach,
     };
+    this.state.clock = city ? createClock(retro,storage.get(clockKey(retro),null)) : null;
+    this.clockSaveTimer=0;this.lastFrame=0;this._updateWeather(true);this._syncGameClock();
     document.getElementById('app').dataset.mobileDock = 'center';
     document.getElementById('center-stage').classList.toggle('regional', city);
     const rd = document.getElementById('right-dock'), ld = document.getElementById('left-dock');
@@ -7900,7 +8244,7 @@ class Game {
     const trafficPct = Math.round((st.env.trafficScale || 1) * 100);
     const activeFx = [];
     if (trafficPct !== 100) activeFx.push(`трафик ${trafficPct}%`);
-    if (st.env.weather && st.env.weather !== 'clear') activeFx.push(st.env.weather === 'rain' ? 'дождь' : 'мокрый снег');
+    if (st.env.weather && st.env.weather !== 'clear') activeFx.push(WEATHER_NAMES[st.env.weather] || st.env.weather);
     if (st.env.repeater && st.env.repeater.active) activeFx.push(`репитер ${st.env.repeater.freqMHz || 1800} МГц`);
     if (st.env.crane && st.env.crane.active) activeFx.push('кран в створе РРЛ');
     if (st.env.mainsFail && st.env.mainsFail.active) activeFx.push('узел на АКБ');
@@ -8638,6 +8982,7 @@ class Game {
           <button class="tool-btn ${st.overlay === 'terrain' ? 'active' : ''}" data-ov="terrain">Рельеф</button>
         </div>
         ${st.missionId !== 'm1' ? `<div class="tool-group">
+          ${st.city ? `<button class="tool-btn ${!st.weatherManual?'active':''}" data-weather-auto title="Погода по игровому календарю">Авто</button>` : ''}
           <button class="tool-btn wx-btn ${wx === 'clear' ? 'active' : ''}" data-wx="clear" title="Ясно" aria-label="Ясно"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="3"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6L13 13M13 3l-1.4 1.4M4.4 11.6L3 13"/></svg></button>
           <button class="tool-btn wx-btn ${wx === 'rain' ? 'active' : ''}" data-wx="rain" title="Дождь · мокрая листва" aria-label="Дождь"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 9.5h8a2.5 2.5 0 0 0 0-5A3.5 3.5 0 0 0 5.3 5 2.3 2.3 0 0 0 4 9.5Z"/><path d="M5 11.5 4.3 13M8.5 11.5l-.7 1.5M12 11.5l-.7 1.5"/></svg></button>
           <button class="tool-btn wx-btn ${wx === 'wetsnow' ? 'active' : ''}" data-wx="wetsnow" title="Мокрый снег · сильнее на 5G" aria-label="Мокрый снег"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 9h8a2.5 2.5 0 0 0 0-5A3.5 3.5 0 0 0 5.3 4.5 2.3 2.3 0 0 0 4 9Z"/><path d="M5 11v2M8 11v2M11 11v2M4.4 12h1.2M7.4 12h1.2M10.4 12h1.2"/></svg></button>
@@ -8645,7 +8990,9 @@ class Game {
       box.querySelectorAll('[data-map-zoom]').forEach(b => b.addEventListener('click', () => { const r = this.canvas.getBoundingClientRect(); const action = b.dataset.mapZoom; if (action === 'city') this.mapView.showCity(); else if (action === 'reset') this.mapView.resetView(); else this.mapView.zoomAt(action === 'in' ? 1.5 : 1 / 1.5, r.width / 2, r.height / 2); this._cardPosKey = ''; this.renderMapCard(); }));
       box.querySelectorAll('[data-t]').forEach(b => b.addEventListener('click', () => { this.setMapTool(b.dataset.t); if (st.city) this.renderTools(); }));
       box.querySelectorAll('[data-ov]').forEach(b => b.addEventListener('click', () => { st.overlay = b.dataset.ov; this.renderToolbar(); }));
+      box.querySelector('[data-weather-auto]')?.addEventListener('click',()=>{st.weatherManual=false;this._updateWeather(true);});
       box.querySelectorAll('[data-wx]').forEach(b => b.addEventListener('click', () => {
+        if(st.city){st.weatherManual=true;delete st.env.climate;}
         st.env.weather = b.dataset.wx;
         this._markSandbox('weather');
         this.log(`Погода: ${b.dataset.wx === 'clear' ? 'ясно' : (b.dataset.wx === 'rain' ? 'дождь' : 'мокрый снег')}`, 'radio');
@@ -10038,8 +10385,20 @@ class Game {
     const st = this.state;
     if (!st) return;
     const startOpen = !!(this.startScreen && this.startScreen.isOpen);
-    const paused = isModalOpen() || st.finished || startOpen;
+    const blocked = isModalOpen() || st.finished || startOpen || document.hidden;
+    const paused = blocked || !!(st.city && st.clock?.paused);
+    const gameHours = st.city ? advanceClock(st.clock,dt,blocked) : 0;
+    const simDt = st.city ? gameHours * 2 : dt;
+    const sceneTime = st.city ? st.elapsed : tSec;
+    this._updateWeather();
+    this._syncGameClock(blocked);
+    this.clockSaveTimer = (this.clockSaveTimer || 0) + dt;
+    if (this.clockSaveTimer >= 2) {this.clockSaveTimer=0;this._saveGameClock();}
 
+    if(!startOpen && !this._restoring) {
+      this.sessionSaveTimer=(this.sessionSaveTimer||0)+dt;
+      if(this.sessionSaveTimer>=180){this.sessionSaveTimer=0;this.autoSave();}
+    }
     if (startOpen) {
       this.startScreen.update(dt, tSec);
       this.meterTimer += dt;
@@ -10051,7 +10410,7 @@ class Game {
     }
 
     if (!paused) {
-      st.elapsed += dt;
+      st.elapsed += simDt;
       // Battery drain: compressed clock (~3.7 h over ~3.5 min), clamped >= 8% in M3 so no soft-lock.
       if (st.env.mainsFail && st.env.mainsFail.active) {
         const targets = st.stations.filter(s => (st.env.mainsFail.targetId ? s.id === st.env.mainsFail.targetId : (st.env.mainsFail.targetPad ? s.padId === st.env.mainsFail.targetPad : true)));
@@ -10059,7 +10418,7 @@ class Game {
         for (const s of targets) {
           const minPct = st.missionId === 'm3' ? 8 : 0;
           const before = s.batteryPct;
-          s.batteryPct = Math.max(minPct, s.batteryPct - dt * (100 / 210));
+          s.batteryPct = Math.max(minPct, s.batteryPct - simDt * (100 / 210));
           s.onBattery = true;
           if (Math.floor(before / 10) !== Math.floor(s.batteryPct / 10)) crossedStep = true;
           if (before > 0 && s.batteryPct <= 0) crossedZero = true;
@@ -10069,9 +10428,9 @@ class Game {
       }
       // Crane boom cycle in M3 case 2 / sandbox
       if (st.env.crane && st.env.crane.active) {
-        if (st.craneHoldUp > 0) st.craneHoldUp = Math.max(0, st.craneHoldUp - dt);
+        if (st.craneHoldUp > 0) st.craneHoldUp = Math.max(0, st.craneHoldUp - simDt);
         const stopped = st.missionId === 'm3' && st.caseState.craneStopped;
-        const up = stopped ? false : (st.craneHoldUp > 0 ? true : (Math.sin(tSec * 1.05) > -0.15));
+        const up = stopped ? false : (st.craneHoldUp > 0 ? true : (Math.sin(sceneTime * 1.05) > -0.15));
         if (up !== st.env.crane.boomUp) {
           st.env.crane.boomUp = up;
           if (st.missionId === 'm3' && st.caseState.index === 1) {
@@ -10082,9 +10441,9 @@ class Game {
       }
     }
 
-    this.spectrum.update(dt, tSec);
+    if (!paused) this.spectrum.update(dt, sceneTime);
     const accent = '#e8edf2';
-    this.spectrum.draw(this.miniCanvas, { large: false, tSec, accent, paused: false });
+    this.spectrum.draw(this.miniCanvas, { large: false, tSec: sceneTime, accent, paused });
 
     // Resize & draw main scene
     const rect = this.canvas.getBoundingClientRect();
@@ -10096,16 +10455,16 @@ class Game {
     const ctx = this.canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (st.stage === 'map') {
-      this.mapView.draw(ctx, w, h, st, tSec);
+      this.mapView.draw(ctx, w, h, st, sceneTime);
       const anchor = st.evalRes && st.evalRes.stations.find(o => o.id === st.selectedBsId);
       const key = `${w}x${h}|${st.mapCardOpen ? 1 : 0}|${anchor ? `${anchor.id}:${anchor.x.toFixed(3)}:${anchor.y.toFixed(3)}` : 'none'}`;
       if (key !== this._cardPosKey) { this._cardPosKey = key; positionMapStationCard(this); }
     }
-    else if (st.stage === 'mast') this.mastView.draw(ctx, w, h, st, tSec);
-    else if (st.stage === 'sdr') this.spectrum.draw(this.canvas, { large: true, tSec, accent, paused });
+    else if (st.stage === 'mast') this.mastView.draw(ctx, w, h, st, sceneTime);
+    else if (st.stage === 'sdr') this.spectrum.draw(this.canvas, { large: true, tSec: sceneTime, accent, paused });
     else if (st.stage === 'profile') {
-      if (st.instrument === 'otdr') drawOtdrView(ctx, w, h, st, tSec);
-      else drawProfileView(ctx, w, h, this.terrain, st, tSec);
+      if (st.instrument === 'otdr') drawOtdrView(ctx, w, h, st, sceneTime);
+      else drawProfileView(ctx, w, h, this.terrain, st, sceneTime);
     }
 
     this.meterTimer += dt;
@@ -10179,6 +10538,9 @@ return __exports;
 });
 
 function __load(rel){ const v = __cache[rel]; return typeof v === 'function' ? (__cache[rel] = v()) : v; }
+__load("saves.js");
+__load("weather.js");
+__load("clock.js");
 __load("city-map-data.js");
 __load("city-elevation-data.js");
 __load("utils.js");

@@ -1,8 +1,11 @@
+import {autoSlot,makeSnapshot,validSnapshot,restoreState,readSaves,writeSave} from './saves.js';
+import { weatherAt, weatherText, WEATHER_NAMES } from './weather.js';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
 // Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
 
 // Main game controller: three guided shifts + sandbox, minimal controls outside, real RF inside.
+import { createClock, advanceClock, formatClock, clockKey, CLOCK_SPEED_TEXT } from './clock.js';
 import { RETRO_STAGES, retroGoalDone } from './retro.js';
 import { STREET_TOWNS, readStreetCache, downloadTownStreets } from './streets.js';
 import { routeStats, loadTelephoneRoutes, validRoutePoint } from './telephone.js';
@@ -107,7 +110,7 @@ function refreshCityMeasurement(game) {
   const altitude = Math.round(game.terrain.height(point.x, point.y));
   if (!link) { game.say(`Замер · высота ${altitude} м. Станций пока нет — сигнала нет.`); return; }
   const name = st.stations.find(s => s.id === link.bsId).name;
-  game.say(`Замер · ${altitude} м. Лучшая БС: ${name} · ${link.rsrp.toFixed(1)} dBm · SINR ${sinr.toFixed(1)} дБ. ${link.los ? 'Прямая видимость' : 'Радиотень'} · над водой ${(link.waterKm || 0).toFixed(2)} км · потери на рельефе ${link.diffLoss.toFixed(1)} дБ.`);
+  game.say(`Замер · ${altitude} м. Лучшая БС: ${name} · ${link.rsrp.toFixed(1)} dBm · SINR ${sinr.toFixed(1)} дБ. ${link.los ? 'Прямая видимость' : 'Радиотень'} · над водой ${(link.waterKm || 0).toFixed(2)} км · потери на рельефе ${link.diffLoss.toFixed(1)} дБ.${link.tropoGain>0?` Тропопрохождение: +${Math.round((link.rangeFactor-1)*100)}% расчётной дальности · +${link.tropoGain.toFixed(1)} дБ.`:''}`);
 }
 
 export class Game {
@@ -276,6 +279,7 @@ export class Game {
   }
 
   showStartScreen() {
+    this.autoSave();
     if (this.startScreen) this.startScreen.open({ initial: false });
   }
 
@@ -339,6 +343,7 @@ export class Game {
       else if (a === 'open-retro') this.openRetro();
       else if (a === 'open-city') this.openCity();
       else if (a === 'open-start') this.showStartScreen();
+      else if (a === 'open-saves') this.openSaves();
       else if (a === 'open-help') showHelp();
       else if (a === 'open-training') showTraining(this);
       else if (a === 'open-career') showCareer();
@@ -412,13 +417,22 @@ export class Game {
       if (next === 'left' && this.state.stage === 'sdr') this.setStage('map');
     }));
 
+    document.querySelectorAll('[data-clock]').forEach(b=>b.addEventListener('click',()=>this._clockAction(b.dataset.clock)));
+    window.addEventListener('pagehide',()=>{this._saveGameClock();this.autoSave();});
+    document.addEventListener('visibilitychange',()=>{this.lastFrame=0;this._saveGameClock();if(document.hidden)this.autoSave();});
     document.addEventListener('keydown', e => {
-      if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+      if (e.target && (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable)) return;
       if (this.startScreen && this.startScreen.isOpen) {
         if (isModalOpen()) return;
         if (e.key === 'Enter') { e.preventDefault(); this.startScreen.startPath(); }
         else if (e.key === 'Escape') { e.preventDefault(); this.startScreen.close(); }
         return;
+      }
+      if (this.state?.city && !isModalOpen() && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const action = e.code==='Space' || e.key===' ' ? 'pause' : ['+','=','Add'].includes(e.key) ? 'faster' : ['-','−','Subtract'].includes(e.key) ? 'slower' : null;
+        if(action) {
+          e.preventDefault();if(!e.repeat)this._clockAction(action);return;
+        }
       }
       if (e.key === 'Escape' && !isModalOpen() && this.state?.mapTool === 'phone') {
         e.preventDefault(); this.setMapTool('place'); this.renderTools(); return;
@@ -441,6 +455,123 @@ export class Game {
         if (tab) this.setStage(tab.id);
       }
     });
+  }
+
+  saveSession(slot,{silent=false}={}) {
+    if(!this.state || this._restoring)return false;
+    try {
+      writeSave(slot,makeSnapshot(this));
+      this.lastSessionSave=new Date().toLocaleTimeString();
+      if(!silent)toast('Игра сохранена','ok');
+      return true;
+    } catch(error) {
+      if(!silent || !this._saveErrorShown)toast('Не удалось сохранить игру','err','Хранилище сайта недоступно или переполнено. Предыдущие слоты не изменены.');
+      this._saveErrorShown=true;return false;
+    }
+  }
+
+  autoSave() {
+    if(this._restoring || !this.state || this.startScreen?.isOpen)return;
+    this.saveSession(autoSlot(this.state),{silent:true});
+  }
+
+  loadSession(slot) {
+    const snapshot=readSaves()[slot];
+    if(!validSnapshot(snapshot))return toast('Сохранение повреждено или несовместимо','err');
+    // Preserve the outgoing game before replacing it; read the incoming snapshot first.
+    this.autoSave();
+    try {
+      const restored=restoreState(snapshot);
+      for(const [id,result] of Object.entries(snapshot.progress||{})) {
+        if(['m1','m2','m3'].includes(id) && Number.isFinite(result?.stars) && result.stars>(this.progress[id]?.stars||0))this.progress[id]=result;
+      }
+      storage.set('efir_progress_v1',this.progress);
+      if(restored.city && !this._trainingComplete())return toast('Для регионального сохранения нужно завершить обучение','warn');
+      this._restoring=true;
+      this.startMission(restored.missionId,{city:!!restored.city,retro:!!restored.retro,silent:true,preset:'empty'});
+      const mission=this.state.mission;
+      this.state={...this.state,...restored,mission,evalRes:null,cityMeasurement:null};
+      this.bsCounter=snapshot.bsCounter||this.state.stations.length;
+      if(this.state.city)this.state.clock=createClock(this.state.retro,this.state.clock);
+      this._buildSdrBands();
+      const camera=snapshot.camera;
+      if(camera?.center&&Number.isFinite(camera.center.x)&&Number.isFinite(camera.center.y))this.mapView.center={...camera.center};
+      if(Number.isFinite(camera?.zoom))this.mapView.zoom=clamp(camera.zoom,this.mapView.minZoom,12);
+      const radio=snapshot.spectrum;
+      if(Number.isFinite(radio?.center)&&Number.isFinite(radio?.span)&&Number.isFinite(radio?.vfo))this.spectrum.resetView(radio.center,radio.span,radio.vfo);
+      this._updateWeather(true);this.recompute();this.renderAll();this._syncGameClock();
+      this._saveGameClock();this.lastFrame=0;this.sessionSaveTimer=0;
+      closeModal();toast('Сохранение загружено','ok');
+    } catch(error) {toast('Не удалось загрузить сохранение','err');}
+    finally {this._restoring=false;}
+  }
+
+  openSaves() {
+    const saves=readSaves(),manual=['slot-1','slot-2','slot-3'];
+    const slots=[...manual,...Object.keys(saves).filter(k=>k.startsWith('auto-')).sort()];
+    openModal({title:'Сохранения',sub:'Локально в этом браузере · автосохранение каждые 3 минуты игры',
+      html:`<p class="dim">Сохраняются текущая смена, сеть, дата, погода и камера. Ручные слоты не перезаписываются автоматически. Очистка данных сайта удалит сохранения.</p>${slots.map(slot=>{
+        const s=saves[slot],valid=validSnapshot(s),st=s?.state;
+        const name=manual.includes(slot)?`Слот ${slot.at(-1)}`:'Авто · '+(st?.city?(st.retro?'Ретро':'Владивосток'):st?.missionId||'смена');
+        return `<section class="save-row"><b>${escapeHtml(name)}</b><small class="dim">${valid?escapeHtml(new Date(s.savedAt).toLocaleString())+' · '+(st.city?(st.retro?'Ретро':'Владивосток'):escapeHtml(st.missionId))+' · БС: '+st.stations.length:'Пусто или несовместимо'}</small><div>${manual.includes(slot)?`<button class="btn btn-small" data-session-save="${slot}">${valid?'Перезаписать':'Сохранить'}</button>`:''} <button class="btn btn-small" data-session-load="${slot}" ${!valid?'disabled':''}>Загрузить</button></div></section>`;
+      }).join('')}`,
+      onMount:root=>{
+        root.querySelectorAll('[data-session-save]').forEach(b=>b.onclick=()=>{
+          const slot=b.dataset.sessionSave;
+          if(validSnapshot(saves[slot]))openModal({title:'Перезаписать слот?',html:'Предыдущее ручное сохранение будет заменено.',actions:[{label:'Отмена',onClick:()=>this.openSaves()},{label:'Перезаписать',onClick:()=>{this.saveSession(slot);this.openSaves();}}]});
+          else {this.saveSession(slot);this.openSaves();}
+        });
+        root.querySelectorAll('[data-session-load]').forEach(b=>b.onclick=()=>openModal({title:'Загрузить сохранение?',html:'Текущая игра будет заменена. Активная игра сначала попадёт в автосохранение.',actions:[{label:'Отмена',onClick:()=>this.openSaves()},{label:'Загрузить',onClick:()=>this.loadSession(b.dataset.sessionLoad)}]}));
+      }});
+  }
+
+  _updateWeather(force=false) {
+    const st=this.state;
+    if(!st?.city || !st.clock || st.weatherManual)return;
+    const climate=weatherAt(st.clock.timeMs);
+    if(!force && st.env.climate?.key===climate.key)return;
+    st.env.climate=climate; st.env.weather=climate.kind;
+    if(st.evalRes) {this.recompute({keepTools:true});this.renderToolbar();}
+    this._syncGameClock();
+  }
+
+  _saveGameClock() {
+    const st=this.state;
+    if (st?.city && st.clock) storage.set(clockKey(st.retro),st.clock);
+  }
+
+  _clockAction(action) {
+    const clock=this.state?.city && this.state.clock;
+    if (!clock) return;
+    if (action==='help') {
+      toast('Скорости: 1 — 2 с/час; 2 — 0,5 с/час; 3 — 0,2 с/час; 4 — 0,1 с/час; 5 — без задержки, час за кадр.', 'info', 'Пробел — пауза/пуск; + и − — скорость. На паузе можно планировать сеть. Календарь не открывает технологии: для этого проходите этапы.');
+      return;
+    }
+    if (action==='pause') clock.paused=!clock.paused;
+    else if (action==='faster') clock.speed=Math.min(5,clock.speed+1);
+    else if (action==='slower') clock.speed=Math.max(1,clock.speed-1);
+    else if (action==='speed') clock.speed=clock.speed%5+1;
+    this._saveGameClock(); this._syncGameClock();
+  }
+
+  _syncGameClock(blocked=false) {
+    const st=this.state,box=document.getElementById('game-clock');
+    if(!box)return;
+    box.classList.toggle('hidden',!st?.city);
+    if(!st?.city || !st.clock)return;
+    const wx=document.getElementById('weather-label');
+    if(wx) {wx.textContent=st.env.climate?weatherText(st.env.climate):`Ручная погода: ${WEATHER_NAMES[st.env.weather]||st.env.weather}`;wx.title='Климатическая симуляция, не прогноз. Тропо: высокая влажность + резкая смена фронта, +30–60% расчётной дальности; старые стандарты и низкие диапазоны чувствительнее. Рельеф и потери от осадков сохраняются.';}
+    const c=st.clock,label=formatClock(c),pause=box.querySelector('[data-clock="pause"]');
+    document.getElementById('clock-label').textContent=label;
+    document.getElementById('clock-label').dateTime=new Date(c.timeMs).toISOString();
+    document.getElementById('clock-mode').textContent=st.retro?'Ретро':'Владивосток';
+    document.getElementById('clock-status').textContent=c.paused?'Ⅱ Пауза':blocked?'Ⅱ Автопауза':CLOCK_SPEED_TEXT[c.speed];
+    pause.textContent=c.paused?'▶':'Ⅱ';pause.setAttribute('aria-pressed',String(c.paused));
+    pause.setAttribute('aria-label',c.paused?'Продолжить время':'Пауза');
+    box.querySelector('[data-clock="speed"]').textContent=`${c.speed}${c.speed===5?' · Макс':''}`;
+    box.querySelector('[data-clock="speed"]').title=`Скорость ${c.speed}: ${CLOCK_SPEED_TEXT[c.speed]}. Нажмите для переключения.`;
+    box.querySelector('[data-clock="slower"]').disabled=c.speed===1;
+    box.querySelector('[data-clock="faster"]').disabled=c.speed===5;
   }
 
   _syncAudioButtons() {
@@ -616,6 +747,8 @@ export class Game {
 
   startMission(id, { silent = false, formatId = null, preset = 'pair', retro = false, city = false } = {}) {
     if ((city || retro) && !this._requireTraining()) return;
+    this.autoSave();
+    this._saveGameClock();
     if (this.state?.city) this.cityTerrain.clearCoverage();
     if (city && !this.cityTerrain) this.cityTerrain = new CityTerrain();
     this.terrain = city ? this.cityTerrain : this.trainingTerrain;
@@ -654,6 +787,8 @@ export class Game {
       elapsed: 0, extraSpent: 0, hintsUsed: 0, finished: false,
       coachMsg: mission.coach,
     };
+    this.state.clock = city ? createClock(retro,storage.get(clockKey(retro),null)) : null;
+    this.clockSaveTimer=0;this.lastFrame=0;this._updateWeather(true);this._syncGameClock();
     document.getElementById('app').dataset.mobileDock = 'center';
     document.getElementById('center-stage').classList.toggle('regional', city);
     const rd = document.getElementById('right-dock'), ld = document.getElementById('left-dock');
@@ -1026,7 +1161,7 @@ export class Game {
     const trafficPct = Math.round((st.env.trafficScale || 1) * 100);
     const activeFx = [];
     if (trafficPct !== 100) activeFx.push(`трафик ${trafficPct}%`);
-    if (st.env.weather && st.env.weather !== 'clear') activeFx.push(st.env.weather === 'rain' ? 'дождь' : 'мокрый снег');
+    if (st.env.weather && st.env.weather !== 'clear') activeFx.push(WEATHER_NAMES[st.env.weather] || st.env.weather);
     if (st.env.repeater && st.env.repeater.active) activeFx.push(`репитер ${st.env.repeater.freqMHz || 1800} МГц`);
     if (st.env.crane && st.env.crane.active) activeFx.push('кран в створе РРЛ');
     if (st.env.mainsFail && st.env.mainsFail.active) activeFx.push('узел на АКБ');
@@ -1764,6 +1899,7 @@ export class Game {
           <button class="tool-btn ${st.overlay === 'terrain' ? 'active' : ''}" data-ov="terrain">Рельеф</button>
         </div>
         ${st.missionId !== 'm1' ? `<div class="tool-group">
+          ${st.city ? `<button class="tool-btn ${!st.weatherManual?'active':''}" data-weather-auto title="Погода по игровому календарю">Авто</button>` : ''}
           <button class="tool-btn wx-btn ${wx === 'clear' ? 'active' : ''}" data-wx="clear" title="Ясно" aria-label="Ясно"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="3"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6L13 13M13 3l-1.4 1.4M4.4 11.6L3 13"/></svg></button>
           <button class="tool-btn wx-btn ${wx === 'rain' ? 'active' : ''}" data-wx="rain" title="Дождь · мокрая листва" aria-label="Дождь"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 9.5h8a2.5 2.5 0 0 0 0-5A3.5 3.5 0 0 0 5.3 5 2.3 2.3 0 0 0 4 9.5Z"/><path d="M5 11.5 4.3 13M8.5 11.5l-.7 1.5M12 11.5l-.7 1.5"/></svg></button>
           <button class="tool-btn wx-btn ${wx === 'wetsnow' ? 'active' : ''}" data-wx="wetsnow" title="Мокрый снег · сильнее на 5G" aria-label="Мокрый снег"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 9h8a2.5 2.5 0 0 0 0-5A3.5 3.5 0 0 0 5.3 4.5 2.3 2.3 0 0 0 4 9Z"/><path d="M5 11v2M8 11v2M11 11v2M4.4 12h1.2M7.4 12h1.2M10.4 12h1.2"/></svg></button>
@@ -1771,7 +1907,9 @@ export class Game {
       box.querySelectorAll('[data-map-zoom]').forEach(b => b.addEventListener('click', () => { const r = this.canvas.getBoundingClientRect(); const action = b.dataset.mapZoom; if (action === 'city') this.mapView.showCity(); else if (action === 'reset') this.mapView.resetView(); else this.mapView.zoomAt(action === 'in' ? 1.5 : 1 / 1.5, r.width / 2, r.height / 2); this._cardPosKey = ''; this.renderMapCard(); }));
       box.querySelectorAll('[data-t]').forEach(b => b.addEventListener('click', () => { this.setMapTool(b.dataset.t); if (st.city) this.renderTools(); }));
       box.querySelectorAll('[data-ov]').forEach(b => b.addEventListener('click', () => { st.overlay = b.dataset.ov; this.renderToolbar(); }));
+      box.querySelector('[data-weather-auto]')?.addEventListener('click',()=>{st.weatherManual=false;this._updateWeather(true);});
       box.querySelectorAll('[data-wx]').forEach(b => b.addEventListener('click', () => {
+        if(st.city){st.weatherManual=true;delete st.env.climate;}
         st.env.weather = b.dataset.wx;
         this._markSandbox('weather');
         this.log(`Погода: ${b.dataset.wx === 'clear' ? 'ясно' : (b.dataset.wx === 'rain' ? 'дождь' : 'мокрый снег')}`, 'radio');
@@ -3164,8 +3302,20 @@ export class Game {
     const st = this.state;
     if (!st) return;
     const startOpen = !!(this.startScreen && this.startScreen.isOpen);
-    const paused = isModalOpen() || st.finished || startOpen;
+    const blocked = isModalOpen() || st.finished || startOpen || document.hidden;
+    const paused = blocked || !!(st.city && st.clock?.paused);
+    const gameHours = st.city ? advanceClock(st.clock,dt,blocked) : 0;
+    const simDt = st.city ? gameHours * 2 : dt;
+    const sceneTime = st.city ? st.elapsed : tSec;
+    this._updateWeather();
+    this._syncGameClock(blocked);
+    this.clockSaveTimer = (this.clockSaveTimer || 0) + dt;
+    if (this.clockSaveTimer >= 2) {this.clockSaveTimer=0;this._saveGameClock();}
 
+    if(!startOpen && !this._restoring) {
+      this.sessionSaveTimer=(this.sessionSaveTimer||0)+dt;
+      if(this.sessionSaveTimer>=180){this.sessionSaveTimer=0;this.autoSave();}
+    }
     if (startOpen) {
       this.startScreen.update(dt, tSec);
       this.meterTimer += dt;
@@ -3177,7 +3327,7 @@ export class Game {
     }
 
     if (!paused) {
-      st.elapsed += dt;
+      st.elapsed += simDt;
       // Battery drain: compressed clock (~3.7 h over ~3.5 min), clamped >= 8% in M3 so no soft-lock.
       if (st.env.mainsFail && st.env.mainsFail.active) {
         const targets = st.stations.filter(s => (st.env.mainsFail.targetId ? s.id === st.env.mainsFail.targetId : (st.env.mainsFail.targetPad ? s.padId === st.env.mainsFail.targetPad : true)));
@@ -3185,7 +3335,7 @@ export class Game {
         for (const s of targets) {
           const minPct = st.missionId === 'm3' ? 8 : 0;
           const before = s.batteryPct;
-          s.batteryPct = Math.max(minPct, s.batteryPct - dt * (100 / 210));
+          s.batteryPct = Math.max(minPct, s.batteryPct - simDt * (100 / 210));
           s.onBattery = true;
           if (Math.floor(before / 10) !== Math.floor(s.batteryPct / 10)) crossedStep = true;
           if (before > 0 && s.batteryPct <= 0) crossedZero = true;
@@ -3195,9 +3345,9 @@ export class Game {
       }
       // Crane boom cycle in M3 case 2 / sandbox
       if (st.env.crane && st.env.crane.active) {
-        if (st.craneHoldUp > 0) st.craneHoldUp = Math.max(0, st.craneHoldUp - dt);
+        if (st.craneHoldUp > 0) st.craneHoldUp = Math.max(0, st.craneHoldUp - simDt);
         const stopped = st.missionId === 'm3' && st.caseState.craneStopped;
-        const up = stopped ? false : (st.craneHoldUp > 0 ? true : (Math.sin(tSec * 1.05) > -0.15));
+        const up = stopped ? false : (st.craneHoldUp > 0 ? true : (Math.sin(sceneTime * 1.05) > -0.15));
         if (up !== st.env.crane.boomUp) {
           st.env.crane.boomUp = up;
           if (st.missionId === 'm3' && st.caseState.index === 1) {
@@ -3208,9 +3358,9 @@ export class Game {
       }
     }
 
-    this.spectrum.update(dt, tSec);
+    if (!paused) this.spectrum.update(dt, sceneTime);
     const accent = '#e8edf2';
-    this.spectrum.draw(this.miniCanvas, { large: false, tSec, accent, paused: false });
+    this.spectrum.draw(this.miniCanvas, { large: false, tSec: sceneTime, accent, paused });
 
     // Resize & draw main scene
     const rect = this.canvas.getBoundingClientRect();
@@ -3222,16 +3372,16 @@ export class Game {
     const ctx = this.canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (st.stage === 'map') {
-      this.mapView.draw(ctx, w, h, st, tSec);
+      this.mapView.draw(ctx, w, h, st, sceneTime);
       const anchor = st.evalRes && st.evalRes.stations.find(o => o.id === st.selectedBsId);
       const key = `${w}x${h}|${st.mapCardOpen ? 1 : 0}|${anchor ? `${anchor.id}:${anchor.x.toFixed(3)}:${anchor.y.toFixed(3)}` : 'none'}`;
       if (key !== this._cardPosKey) { this._cardPosKey = key; positionMapStationCard(this); }
     }
-    else if (st.stage === 'mast') this.mastView.draw(ctx, w, h, st, tSec);
-    else if (st.stage === 'sdr') this.spectrum.draw(this.canvas, { large: true, tSec, accent, paused });
+    else if (st.stage === 'mast') this.mastView.draw(ctx, w, h, st, sceneTime);
+    else if (st.stage === 'sdr') this.spectrum.draw(this.canvas, { large: true, tSec: sceneTime, accent, paused });
     else if (st.stage === 'profile') {
-      if (st.instrument === 'otdr') drawOtdrView(ctx, w, h, st, tSec);
-      else drawProfileView(ctx, w, h, this.terrain, st, tSec);
+      if (st.instrument === 'otdr') drawOtdrView(ctx, w, h, st, sceneTime);
+      else drawProfileView(ctx, w, h, this.terrain, st, sceneTime);
     }
 
     this.meterTimer += dt;

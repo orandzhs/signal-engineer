@@ -824,3 +824,24 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .stat small { font-size: 8.5px; }
   .bottom-bar { padding: 7px 9px; }
 }
+
+/* Regional simulation clock: always visible, including narrow mobile screens. */
+.game-clock { flex: 0 0 auto; display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 7px; padding: 4px 10px; background: #11161c; border-bottom: 1px solid var(--line); font-size: 11px; }
+.game-clock #clock-label { display: inline; white-space: nowrap; font-size: 12px; color: #e8edf2; }
+.clock-controls { display: flex; gap: 3px; }
+.clock-controls .icon-btn { min-width: 31px; padding: 3px 7px; }
+#clock-status { min-width: 84px; text-align: right; }
+@media (max-width:560px) {
+  .game-clock { justify-content: space-between; gap: 3px; padding: 3px 6px; }
+  #clock-mode { display: none; }
+  .game-clock #clock-label { font-size: 10px; }
+  #clock-status { min-width: 0; font-size: 10px; }
+  .clock-controls { gap: 2px; }
+  .clock-controls .icon-btn { min-width: 28px; min-height: 30px; padding: 3px 5px; font-size: 10px; }
+}
+
+#weather-label { margin-right: auto; font-size: 11px; color: #b7ccd9; }
+@media(max-width:800px) { #weather-label { flex-basis:100%; font-size:10px; } }
+
+.save-row { border-top:1px solid var(--line); padding:12px 0; display:grid; gap:7px; }
+.save-row > div { display:flex; flex-wrap:wrap; gap:6px; }
