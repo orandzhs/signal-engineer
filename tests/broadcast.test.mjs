@@ -43,3 +43,27 @@ assert.equal(omni.rsrp,terrain.linkAt(directional,north,{}).rsrp);
 directional.tilt=20;assert.notEqual(terrain.linkAt(directional,north,{}).gv,omni.gv);
 directional.mastH=500;assert.ok(Number.isFinite(terrain.linkAt(directional,north,{}).rsrp));
 assert.equal(formatFor(directional).omni,true);
+const {TV_BANDS,tvBandFor,broadcastFrequencyAllowed}=await import('../src/broadcast.js');
+assert.equal(TV_BANDS.length,3);
+for(const f of BROADCAST_FORMATS.filter(f=>f.service==='tv')) {
+ for(const freq of [59.25,200,650])assert.equal(broadcastFrequencyAllowed(f,freq),true);
+ for(const freq of [30,100,300,800,NaN])assert.equal(broadcastFrequencyAllowed(f,freq),false);
+}
+assert.equal(tvBandFor(59.25).id,'vhf1');assert.equal(tvBandFor(200).id,'vhf3');
+assert.equal(formatFor({formatId:'bc-secam',freqMHz:59.25}).max,66);
+assert.equal(formatFor({formatId:'bc-dvbt2',freqMHz:200}).min,174);
+const vhf={...directional,formatId:'bc-dvbt2',freqMHz:200,powerDbm:60};
+assert.equal(terrain.linkAt(vhf,north,{}).freqMHz,200);
+assert.equal(formatFor(vhf).rxMHz,200);
+// A weak-signal halo exists beyond the original MW calculation circle.
+const {CITY_BOUNDS,CITY_NX,CITY_STEP}=await import('../src/city.js');
+assert.ok(terrain.fields.get(s).cells.some(c=>{
+ const x=CITY_BOUNDS.minX+(c.idx%CITY_NX+.5)*CITY_STEP;
+ const y=CITY_BOUNDS.minY+(Math.floor(c.idx/CITY_NX)+.5)*CITY_STEP;
+ return Math.hypot(x-s.x,y-s.y)>35*1.6;
+}));
+const {regionalHeatColor}=await import('../src/mapview.js');
+const weakCell={rsrp:-125,sinr:-10,link:{broadcast:true,minRsrp:-105,formatId:'bc-dvbt2'},broadcast:{digital:true}};
+assert.ok(regionalHeatColor(weakCell,'coverage'));
+assert.ok(regionalHeatColor(weakCell,'quality'));
+assert.equal(regionalHeatColor({...weakCell,rsrp:-140},'coverage'),null);

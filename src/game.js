@@ -1,4 +1,4 @@
-import { BROADCAST_IDS, broadcastNight } from './broadcast.js';
+import { BROADCAST_IDS, broadcastNight, TV_BANDS, broadcastFrequencyAllowed } from './broadcast.js';
 import { renderBroadcastTools } from './broadcast-ui.js';
 import { initInfrastructure, transportStatus, placeTerminalRow } from './infrastructure.js';
 import { openInfrastructure } from './infrastructure-ui.js';
@@ -137,7 +137,7 @@ export class Game {
     this.spectrum = new SpectrumEngine(() => this.getRadioScenario(), (vfo, info) => this.onVfoChange(vfo, info));
     this.spectrum.largeActiveFn = () => this.state && this.state.stage === 'sdr';
     this.progress = storage.get('efir_progress_v1', {});
-    // Monochrome Tele2 shell: all magenta/pink accents removed; optional higher contrast instead.
+    // Monochrome engineering shell: all magenta/pink accents removed; optional higher contrast instead.
     this.accentMode = 'white';
     this.contrast = storage.get('efir_contrast', 'normal') === 'high' ? 'high' : 'normal';
     this.cmap = storage.get('efir_cmap', 'graphite');
@@ -249,7 +249,7 @@ export class Game {
       if (!Number.isFinite(x) || !Number.isFinite(y) || this.terrain.isWater(x, y) || (this.state.broadcast?!BROADCAST_IDS.includes(fmt.id):retro ? !retroFormats(this.state.retroStage).includes(fmt.id) : !regionFormats(this.state.regionStage).includes(fmt.id))) continue;
       const s = this.makeStation(x, y, { formatId: fmt.id, mastH: fmt.omni && item.mastH === 6 ? 6 : item.mastH === 40 ? 40 : 30 });
       s.azimuth = Number.isFinite(item.azimuth) ? wrap360(Math.round(item.azimuth)) : 0;
-      if(this.state.broadcast){s.freqMHz=Number.isFinite(item.freqMHz)?clamp(item.freqMHz,fmt.min,fmt.max):fmt.freqMHz;s.powerDbm=Number.isFinite(item.powerDbm)?clamp(item.powerDbm,50,80):60;s.mastH=Number.isFinite(item.mastH)?clamp(item.mastH,10,600):60;s.name=item.name||`Передатчик ${s.id}`;s.tilt=Number.isFinite(item.tilt)?clamp(item.tilt,-15,20):0;s.antennaPattern=item.antennaPattern==='directional'?'directional':'omni';}
+      if(this.state.broadcast){s.freqMHz=broadcastFrequencyAllowed(fmt,item.freqMHz)?item.freqMHz:fmt.freqMHz;s.powerDbm=Number.isFinite(item.powerDbm)?clamp(item.powerDbm,50,80):60;s.mastH=Number.isFinite(item.mastH)?clamp(item.mastH,10,600):60;s.name=item.name||`Передатчик ${s.id}`;s.tilt=Number.isFinite(item.tilt)?clamp(item.tilt,-15,20):0;s.antennaPattern=item.antennaPattern==='directional'?'directional':'omni';}
       s.modulation=modulationOptions(fmt.id).includes(item.modulation)?item.modulation:'auto';
       this.state.stations.push(s);
     }
@@ -1614,7 +1614,7 @@ export class Game {
     if (!(st.broadcast?BROADCAST_IDS:st.retro ? retroFormats(st.retroStage) : regionFormats(st.regionStage)).includes(st.nextFormatId)) { toast(st.retro ? 'Формат недоступен на текущем ретро-этапе' : 'Формат недоступен на текущем этапе регионального режима', 'warn'); return; }
     const bs = this.makeStation(x, y, { formatId: st.nextFormatId, mastH: st.cityNextHeight || formatById(st.nextFormatId).defaultMast || 30, siteName: 'Городская площадка' });
     if (!st.broadcast && !st.retro && cityCostTotal(bs) > regionFunding(st.regionStage, st.regionLegacyCredit) - this.spent()) { toast('Недостаточно средств для станции', 'warn'); return; }
-    if(st.broadcast){bs.name=`Передатчик ${st.stations.length+1}`;bs.mastH=60;bs.tilt=0;bs.antennaPattern='omni';this._tuneBroadcast(bs);}
+    if(st.broadcast){if(formatFor(bs).service==='tv')bs.freqMHz=(TV_BANDS.find(b=>b.id===st.broadcastTvBand)||TV_BANDS[2]).frequency;bs.name=`Передатчик ${st.stations.length+1}`;bs.mastH=60;bs.tilt=0;bs.antennaPattern='omni';this._tuneBroadcast(bs);}
     st.stations.push(bs); st.selectedBsId = bs.id; st.measurePoint = null;
     this.recompute();
     if(st.broadcast){this.say(`${bs.name} · ${formatFor(bs).label}. Выберите «Замер» для оценки приёма.`);return;}
@@ -1953,7 +1953,7 @@ export class Game {
       const bandOptions=[...new Set(st.stations.map(s=>formatFor(s).freqMHz))].sort((a,b)=>a-b);
       if(st.mapBand && st.mapBand!=='all' && !bandOptions.includes(Number(st.mapBand)))bandOptions.push(Number(st.mapBand));
       box.innerHTML = `
-        ${st.city?`${!st.broadcast?`<button class="tool-btn" data-infrastructure>☎ Терминалы / транспорт${st.infraDraft?' · Завершить оптику':''}</button>`:''}<div class="tool-group band-filter"><label>Диапазон <select data-map-band aria-label="Диапазон карты"><option value="all">Все диапазоны</option>${bandOptions.map(f=>`<option value="${f}" ${String(st.mapBand)===String(f)?'selected':''}>${f} МГц · ${st.stations.filter(s=>formatFor(s).freqMHz===f).length} БС</option>`).join('')}</select></label><span data-band-summary>${(st.mapEval||st.evalRes)?.coveredKm2?.toFixed(2)||'0'} км² · ${(st.mapEval||st.evalRes)?.covPct||0}% суши</span></div>`:''}
+        ${st.city?`${!st.broadcast?`<button class="tool-btn" data-infrastructure>☎ Терминалы / транспорт${st.infraDraft?' · Завершить оптику':''}</button>`:''}<div class="tool-group band-filter"><label>Диапазон <select data-map-band aria-label="Диапазон карты"><option value="all">Все диапазоны</option>${bandOptions.map(f=>`<option value="${f}" ${String(st.mapBand)===String(f)?'selected':''}>${f} МГц · ${st.stations.filter(s=>formatFor(s).freqMHz===f).length} БС</option>`).join('')}</select></label><span data-band-summary>${(st.mapEval||st.evalRes)?.coveredKm2?.toFixed(2)||'0'} км² · ${(st.mapEval||st.evalRes)?.covPct||0}% суши</span>${st.broadcast?'<span class="broadcast-legend" title="Зелёный — уверенно; жёлтый — небольшой запас; оранжевый — ниже порога; синий — слабый сигнал, приём не гарантирован. Внешняя зона приближённая, сетка 2 км.">🟢 Уверенно · 🟡 На границе · 🟠 Ниже порога · 🔵 Слабо</span>':''}</div>`:''}
         <div class="tool-group" aria-label="Масштаб карты" title="Колесо мыши или жест двумя пальцами — масштаб; перетаскивание — перемещение">
           <button class="tool-btn" data-map-zoom="out" aria-label="Отдалить карту" title="Отдалить">−</button>
           <button class="tool-btn" data-map-zoom="in" aria-label="Приблизить карту" title="Приблизить">+</button>
@@ -2893,7 +2893,7 @@ export class Game {
     }
     const unlockedModes = !opts.noSave && !wasComplete && this._trainingComplete();
     if (unlockedModes) this.log('Обучение завершено: открыты Южное Приморье и ретро-режим', 'ok');
-    const shareText = `Signal Engineer — ${st.mission.title}\nРанг: ${rankTitle} (${grade} · ${pts} баллов)\n${opts.insight}\nВызов: ${opts.challenge}\n#СвязьВИгре #Т2 #Школа21Приморье`;
+    const shareText = `Signal Engineer — ${st.mission.title}\nРанг: ${rankTitle} (${grade} · ${pts} баллов)\n${opts.insight}\nВызов: ${opts.challenge}\n#SignalEngineer #Радиосвязь`;
     this.audio.blip('ok');
     const nextMission = opts.nextId ? MISSIONS.find(m => m.id === opts.nextId) : null;
     showDebrief({

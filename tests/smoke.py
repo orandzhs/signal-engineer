@@ -434,7 +434,7 @@ def main():
         page.locator("#accent-btn").click()
         page.wait_for_timeout(120)
         chrome = page.evaluate("({ acc: document.getElementById('app').dataset.accent, con: document.getElementById('app').dataset.contrast, label: document.getElementById('accent-btn').textContent })")
-        assert chrome["acc"] == "white" and chrome["con"] == "high" and "Маджент" not in chrome["label"] and "Т2" not in chrome["label"], chrome
+        assert chrome["acc"] == "white" and chrome["con"] == "high" and "Маджент" not in chrome["label"], chrome
         page.locator("#accent-btn").click()
         page.locator("#ui-zoom-out").click()
         page.wait_for_timeout(120)

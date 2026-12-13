@@ -10,14 +10,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b0e12">
-  <title>Signal Engineer — 2D игра о профессии телеком-инженера · Приморье × Т2</title>
+  <title>Signal Engineer — 2D игра о профессии телеком-инженера · Приморье</title>
   <style>
 /*
    SPDX-License-Identifier: AGPL-3.0-or-later
    SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
    Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
 */
-/* Signal Engineer — calm monochrome Tele2 theme: graphite + black + white.
+/* Signal Engineer — calm monochrome theme: graphite + black + white.
    Muted functional status colors only; no neon glows, pulses or magenta.
    Larger passerby-friendly UI with 100% / 115% / 130% scale presets. */
 :root {
@@ -873,6 +873,11 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 [data-broadcast-format], [data-broadcast-pattern] { max-width:100%; }
 .field-label > input[data-broadcast-frequency], .field-label > input[data-broadcast-power], .field-label > input[data-broadcast-height], .field-label > input[data-broadcast-azimuth], .field-label > input[data-broadcast-tilt] { width:90px; min-width:0; }
 
+.field-label:has(> [data-broadcast-tv-band]) { flex-wrap:wrap; }
+[data-broadcast-tv-band] { max-width:100%; }
+
+.broadcast-legend { font-size:10px; line-height:1.5; color:#c1ced8; }
+
 </style>
 </head>
 <body>
@@ -891,7 +896,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
       <div class="menu-spacer"></div>
       <div class="menu-status">
         <button class="icon-btn" data-action="open-saves" aria-label="Сохранения" title="Сохранить / загрузить игру">▣</button>
-        <button id="accent-btn" class="pill pill-t2" title="Монохромная тема / высокий контраст">Монохром</button>
+        <button id="accent-btn" class="pill pill-theme" title="Монохромная тема / высокий контраст">Монохром</button>
         <div class="ui-size" role="group" aria-label="Масштаб интерфейса">
           <button id="ui-zoom-out" class="icon-btn" title="Уменьшить интерфейс">A−</button>
           <button id="ui-zoom-label" class="icon-btn mono" title="Переключить масштаб интерфейса">115%</button>
@@ -1052,7 +1057,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
       <button data-action="open-help" aria-label="Как играть">?</button>
     </nav>
 
-    <!-- Title screen: «СЕВЕР // T2» monitor concept unified into calm monochrome Tele2, static backdrop + framed monitor -->
+    <!-- Title screen: neutral monochrome engineering console, static backdrop + framed monitor -->
     <section id="start-screen" class="start-screen hidden" aria-label="Signal Engineer — стартовый экран и монитор диапазонов">
       <canvas id="start-waterfall" class="start-waterfall" aria-hidden="true"></canvas>
       <div class="start-scroll">
@@ -1061,7 +1066,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
             <span class="st-mark" aria-hidden="true">
               <svg viewBox="0 0 18 18" width="18" height="18" fill="none"><circle cx="9" cy="9" r="5.1" stroke="currentColor" stroke-width="1.1"/><circle cx="9" cy="9" r="1.4" fill="currentColor"/><path d="M9 1v3M9 14v3M1 9h3m10 0h3" stroke="currentColor" stroke-width=".9"/></svg>
             </span>
-            <div><b>SIGNAL <span>ENGINEER</span></b><small>ПРИМОРЬЕ // T2 · ПУЛЬТ ИНЖЕНЕРА СВЯЗИ</small></div>
+            <div><b>SIGNAL <span>ENGINEER</span></b><small>ПРИМОРЬЕ // SIGNAL ENGINEER · ПУЛЬТ ИНЖЕНЕРА СВЯЗИ</small></div>
           </div>
           <div class="st-live mono"><i></i>ВЛАДИВОСТОК · БУХТОВО · SIM</div>
           <div class="st-top-actions">
@@ -1075,7 +1080,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
         <div class="start-main">
           <div class="start-hero">
-            <div class="st-eyebrow mono">СВЯЗЬ В ИГРЕ <span>/</span> ШКОЛА 21 ПРИМОРЬЕ × T2 <span>/</span> 9–11 КЛАССЫ</div>
+            <div class="st-eyebrow mono">SIGNAL ENGINEER <span>/</span> УЧЕБНЫЙ СИМУЛЯТОР СВЯЗИ <span>/</span> 9–11 КЛАССЫ</div>
             <div class="st-gametitle">Signal <span>Engineer</span></div>
             <h1 class="st-title">СВЯЗЬ<br>НЕ ДОЛЖНА<br><span>МОЛЧАТЬ.</span></h1>
             <p class="st-lead">Собери базовую станцию, проведи устойчивую связь школе и ФАПу среди приморских сопок и раскрой три ночные аварии по спектру, створу радиомоста и OTDR. <strong>Ставь БС разных форматов — 2G, 3G, 4G и 5G,</strong> а в отдельном ретро-режиме строй сети ранней телефонии.</p>
@@ -1098,7 +1103,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
           <section class="st-analyzer" aria-label="Монитор сотовых частот">
             <div class="st-panel-head">
-              <span class="mono">МОНИТОР СОТОВОЙ СЕТИ <small>— T2 / RX · БУХТОВО</small></span>
+              <span class="mono">МОНИТОР СОТОВОЙ СЕТИ <small>— RX · БУХТОВО</small></span>
               <span class="st-scan mono"><i></i>СКАН · DEMO</span>
             </div>
             <div class="st-chart">
@@ -1159,7 +1164,7 @@ const radio=[
 const tv=[['pal','PAL',false,0,8],['ntsc','NTSC',false,0,6],['secam','SECAM',false,0,8],['dvbt','DVB-T',true,14,8],['dvbt2','DVB-T2',true,12,8],['dtmb','DTMB',true,13,8],['atsc','ATSC 1.0 · 8-VSB',true,15,6],['isdbt','ISDB-T',true,13,6]];
 const BROADCAST_FORMATS=[
  ...radio.map(([id,label,freq,min,max,bw,digital,threshold,radius])=>({id:'bc-'+id,label,freqMHz:freq,min,max,bwMHz:bw,digital,threshold,coverageRadius:radius,service:'radio',longwave:freq<30})),
- ...tv.map(([id,label,digital,threshold,bw])=>({id:'bc-'+id,label,freqMHz:650,min:470,max:694,bwMHz:bw,digital,threshold,coverageRadius:18,service:'tv',longwave:false})),
+ ...tv.map(([id,label,digital,threshold,bw])=>({id:'bc-'+id,label,freqMHz:650,min:48.5,max:694,bwMHz:bw,digital,threshold,coverageRadius:18,service:'tv',longwave:false})),
 ].map(f=>({...f,broadcast:true,group:'broadcast',short:f.label,gen:f.digital?'Цифровое вещание':'Аналоговое вещание',band:String(f.freqMHz),rxMHz:f.freqMHz,spanMHz:Math.max(.05,f.bwMHz*4),
  role:f.service==='tv'?'Телевизионный передатчик':'Радиовещательный передатчик',minRsrp:f.longwave?-100:-105,voiceOnly:!f.digital,omni:true,antennaGain:2,referenceOffset:0,txDbm:60,defaultMast:60,capMbps:0,interf:'bc-'+f.freqMHz,note:'Условная круговая антенна. Частотный план и лицензии не моделируются.'}));
 const BROADCAST_IDS=BROADCAST_FORMATS.map(f=>f.id);
@@ -1176,19 +1181,32 @@ function broadcastAzimuthGain(bearing,azimuth=0) {
  return -Math.min(30,12*(delta/65)**2);
 }
 
+const TV_BANDS=[
+ {id:'vhf1',label:'МВ-I · 48,5–66 МГц',min:48.5,max:66,frequency:59.25},
+ {id:'vhf3',label:'МВ-III · 174–230 МГц',min:174,max:230,frequency:200},
+ {id:'uhf',label:'ДМВ · 470–694 МГц',min:470,max:694,frequency:650},
+];
+const tvBandFor=frequency=>TV_BANDS.find(b=>frequency>=b.min&&frequency<=b.max);
+function broadcastFrequencyAllowed(fmt,frequency) {
+ return Number.isFinite(frequency) && (fmt.service==='tv'?!!tvBandFor(frequency):frequency>=fmt.min&&frequency<=fmt.max);
+}
+
 __exports.BROADCAST_FORMATS = BROADCAST_FORMATS;
 __exports.BROADCAST_IDS = BROADCAST_IDS;
 __exports.broadcastFormat = broadcastFormat;
 __exports.broadcastNight = broadcastNight;
+__exports.TV_BANDS = TV_BANDS;
+__exports.tvBandFor = tvBandFor;
 __exports.broadcastReception = broadcastReception;
 __exports.broadcastAzimuthGain = broadcastAzimuthGain;
+__exports.broadcastFrequencyAllowed = broadcastFrequencyAllowed;
 return __exports;
 });
 
 // ---- data.js ----
 __cache["data.js"] = (function(){
 const __exports = {};
-const { broadcastFormat: broadcastFormat } = __load("broadcast.js");
+const { broadcastFormat: broadcastFormat, tvBandFor: tvBandFor } = __load("broadcast.js");
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
 // Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
@@ -1277,7 +1295,7 @@ function formatById(id) { if (id === 'wifi800') id = 'wifi868'; return BS_FORMAT
 
 function formatFor(s) {
   if (!s) return BS_FORMATS[0];
-  if (s.formatId) {const f=formatById(s.formatId);return f.broadcast?{...f,omni:s.antennaPattern!=='directional',freqMHz:s.freqMHz||f.freqMHz,rxMHz:s.freqMHz||f.freqMHz,txDbm:s.powerDbm??f.txDbm,interf:'bc-'+(s.freqMHz||f.freqMHz)}:f;}
+  if (s.formatId) {const f=formatById(s.formatId);return f.broadcast?{...f,...(f.service==='tv'?{min:(tvBandFor(s.freqMHz||f.freqMHz)||{}).min??f.min,max:(tvBandFor(s.freqMHz||f.freqMHz)||{}).max??f.max}:{}),omni:s.antennaPattern!=='directional',freqMHz:s.freqMHz||f.freqMHz,rxMHz:s.freqMHz||f.freqMHz,txDbm:s.powerDbm??f.txDbm,interf:'bc-'+(s.freqMHz||f.freqMHz)}:f;}
   const f = s.freqMHz || 1800;
   if (f >= 3200) return formatById('nr3500');
   if (f >= 2400) return formatById('lte2600');
@@ -1519,7 +1537,7 @@ const HELP_STEPS = [
 
 const PITCH = {
   title: 'Signal Engineer — концепция для жюри',
-  subtitle: 'Хакатон «Связь в игре» · Минцифры Приморского края · 8 декабря 2026',
+  subtitle: 'Учебный симулятор связи · Приморье',
   concept: 'Браузерная 2D-игра для старшеклассников, в которую можно втянуться за 10 секунд у стенда без инструкции. Школьник не читает лекцию о телекоме: он <b>собирает вышку</b>, <b>ставит станции между сопками</b> и видит, как над домами загораются «палочки», а затем <b>расследует три реальные аварии</b>.',
   hook: 'Визуальный крючок — спокойный инженерный пульт <b>SDR</b> в монохромной гамме (<b>графит, чёрный и белый</b>), где цвет работает только как функциональный статус (приглушённый зелёный — норма, янтарь — граница/архив, кирпичный — сбой). После разбора хакатона интерфейс намеренно очищен от неона, розовых подсветок, бегущих бликов и пульсаций: водопад заполнен на 100%, ровно 4 секунды истории и контраст от шумовой дорожки, а фон стартового экрана по умолчанию статичен. Сложные ручки не мешают новичку: крупный интерфейс <b>A− / 100–130% / A+</b>, переключатель высокого контраста, карточки действий и одна главная кнопка, а под капотом — честная модель рельефа, бюджета линии, помех и многодиапазонной сети (2G–5G). Чипы SDR <b>900 / 1800 / 2100 / 2600 / 3500</b> переключают обзор между гребёнкой узких каналов GSM, блоками 3G/4G и широкой несущей NR, список «Сигналы в полосе» наводит VFO кликом, а кнопка <b>«Прослушка»</b> при каждом запуске остаётся <b>на мьюте</b> и по явному клику включает мягкий учебный синтез тембра под VFO (OFDM, WCDMA, пачки TDMA ~217 Гц у GSM, тон маяка, шум и тихий звон репитера).',
   loop: [
@@ -1764,7 +1782,7 @@ function showMissions(progress, { onStart, onSandbox, onHelp, onTraining, onCare
   };
   const banner = `
     <div class="hero-banner">
-      <div class="hero-kicker">ХАКАТОН «СВЯЗЬ В ИГРЕ» · ШКОЛА 21 ПРИМОРЬЕ × Т2 · 08.12.2026</div>
+      <div class="hero-kicker">SIGNAL ENGINEER · УЧЕБНЫЙ ТЕЛЕКОМ-СИМУЛЯТОР</div>
       <h1 class="hero-title">Signal <span>Engineer</span></h1>
       <p class="hero-lead">Собери вышку, верни интернет посёлку между сопками и поймай причину, почему у людей «полные палочки», а ничего не грузит. Без длинных правил — первая подсказка уже ждёт.</p>
       <div class="hero-how"><span>◉ Только мышь или палец</span><span>✦ Ошибиться можно — объясним</span><span>▤ Каждая смена = роль из телекома</span></div>
@@ -1970,7 +1988,7 @@ function makeScorecardPng(data) {
   ctx.fillStyle = accent; ctx.fillRect(18, 18, 6, 504);
 
   ctx.font = '600 15px "JetBrains Mono", Consolas, monospace'; ctx.fillStyle = '#c9d3dd';
-  ctx.fillText('SIGNAL ENGINEER · Т2 × ШКОЛА 21 ПРИМОРЬЕ', 46, 54);
+  ctx.fillText('SIGNAL ENGINEER · ИНЖЕНЕР СВЯЗИ', 46, 54);
   ctx.fillStyle = '#b4bbc4'; ctx.textAlign = 'right'; ctx.fillText(data.unlockedModes ? 'ВЛАДИВОСТОК · ОБУЧЕНИЕ ПРОЙДЕНО' : 'ВЛАДИВОСТОК · 08.12.2026', 914, 54); ctx.textAlign = 'left';
 
   const headline = data.headline || 'Смена закрыта: связь работает!';
@@ -2023,7 +2041,7 @@ function makeScorecardPng(data) {
   ctx.fillStyle = 'rgba(8,10,13,.88)';
   ctx.beginPath(); ctx.roundRect(38, 468, 462, 28, 6); ctx.fill();
   ctx.fillStyle = accent; ctx.font = '700 13px "JetBrains Mono", monospace';
-  ctx.fillText('#СвязьВИгре  #Т2  #Школа21Приморье  #ТелекомКолледж', 46, 487);
+  ctx.fillText('#SignalEngineer  #Радиосвязь  #ТелекомКолледж', 46, 487);
   return c;
 }
 
@@ -2085,7 +2103,7 @@ return __exports;
 __cache["broadcast-ui.js"] = (function(){
 const __exports = {};
 // SPDX-License-Identifier: AGPL-3.0-or-later
-const { BROADCAST_FORMATS: BROADCAST_FORMATS, broadcastFormat: broadcastFormat } = __load("broadcast.js");
+const { BROADCAST_FORMATS: BROADCAST_FORMATS, broadcastFormat: broadcastFormat, TV_BANDS: TV_BANDS, tvBandFor: tvBandFor, broadcastFrequencyAllowed: broadcastFrequencyAllowed } = __load("broadcast.js");
 const { toast: toast } = __load("ui.js");
 const { formatFor: formatFor } = __load("data.js");
 const { escapeHtml: esc, wrap360: wrap360 } = __load("utils.js");
@@ -2094,6 +2112,7 @@ function renderBroadcastTools(game,title,body) {
  title.textContent='РАДИОВЕЩАНИЕ И ТЕЛЕВИДЕНИЕ';
  body.innerHTML=`<div class="info-box">Свободное проектирование. Выберите стандарт и поставьте передатчик на суше. «Замер» показывает качество приёма. Частоты примерные, не разрешение на вещание.</div>
  <label class="field-label">Стандарт<select data-broadcast-format>${BROADCAST_FORMATS.map(b=>`<option value="${b.id}" ${f.id===b.id?'selected':''}>${b.label} · ${b.digital?'цифра':'аналог'}</option>`).join('')}</select></label>
+ ${f.service==='tv'?`<label class="field-label">Диапазон ТВ<select data-broadcast-tv-band>${TV_BANDS.map(b=>`<option value="${b.id}" ${(s?tvBandFor(s.freqMHz)?.id:st.broadcastTvBand||'uhf')===b.id?'selected':''}>${b.label}</option>`).join('')}</select></label><small class="dim">Метровые и дециметровые окна — учебные; наличие стандарта не означает разрешение вещания в стране.</small>`:''}
  ${s?`<h3>${esc(s.name)}</h3><label class="field-label">Частота, МГц (${f.min}–${f.max})<input type="number" data-broadcast-frequency min="${f.min}" max="${f.max}" step="${f.freqMHz<3?.001:.01}" value="${s.freqMHz}"></label>
  <label class="field-label">Мощность, кВт (0,1–100)<input type="number" data-broadcast-power min="0.1" max="100" step="0.1" value="${(10**((s.powerDbm-30)/10)/1000).toFixed(1)}"></label>
  <label class="field-label">Высота вышки, м (10–600)<input type="number" data-broadcast-height min="10" max="600" value="${s.mastH}"></label>
@@ -2106,8 +2125,9 @@ function renderBroadcastTools(game,title,body) {
  <h3>Передатчики · ${st.stations.length}/${st.maxStations}</h3>${st.stations.map(t=>`<button class="btn btn-small" data-broadcast-select="${t.id}">${esc(t.name)} · ${formatFor(t).label} · ${t.freqMHz} МГц</button>`).join('')}
  <div class="cat-note">ДВ/СВ: условная земная волна; ночью СВ получает дополнительный запас. КВ: условный суточный ионосферный вклад. FM/ТВ: рельеф, радиовидимость, погода и переотражения. Расчёт только в локальном окне карты, без глобальных КВ-трасс и точного расчёта почвы/ионосферы. Аналоговые PAL/NTSC/SECAM здесь задают профиль ТВ, а не кодируют изображение.</div>`;
  const el=k=>body.querySelector(`[data-broadcast-${k}]`);
- el('format').onchange=e=>{const f=broadcastFormat(e.target.value);st.nextFormatId=f.id;if(s){s.formatId=f.id;s.freqMHz=f.freqMHz;}game.recompute();game._tuneBroadcast(s);};
- if(s){el('apply').onclick=()=>{const freq=Number(el('frequency').value),kw=Number(el('power').value),height=Number(el('height').value),azimuth=Number(el('azimuth').value),tilt=Number(el('tilt').value);if(!Number.isFinite(freq)||freq<f.min||freq>f.max||!Number.isFinite(kw)||kw<.1||kw>100||!Number.isFinite(height)||height<10||height>600||!Number.isFinite(azimuth)||azimuth<0||azimuth>360||!Number.isFinite(tilt)||tilt< -15||tilt>20)return toast('Проверьте частоту, мощность, высоту и углы: значения вне диапазона','warn'); s.freqMHz=freq;s.powerDbm=60+10*Math.log10(kw);s.mastH=height;s.azimuth=wrap360(azimuth);s.tilt=tilt;s.antennaPattern=el('pattern').value;game.recompute();game._tuneBroadcast(s);};
+ el('format').onchange=e=>{const f=broadcastFormat(e.target.value);st.nextFormatId=f.id;if(s){s.formatId=f.id;s.freqMHz=f.service==='tv'?(TV_BANDS.find(b=>b.id===st.broadcastTvBand)||TV_BANDS[2]).frequency:f.freqMHz;}game.recompute();game._tuneBroadcast(s);};
+ if(el('tv-band'))el('tv-band').onchange=e=>{st.broadcastTvBand=e.target.value;if(s)s.freqMHz=TV_BANDS.find(b=>b.id===e.target.value).frequency;game.recompute();game._tuneBroadcast(s);};
+ if(s){el('apply').onclick=()=>{const freq=Number(el('frequency').value),kw=Number(el('power').value),height=Number(el('height').value),azimuth=Number(el('azimuth').value),tilt=Number(el('tilt').value);if(!broadcastFrequencyAllowed(f,freq)||freq<f.min||freq>f.max||!Number.isFinite(kw)||kw<.1||kw>100||!Number.isFinite(height)||height<10||height>600||!Number.isFinite(azimuth)||azimuth<0||azimuth>360||!Number.isFinite(tilt)||tilt< -15||tilt>20)return toast('Проверьте частоту, мощность, высоту и углы: значения вне диапазона','warn'); s.freqMHz=freq;s.powerDbm=60+10*Math.log10(kw);s.mastH=height;s.azimuth=wrap360(azimuth);s.tilt=tilt;s.antennaPattern=el('pattern').value;game.recompute();game._tuneBroadcast(s);};
  el('tune').onclick=()=>{game._tuneBroadcast(s);game.setStage('sdr');};
  el('new').onclick=()=>{st.selectedBsId=null;game.setMapTool('place');game.renderTools();};
  el('delete').onclick=()=>{st.stations=st.stations.filter(t=>t!==s);st.selectedBsId=null;game.recompute();};}
@@ -3212,6 +3232,29 @@ class CityTerrain {
         const link = this.linkAt(s, { x, y }, env, options);
         if (link) cells.push({ idx, link });
       }
+      // Broadcasting: a coarse outer halo reveals weak reception beyond the
+      // old local circle, without tracing every distant 250 m cell separately.
+      if(fmt.broadcast) {
+        const outer=Math.min(120,radius*1.8),stride=8; // 2 km sampling outside the fine zone
+        const left=Math.max(0,Math.floor((s.x-outer-CITY_BOUNDS.minX)/CITY_STEP));
+        const right=Math.min(CITY_NX-1,Math.ceil((s.x+outer-CITY_BOUNDS.minX)/CITY_STEP));
+        const top=Math.max(0,Math.floor((s.y-outer-CITY_BOUNDS.minY)/CITY_STEP));
+        const bottom=Math.min(CITY_NY-1,Math.ceil((s.y+outer-CITY_BOUNDS.minY)/CITY_STEP));
+        for(let j=top;j<=bottom;j+=stride)for(let i=left;i<=right;i+=stride) {
+          const targets=[];
+          for(let dy=0;dy<stride&&j+dy<=bottom;dy++)for(let dx=0;dx<stride&&i+dx<=right;dx++) {
+            const idx=(j+dy)*CITY_NX+i+dx;
+            if(!this.cityCells[idx])continue;
+            const x=CITY_BOUNDS.minX+(i+dx+.5)*CITY_STEP,y=CITY_BOUNDS.minY+(j+dy+.5)*CITY_STEP;
+            if((x-s.x)**2+(y-s.y)**2>radius**2)targets.push(idx);
+          }
+          if(!targets.length)continue;
+          const idx=targets[Math.floor(targets.length/2)];
+          const x=CITY_BOUNDS.minX+(idx%CITY_NX+.5)*CITY_STEP,y=CITY_BOUNDS.minY+(Math.floor(idx/CITY_NX)+.5)*CITY_STEP;
+          const link=this.linkAt(s,{x,y},env,options);
+          if(link)for(const idx of targets)cells.push({idx,link});
+        }
+      }
       field = { key, cells, azimuth: s.azimuth, weather: weatherSignature(env) };
       this.fields.set(s, field);
     }
@@ -3896,6 +3939,15 @@ const { ReliefLayer: ReliefLayer } = __load("relief.js");
 const { clamp: clamp, lerp: lerp, rad: rad, dirVec: dirVec, wrap360: wrap360 } = __load("utils.js");
 // Continuous green/amber signal gradient, evaluated per 250 m cell.
 function regionalHeatColor(g, mode) {
+  if(g?.link?.broadcast) {
+    const level=g.rsrp-g.link.minRsrp;
+    const metric=mode==='quality'?Math.min(level,g.sinr-(g.broadcast?.digital?formatFor({formatId:g.link.formatId}).threshold:0)):level;
+    if(metric< -25)return null;
+    if(metric< -5)return [115,145,195,Math.round(18+(metric+25)*1.8)];
+    if(metric<0)return [220,130,80,70];
+    if(metric<10)return [225,185,95,95];
+    return [110,215,165,Math.round(Math.min(155,110+metric))];
+  }
   if (!g || g.rsrp < g.link.minRsrp - 5) return null;
   const metric = mode === 'quality' ? g.sinr : g.rsrp - g.link.minRsrp;
   const value = clamp((metric + 5) / (mode === 'quality' ? 25 : 30), 0, 1);
@@ -4526,10 +4578,10 @@ class MapView {
       if(infrastructure.links.length){ctx.fillStyle='#b4e3cf';ctx.fillRect(core.x-6,core.y-6,12,12);}
     }
     const selected = state.stations.find(s => s.id === state.selectedBsId);
-    if (selected && formatFor(selected).omni) {
+    if (selected && formatFor(selected).omni && !formatFor(selected).broadcast) {
       const p=this.toScreen(selected.x,selected.y);ctx.save();ctx.strokeStyle='#8fd0b7';ctx.lineWidth=1.5;
       ctx.beginPath();ctx.arc(p.x,p.y,Math.max(8,Math.min(120,formatFor(selected).coverageRadius*this.box.s)),0,Math.PI*2);ctx.stroke();ctx.restore();
-    } else if (selected) this._drawCitySectors(ctx, selected);
+    } else if (selected && !formatFor(selected).omni) this._drawCitySectors(ctx, selected);
     if (state.measurePoint) {
       const p = this.toScreen(state.measurePoint.x, state.measurePoint.y);
       const link = state.cityMeasurement?.links.find(l => l.bsId === selected?.id);
@@ -6995,7 +7047,7 @@ const __exports = {};
 // SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
 // Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
 
-// Title / network-monitor screen inspired by the «СЕВЕР // T2» concept, rebuilt in calm monochrome Tele2 graphite.
+// Title / network-monitor screen in neutral monochrome graphite.
 // The waterfall backdrop is procedural (canvas, ~0 KB) instead of embedding a multi-MB GIF.
 const { MISSIONS: MISSIONS, formatById: formatById, shiftsCompleted: shiftsCompleted, isDampsUnlocked: isDampsUnlocked } = __load("data.js");
 const { clamp: clamp, lerp: lerp, escapeHtml: escapeHtml, storage: storage, mulberry32: mulberry32 } = __load("utils.js");
@@ -7412,7 +7464,7 @@ return __exports;
 // ---- game.js ----
 __cache["game.js"] = (function(){
 const __exports = {};
-const { BROADCAST_IDS: BROADCAST_IDS, broadcastNight: broadcastNight } = __load("broadcast.js");
+const { BROADCAST_IDS: BROADCAST_IDS, broadcastNight: broadcastNight, TV_BANDS: TV_BANDS, broadcastFrequencyAllowed: broadcastFrequencyAllowed } = __load("broadcast.js");
 const { renderBroadcastTools: renderBroadcastTools } = __load("broadcast-ui.js");
 const { initInfrastructure: initInfrastructure, transportStatus: transportStatus, placeTerminalRow: placeTerminalRow } = __load("infrastructure.js");
 const { openInfrastructure: openInfrastructure } = __load("infrastructure-ui.js");
@@ -7550,7 +7602,7 @@ class Game {
     this.spectrum = new SpectrumEngine(() => this.getRadioScenario(), (vfo, info) => this.onVfoChange(vfo, info));
     this.spectrum.largeActiveFn = () => this.state && this.state.stage === 'sdr';
     this.progress = storage.get('efir_progress_v1', {});
-    // Monochrome Tele2 shell: all magenta/pink accents removed; optional higher contrast instead.
+    // Monochrome engineering shell: all magenta/pink accents removed; optional higher contrast instead.
     this.accentMode = 'white';
     this.contrast = storage.get('efir_contrast', 'normal') === 'high' ? 'high' : 'normal';
     this.cmap = storage.get('efir_cmap', 'graphite');
@@ -7662,7 +7714,7 @@ class Game {
       if (!Number.isFinite(x) || !Number.isFinite(y) || this.terrain.isWater(x, y) || (this.state.broadcast?!BROADCAST_IDS.includes(fmt.id):retro ? !retroFormats(this.state.retroStage).includes(fmt.id) : !regionFormats(this.state.regionStage).includes(fmt.id))) continue;
       const s = this.makeStation(x, y, { formatId: fmt.id, mastH: fmt.omni && item.mastH === 6 ? 6 : item.mastH === 40 ? 40 : 30 });
       s.azimuth = Number.isFinite(item.azimuth) ? wrap360(Math.round(item.azimuth)) : 0;
-      if(this.state.broadcast){s.freqMHz=Number.isFinite(item.freqMHz)?clamp(item.freqMHz,fmt.min,fmt.max):fmt.freqMHz;s.powerDbm=Number.isFinite(item.powerDbm)?clamp(item.powerDbm,50,80):60;s.mastH=Number.isFinite(item.mastH)?clamp(item.mastH,10,600):60;s.name=item.name||`Передатчик ${s.id}`;s.tilt=Number.isFinite(item.tilt)?clamp(item.tilt,-15,20):0;s.antennaPattern=item.antennaPattern==='directional'?'directional':'omni';}
+      if(this.state.broadcast){s.freqMHz=broadcastFrequencyAllowed(fmt,item.freqMHz)?item.freqMHz:fmt.freqMHz;s.powerDbm=Number.isFinite(item.powerDbm)?clamp(item.powerDbm,50,80):60;s.mastH=Number.isFinite(item.mastH)?clamp(item.mastH,10,600):60;s.name=item.name||`Передатчик ${s.id}`;s.tilt=Number.isFinite(item.tilt)?clamp(item.tilt,-15,20):0;s.antennaPattern=item.antennaPattern==='directional'?'directional':'omni';}
       s.modulation=modulationOptions(fmt.id).includes(item.modulation)?item.modulation:'auto';
       this.state.stations.push(s);
     }
@@ -9027,7 +9079,7 @@ class Game {
     if (!(st.broadcast?BROADCAST_IDS:st.retro ? retroFormats(st.retroStage) : regionFormats(st.regionStage)).includes(st.nextFormatId)) { toast(st.retro ? 'Формат недоступен на текущем ретро-этапе' : 'Формат недоступен на текущем этапе регионального режима', 'warn'); return; }
     const bs = this.makeStation(x, y, { formatId: st.nextFormatId, mastH: st.cityNextHeight || formatById(st.nextFormatId).defaultMast || 30, siteName: 'Городская площадка' });
     if (!st.broadcast && !st.retro && cityCostTotal(bs) > regionFunding(st.regionStage, st.regionLegacyCredit) - this.spent()) { toast('Недостаточно средств для станции', 'warn'); return; }
-    if(st.broadcast){bs.name=`Передатчик ${st.stations.length+1}`;bs.mastH=60;bs.tilt=0;bs.antennaPattern='omni';this._tuneBroadcast(bs);}
+    if(st.broadcast){if(formatFor(bs).service==='tv')bs.freqMHz=(TV_BANDS.find(b=>b.id===st.broadcastTvBand)||TV_BANDS[2]).frequency;bs.name=`Передатчик ${st.stations.length+1}`;bs.mastH=60;bs.tilt=0;bs.antennaPattern='omni';this._tuneBroadcast(bs);}
     st.stations.push(bs); st.selectedBsId = bs.id; st.measurePoint = null;
     this.recompute();
     if(st.broadcast){this.say(`${bs.name} · ${formatFor(bs).label}. Выберите «Замер» для оценки приёма.`);return;}
@@ -9366,7 +9418,7 @@ class Game {
       const bandOptions=[...new Set(st.stations.map(s=>formatFor(s).freqMHz))].sort((a,b)=>a-b);
       if(st.mapBand && st.mapBand!=='all' && !bandOptions.includes(Number(st.mapBand)))bandOptions.push(Number(st.mapBand));
       box.innerHTML = `
-        ${st.city?`${!st.broadcast?`<button class="tool-btn" data-infrastructure>☎ Терминалы / транспорт${st.infraDraft?' · Завершить оптику':''}</button>`:''}<div class="tool-group band-filter"><label>Диапазон <select data-map-band aria-label="Диапазон карты"><option value="all">Все диапазоны</option>${bandOptions.map(f=>`<option value="${f}" ${String(st.mapBand)===String(f)?'selected':''}>${f} МГц · ${st.stations.filter(s=>formatFor(s).freqMHz===f).length} БС</option>`).join('')}</select></label><span data-band-summary>${(st.mapEval||st.evalRes)?.coveredKm2?.toFixed(2)||'0'} км² · ${(st.mapEval||st.evalRes)?.covPct||0}% суши</span></div>`:''}
+        ${st.city?`${!st.broadcast?`<button class="tool-btn" data-infrastructure>☎ Терминалы / транспорт${st.infraDraft?' · Завершить оптику':''}</button>`:''}<div class="tool-group band-filter"><label>Диапазон <select data-map-band aria-label="Диапазон карты"><option value="all">Все диапазоны</option>${bandOptions.map(f=>`<option value="${f}" ${String(st.mapBand)===String(f)?'selected':''}>${f} МГц · ${st.stations.filter(s=>formatFor(s).freqMHz===f).length} БС</option>`).join('')}</select></label><span data-band-summary>${(st.mapEval||st.evalRes)?.coveredKm2?.toFixed(2)||'0'} км² · ${(st.mapEval||st.evalRes)?.covPct||0}% суши</span>${st.broadcast?'<span class="broadcast-legend" title="Зелёный — уверенно; жёлтый — небольшой запас; оранжевый — ниже порога; синий — слабый сигнал, приём не гарантирован. Внешняя зона приближённая, сетка 2 км.">🟢 Уверенно · 🟡 На границе · 🟠 Ниже порога · 🔵 Слабо</span>':''}</div>`:''}
         <div class="tool-group" aria-label="Масштаб карты" title="Колесо мыши или жест двумя пальцами — масштаб; перетаскивание — перемещение">
           <button class="tool-btn" data-map-zoom="out" aria-label="Отдалить карту" title="Отдалить">−</button>
           <button class="tool-btn" data-map-zoom="in" aria-label="Приблизить карту" title="Приблизить">+</button>
@@ -10306,7 +10358,7 @@ class Game {
     }
     const unlockedModes = !opts.noSave && !wasComplete && this._trainingComplete();
     if (unlockedModes) this.log('Обучение завершено: открыты Южное Приморье и ретро-режим', 'ok');
-    const shareText = `Signal Engineer — ${st.mission.title}\nРанг: ${rankTitle} (${grade} · ${pts} баллов)\n${opts.insight}\nВызов: ${opts.challenge}\n#СвязьВИгре #Т2 #Школа21Приморье`;
+    const shareText = `Signal Engineer — ${st.mission.title}\nРанг: ${rankTitle} (${grade} · ${pts} баллов)\n${opts.insight}\nВызов: ${opts.challenge}\n#SignalEngineer #Радиосвязь`;
     this.audio.blip('ok');
     const nextMission = opts.nextId ? MISSIONS.find(m => m.id === opts.nextId) : null;
     showDebrief({

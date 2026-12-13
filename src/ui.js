@@ -64,7 +64,7 @@ export function showMissions(progress, { onStart, onSandbox, onHelp, onTraining,
   };
   const banner = `
     <div class="hero-banner">
-      <div class="hero-kicker">ХАКАТОН «СВЯЗЬ В ИГРЕ» · ШКОЛА 21 ПРИМОРЬЕ × Т2 · 08.12.2026</div>
+      <div class="hero-kicker">SIGNAL ENGINEER · УЧЕБНЫЙ ТЕЛЕКОМ-СИМУЛЯТОР</div>
       <h1 class="hero-title">Signal <span>Engineer</span></h1>
       <p class="hero-lead">Собери вышку, верни интернет посёлку между сопками и поймай причину, почему у людей «полные палочки», а ничего не грузит. Без длинных правил — первая подсказка уже ждёт.</p>
       <div class="hero-how"><span>◉ Только мышь или палец</span><span>✦ Ошибиться можно — объясним</span><span>▤ Каждая смена = роль из телекома</span></div>
@@ -270,7 +270,7 @@ export function makeScorecardPng(data) {
   ctx.fillStyle = accent; ctx.fillRect(18, 18, 6, 504);
 
   ctx.font = '600 15px "JetBrains Mono", Consolas, monospace'; ctx.fillStyle = '#c9d3dd';
-  ctx.fillText('SIGNAL ENGINEER · Т2 × ШКОЛА 21 ПРИМОРЬЕ', 46, 54);
+  ctx.fillText('SIGNAL ENGINEER · ИНЖЕНЕР СВЯЗИ', 46, 54);
   ctx.fillStyle = '#b4bbc4'; ctx.textAlign = 'right'; ctx.fillText(data.unlockedModes ? 'ВЛАДИВОСТОК · ОБУЧЕНИЕ ПРОЙДЕНО' : 'ВЛАДИВОСТОК · 08.12.2026', 914, 54); ctx.textAlign = 'left';
 
   const headline = data.headline || 'Смена закрыта: связь работает!';
@@ -323,7 +323,7 @@ export function makeScorecardPng(data) {
   ctx.fillStyle = 'rgba(8,10,13,.88)';
   ctx.beginPath(); ctx.roundRect(38, 468, 462, 28, 6); ctx.fill();
   ctx.fillStyle = accent; ctx.font = '700 13px "JetBrains Mono", monospace';
-  ctx.fillText('#СвязьВИгре  #Т2  #Школа21Приморье  #ТелекомКолледж', 46, 487);
+  ctx.fillText('#SignalEngineer  #Радиосвязь  #ТелекомКолледж', 46, 487);
   return c;
 }
 

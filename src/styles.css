@@ -3,7 +3,7 @@
    SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
    Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
 */
-/* Signal Engineer — calm monochrome Tele2 theme: graphite + black + white.
+/* Signal Engineer — calm monochrome theme: graphite + black + white.
    Muted functional status colors only; no neon glows, pulses or magenta.
    Larger passerby-friendly UI with 100% / 115% / 130% scale presets. */
 :root {
@@ -858,3 +858,8 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .field-label:has(> [data-broadcast-format]), .field-label:has(> [data-broadcast-pattern]) { flex-wrap:wrap; }
 [data-broadcast-format], [data-broadcast-pattern] { max-width:100%; }
 .field-label > input[data-broadcast-frequency], .field-label > input[data-broadcast-power], .field-label > input[data-broadcast-height], .field-label > input[data-broadcast-azimuth], .field-label > input[data-broadcast-tilt] { width:90px; min-width:0; }
+
+.field-label:has(> [data-broadcast-tv-band]) { flex-wrap:wrap; }
+[data-broadcast-tv-band] { max-width:100%; }
+
+.broadcast-legend { font-size:10px; line-height:1.5; color:#c1ced8; }

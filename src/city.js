@@ -280,6 +280,29 @@ export class CityTerrain {
         const link = this.linkAt(s, { x, y }, env, options);
         if (link) cells.push({ idx, link });
       }
+      // Broadcasting: a coarse outer halo reveals weak reception beyond the
+      // old local circle, without tracing every distant 250 m cell separately.
+      if(fmt.broadcast) {
+        const outer=Math.min(120,radius*1.8),stride=8; // 2 km sampling outside the fine zone
+        const left=Math.max(0,Math.floor((s.x-outer-CITY_BOUNDS.minX)/CITY_STEP));
+        const right=Math.min(CITY_NX-1,Math.ceil((s.x+outer-CITY_BOUNDS.minX)/CITY_STEP));
+        const top=Math.max(0,Math.floor((s.y-outer-CITY_BOUNDS.minY)/CITY_STEP));
+        const bottom=Math.min(CITY_NY-1,Math.ceil((s.y+outer-CITY_BOUNDS.minY)/CITY_STEP));
+        for(let j=top;j<=bottom;j+=stride)for(let i=left;i<=right;i+=stride) {
+          const targets=[];
+          for(let dy=0;dy<stride&&j+dy<=bottom;dy++)for(let dx=0;dx<stride&&i+dx<=right;dx++) {
+            const idx=(j+dy)*CITY_NX+i+dx;
+            if(!this.cityCells[idx])continue;
+            const x=CITY_BOUNDS.minX+(i+dx+.5)*CITY_STEP,y=CITY_BOUNDS.minY+(j+dy+.5)*CITY_STEP;
+            if((x-s.x)**2+(y-s.y)**2>radius**2)targets.push(idx);
+          }
+          if(!targets.length)continue;
+          const idx=targets[Math.floor(targets.length/2)];
+          const x=CITY_BOUNDS.minX+(idx%CITY_NX+.5)*CITY_STEP,y=CITY_BOUNDS.minY+(Math.floor(idx/CITY_NX)+.5)*CITY_STEP;
+          const link=this.linkAt(s,{x,y},env,options);
+          if(link)for(const idx of targets)cells.push({idx,link});
+        }
+      }
       field = { key, cells, azimuth: s.azimuth, weather: weatherSignature(env) };
       this.fields.set(s, field);
     }
