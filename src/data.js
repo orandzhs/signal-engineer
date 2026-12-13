@@ -1,4 +1,4 @@
-import { broadcastFormat } from './broadcast.js';
+import { broadcastFormat, tvBandFor } from './broadcast.js';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
 // Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
@@ -87,7 +87,7 @@ export function formatById(id) { if (id === 'wifi800') id = 'wifi868'; return BS
 
 export function formatFor(s) {
   if (!s) return BS_FORMATS[0];
-  if (s.formatId) {const f=formatById(s.formatId);return f.broadcast?{...f,omni:s.antennaPattern!=='directional',freqMHz:s.freqMHz||f.freqMHz,rxMHz:s.freqMHz||f.freqMHz,txDbm:s.powerDbm??f.txDbm,interf:'bc-'+(s.freqMHz||f.freqMHz)}:f;}
+  if (s.formatId) {const f=formatById(s.formatId);return f.broadcast?{...f,...(f.service==='tv'?{min:(tvBandFor(s.freqMHz||f.freqMHz)||{}).min??f.min,max:(tvBandFor(s.freqMHz||f.freqMHz)||{}).max??f.max}:{}),omni:s.antennaPattern!=='directional',freqMHz:s.freqMHz||f.freqMHz,rxMHz:s.freqMHz||f.freqMHz,txDbm:s.powerDbm??f.txDbm,interf:'bc-'+(s.freqMHz||f.freqMHz)}:f;}
   const f = s.freqMHz || 1800;
   if (f >= 3200) return formatById('nr3500');
   if (f >= 2400) return formatById('lte2600');
@@ -329,7 +329,7 @@ export const HELP_STEPS = [
 
 export const PITCH = {
   title: 'Signal Engineer — концепция для жюри',
-  subtitle: 'Хакатон «Связь в игре» · Минцифры Приморского края · 8 декабря 2026',
+  subtitle: 'Учебный симулятор связи · Приморье',
   concept: 'Браузерная 2D-игра для старшеклассников, в которую можно втянуться за 10 секунд у стенда без инструкции. Школьник не читает лекцию о телекоме: он <b>собирает вышку</b>, <b>ставит станции между сопками</b> и видит, как над домами загораются «палочки», а затем <b>расследует три реальные аварии</b>.',
   hook: 'Визуальный крючок — спокойный инженерный пульт <b>SDR</b> в монохромной гамме (<b>графит, чёрный и белый</b>), где цвет работает только как функциональный статус (приглушённый зелёный — норма, янтарь — граница/архив, кирпичный — сбой). После разбора хакатона интерфейс намеренно очищен от неона, розовых подсветок, бегущих бликов и пульсаций: водопад заполнен на 100%, ровно 4 секунды истории и контраст от шумовой дорожки, а фон стартового экрана по умолчанию статичен. Сложные ручки не мешают новичку: крупный интерфейс <b>A− / 100–130% / A+</b>, переключатель высокого контраста, карточки действий и одна главная кнопка, а под капотом — честная модель рельефа, бюджета линии, помех и многодиапазонной сети (2G–5G). Чипы SDR <b>900 / 1800 / 2100 / 2600 / 3500</b> переключают обзор между гребёнкой узких каналов GSM, блоками 3G/4G и широкой несущей NR, список «Сигналы в полосе» наводит VFO кликом, а кнопка <b>«Прослушка»</b> при каждом запуске остаётся <b>на мьюте</b> и по явному клику включает мягкий учебный синтез тембра под VFO (OFDM, WCDMA, пачки TDMA ~217 Гц у GSM, тон маяка, шум и тихий звон репитера).',
   loop: [

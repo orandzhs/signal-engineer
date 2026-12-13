@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
 // Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
 
-// Title / network-monitor screen inspired by the «СЕВЕР // T2» concept, rebuilt in calm monochrome Tele2 graphite.
+// Title / network-monitor screen in neutral monochrome graphite.
 // The waterfall backdrop is procedural (canvas, ~0 KB) instead of embedding a multi-MB GIF.
 import { MISSIONS, formatById, shiftsCompleted, isDampsUnlocked } from './data.js';
 import { clamp, lerp, escapeHtml, storage, mulberry32 } from './utils.js';

@@ -15,6 +15,15 @@ import { clamp, lerp, rad, dirVec, wrap360 } from './utils.js';
 
 // Continuous green/amber signal gradient, evaluated per 250 m cell.
 export function regionalHeatColor(g, mode) {
+  if(g?.link?.broadcast) {
+    const level=g.rsrp-g.link.minRsrp;
+    const metric=mode==='quality'?Math.min(level,g.sinr-(g.broadcast?.digital?formatFor({formatId:g.link.formatId}).threshold:0)):level;
+    if(metric< -25)return null;
+    if(metric< -5)return [115,145,195,Math.round(18+(metric+25)*1.8)];
+    if(metric<0)return [220,130,80,70];
+    if(metric<10)return [225,185,95,95];
+    return [110,215,165,Math.round(Math.min(155,110+metric))];
+  }
   if (!g || g.rsrp < g.link.minRsrp - 5) return null;
   const metric = mode === 'quality' ? g.sinr : g.rsrp - g.link.minRsrp;
   const value = clamp((metric + 5) / (mode === 'quality' ? 25 : 30), 0, 1);
@@ -645,10 +654,10 @@ export class MapView {
       if(infrastructure.links.length){ctx.fillStyle='#b4e3cf';ctx.fillRect(core.x-6,core.y-6,12,12);}
     }
     const selected = state.stations.find(s => s.id === state.selectedBsId);
-    if (selected && formatFor(selected).omni) {
+    if (selected && formatFor(selected).omni && !formatFor(selected).broadcast) {
       const p=this.toScreen(selected.x,selected.y);ctx.save();ctx.strokeStyle='#8fd0b7';ctx.lineWidth=1.5;
       ctx.beginPath();ctx.arc(p.x,p.y,Math.max(8,Math.min(120,formatFor(selected).coverageRadius*this.box.s)),0,Math.PI*2);ctx.stroke();ctx.restore();
-    } else if (selected) this._drawCitySectors(ctx, selected);
+    } else if (selected && !formatFor(selected).omni) this._drawCitySectors(ctx, selected);
     if (state.measurePoint) {
       const p = this.toScreen(state.measurePoint.x, state.measurePoint.y);
       const link = state.cityMeasurement?.links.find(l => l.bsId === selected?.id);

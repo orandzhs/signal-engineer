@@ -25,12 +25,22 @@ with sync_playwright() as pw:
     assert page.evaluate('window.__EFIR__.mapView.sectorHandles(window.__EFIR__.state.stations[0]).length')==1
     page.select_option('[data-broadcast-format]','bc-dvbt2')
     assert page.evaluate('window.__EFIR__.state.cityMeasurement.broadcast.digital')
+    page.select_option('[data-broadcast-tv-band]','vhf1')
+    assert page.locator('[data-broadcast-frequency]').input_value()=='59.25'
+    assert page.evaluate('window.__EFIR__.spectrum.centerMHz')==59.25
+    page.fill('[data-broadcast-frequency]','60');page.click('[data-broadcast-apply]')
+    page.select_option('[data-broadcast-tv-band]','vhf3')
+    assert page.evaluate('window.__EFIR__.state.stations[0].freqMHz')==200
+    page.select_option('[data-broadcast-tv-band]','vhf1')
+    page.fill('[data-broadcast-frequency]','60');page.click('[data-broadcast-apply]')
     page.click('[data-broadcast-tune]')
     assert page.evaluate('window.__EFIR__.state.stage')=='sdr'
     page.click('[data-tab=map]')
     page.evaluate("window.__EFIR__.saveSession('slot-1',{silent:true})")
     page.reload();page.click('#start-broadcast')
     assert page.evaluate('window.__EFIR__.state.stations[0].formatId')=='bc-dvbt2'
+    assert page.evaluate('window.__EFIR__.state.stations[0].freqMHz')==60
+    assert page.locator('[data-broadcast-tv-band]').input_value()=='vhf1'
     assert page.evaluate('window.__EFIR__.state.stations[0].mastH')==500
     assert page.evaluate('window.__EFIR__.state.stations[0].azimuth')==135
     assert page.evaluate('window.__EFIR__.state.stations[0].tilt')==-2.5
