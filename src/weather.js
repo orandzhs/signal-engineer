@@ -44,7 +44,7 @@ export function tropoEffect(fmt,env={}) {
   return {rangeFactor,gainDb:35*Math.log10(rangeFactor)};
 }
 export function weatherSignature(env={}) {
-  return [env.weather,env.climate?.humidity,env.climate?.precipitation,env.climate?.windMs,env.climate?.tropo?.active,env.climate?.tropo?.strength].join(':');
+  return [env.weather,env.climate?.humidity,env.climate?.precipitation,env.climate?.windMs,env.climate?.tropo?.active,env.climate?.tropo?.strength,env.broadcastNight].join(':');
 }
 // Pedagogical excess loss: wet vegetation/radomes + precipitation + wind fading.
 // Not ITU rain attenuation: below 6 GHz direct rain/gas absorption is small.

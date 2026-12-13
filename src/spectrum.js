@@ -81,7 +81,7 @@ export class SpectrumEngine {
       this.centerMHz = mhz;
       this._retime();
     }
-    this.vfoMHz = clamp(mhz, this.centerMHz - this.spanMHz / 2 + 0.2, this.centerMHz + this.spanMHz / 2 - 0.2);
+    this.vfoMHz = clamp(mhz, this.centerMHz - this.spanMHz / 2 + Math.min(.2,this.spanMHz*.05), this.centerMHz + this.spanMHz / 2 - Math.min(.2,this.spanMHz*.05));
     this.onChange(this.vfoMHz, this.inspectVfo());
   }
 
@@ -96,7 +96,7 @@ export class SpectrumEngine {
 
   zoom(factor, anchorMHz = this.vfoMHz) {
     const oldSpan = this.spanMHz;
-    const nextSpan = clamp(oldSpan * factor, 8, 60);
+    const nextSpan = clamp(oldSpan * factor, this.centerMHz<700?.01:8, 60);
     if (Math.abs(nextSpan - oldSpan) < 0.01) return;
     const ratio = (anchorMHz - this.centerMHz) / oldSpan;
     this.spanMHz = nextSpan;

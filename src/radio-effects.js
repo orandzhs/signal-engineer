@@ -16,7 +16,7 @@ export function multipath(path) {
   const bypass=Math.min(5,(path.diffLoss||0)*water*.18);
   const gainDb=Math.max(-7,Math.min(6,ripple+bypass));
   const delayUs=.1+Math.min(15,path.dKm*(.06+shadow*.5+water*.2));
-  const ofdm=/^(lte|nr|wi)/.test(path.formatId||'');
+  const ofdm=/^(lte|nr|wi)/.test(path.formatId||'') || /^bc-(.*drm|dabplus|dvbt|dvbt2|dtmb|isdbt)$/.test(path.formatId||'');
   const tolerance=ofdm?4.7:path.formatId==='umts2100'?2:1;
   const penaltyDb=strength*2+Math.max(0,delayUs-tolerance)*strength*1.5;
   return {gainDb,delayUs,penaltyDb,strength};

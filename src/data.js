@@ -1,3 +1,4 @@
+import { broadcastFormat } from './broadcast.js';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
 // Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
@@ -82,11 +83,11 @@ export const BS_FORMATS = [
 ];
 
 // Migrate the earlier experimental 800 MHz Wi-Fi identifier on load.
-export function formatById(id) { if (id === 'wifi800') id = 'wifi868'; return BS_FORMATS.find(f => f.id === id) || BS_FORMATS[0]; }
+export function formatById(id) { if (id === 'wifi800') id = 'wifi868'; return BS_FORMATS.find(f => f.id === id) || broadcastFormat(id) || BS_FORMATS[0]; }
 
 export function formatFor(s) {
   if (!s) return BS_FORMATS[0];
-  if (s.formatId) return formatById(s.formatId);
+  if (s.formatId) {const f=formatById(s.formatId);return f.broadcast?{...f,omni:s.antennaPattern!=='directional',freqMHz:s.freqMHz||f.freqMHz,rxMHz:s.freqMHz||f.freqMHz,txDbm:s.powerDbm??f.txDbm,interf:'bc-'+(s.freqMHz||f.freqMHz)}:f;}
   const f = s.freqMHz || 1800;
   if (f >= 3200) return formatById('nr3500');
   if (f >= 2400) return formatById('lte2600');
