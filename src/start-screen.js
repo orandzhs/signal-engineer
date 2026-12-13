@@ -77,6 +77,7 @@ export class StartScreen {
     on('start-close-link', () => this.close());
     on('start-levels', () => this.game.openMissions({ canClose: true }));
     on('start-retro', () => this.game.openRetro());
+    on('start-broadcast', () => this.game.openBroadcast());
     on('start-city', () => this.game.openCity());
     on('start-training', () => showTraining(this.game));
     on('start-help', () => showHelp());
@@ -166,7 +167,7 @@ export class StartScreen {
         ? `↺ Повторить: ${escapeHtml(st.mission.title)}`
         : `▣ В пульт: ${escapeHtml(st.mission.title)}${rec && rec.stars ? ` · ${'★'.repeat(rec.stars)}` : ''}`;
     }
-    for (const id of ['start-city', 'start-retro']) { const b = document.getElementById(id); if (b) { b.classList.toggle('locked', !unlocked); b.setAttribute('aria-disabled', String(!unlocked)); b.title = unlocked ? 'Обучение завершено' : `Завершите обучение: ${done}/3 уровней`; const label = id === 'start-city' ? '🗺 Южное Приморье' : '☎ Ретро-режим'; b.textContent = unlocked ? label : `${label} · после обучения ${done}/3`; } }
+    for (const id of ['start-city', 'start-retro','start-broadcast']) { const b = document.getElementById(id); if (b) { b.classList.toggle('locked', !unlocked); b.setAttribute('aria-disabled', String(!unlocked)); b.title = unlocked ? 'Обучение завершено' : `Завершите обучение: ${done}/3 уровней`; const label = id==='start-broadcast'?'📻 Радиовещание и ТВ':id === 'start-city' ? '🗺 Южное Приморье' : '☎ Ретро-режим'; b.textContent = unlocked ? label : `${label} · после обучения ${done}/3`; } }
     const closeLink = document.getElementById('start-close-link');
     if (closeLink) closeLink.classList.toggle('hidden', !this.hasEntered);
     const escHint = document.getElementById('start-esc-hint');

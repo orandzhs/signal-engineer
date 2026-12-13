@@ -1,3 +1,4 @@
+import { broadcastFormat, broadcastReception, broadcastAzimuthGain } from './broadcast.js';
 import { multipath, digitalReception } from './radio-effects.js';
 import { weatherLossDb, weatherSignature, tropoEffect } from './weather.js';
 // SPDX-License-Identifier: AGPL-3.0-or-later
@@ -126,12 +127,13 @@ export const dollars = n => '$' + Math.round(n).toLocaleString('en-US');
 // Keep the path budget independent of azimuth and weather: rotating the
 // array must not retrace thousands of identical paths through the DEM.
 function receive(path, azimuth, env) {
-  const gh = path.omni ? 0 : sectorGain(path.bearing, azimuth);
+  const gh = path.omni ? 0 : path.broadcast?broadcastAzimuthGain(path.bearing,azimuth):sectorGain(path.bearing, azimuth);
   const weatherLoss = weatherLossDb(path.dKm, path.freqMHz || 1800, env);
   const echo=multipath(path);
+  const nightGain=path.broadcast&&env.broadcastNight?(path.freqMHz<.4?2:path.freqMHz<3?8:path.freqMHz<30?12:0):0;
   const tropo=tropoEffect({id:path.formatId,freqMHz:path.freqMHz},env);
   return { ...path, gh, weatherLoss, tropoGain: tropo.gainDb, rangeFactor:tropo.rangeFactor,
-    multipath:echo, rsrp: path.level + gh - weatherLoss + tropo.gainDb + echo.gainDb };
+    multipath:echo, rsrp: path.level + gh - weatherLoss + tropo.gainDb + echo.gainDb + nightGain };
 }
 
 function reception(links) {
@@ -140,9 +142,11 @@ function reception(links) {
   let power = 1; // referenced to a -124 dBm noise floor
   for (const l of links) if (l !== best && l.interf === best.interf) power += 10 ** ((l.rsrp + 124) / 10);
   const sinr = best.rsrp - (-124 + 10 * Math.log10(power)) - (best.multipath?.penaltyDb||0);
+  const bc=broadcastFormat(best.formatId);
+  const broadcast=bc?broadcastReception(bc,sinr,best.rsrp):null;
   const digital=digitalReception(best.formatId,best.modulation,sinr,best.bwMHz);
-  const online = best.rsrp >= best.minRsrp && sinr >= -3 && (!digital||digital.ok);
-  return { rsrp: best.rsrp, sinr, digital, link: best, status: online ? 'good' : 'weak', quality: online && sinr >= 3 && !best.voiceOnly };
+  const online = broadcast?broadcast.ok:best.rsrp >= best.minRsrp && sinr >= -3 && (!digital||digital.ok);
+  return { rsrp: best.rsrp, sinr, digital, broadcast, link: best, status: online ? 'good' : 'weak', quality: online && (broadcast?broadcast.score>=70:sinr >= 3 && !best.voiceOnly) };
 }
 
 const RX_HEIGHT = 1.6; // handheld receiver above ground, metres
@@ -231,17 +235,18 @@ export class CityTerrain {
     const dKm = Math.max(0.05, Math.hypot(rx.x - bs.x, rx.y - bs.y));
     const fspl = 32.44 + 20 * Math.log10(dKm) + 20 * Math.log10(fmt.freqMHz);
     const bearing = bearingDeg(bs.x, bs.y, rx.x, rx.y);
-    const gv = fmt.omni ? 0 : verticalGain(hr - ha, dKm, bs.tilt);
-    const rangePenalty = fmt.id === 'dect' ? Math.max(0, dKm - 0.3) * 80 : fmt.omni ? Math.max(0, dKm - fmt.coverageRadius / 3) * 100 : 0;
+    const gv = fmt.omni && !fmt.broadcast ? 0 : verticalGain(hr - ha, dKm, bs.tilt);
+    const rangePenalty = fmt.broadcast ? (fmt.longwave?dKm*(fmt.freqMHz<.4?.65:fmt.freqMHz<3?.9:1.1):0) : fmt.id === 'dect' ? Math.max(0, dKm - 0.3) * 80 : fmt.omni ? Math.max(0, dKm - fmt.coverageRadius / 3) * 100 : 0;
     const clutterLoss = rangePenalty + 12 + 15 * Math.log10(Math.max(1, dKm / 0.35));
     const eirp = (fmt.txDbm ?? bs.powerDbm ?? 46) + (fmt.antennaGain ?? 16.2);
     const freeLevel = eirp + gv - fspl - clutterLoss - (fmt.referenceOffset ?? RS_OFFSET_DB);
-    if (freeLevel + 14 < minLevel) return null;
-    const tr = this.trace(bs.x, bs.y, ha, rx.x, rx.y, hr, { freqMHz: fmt.freqMHz, maxLoss: freeLevel + 14 - minLevel });
+    const reserve=fmt.broadcast?26:14;
+    if (freeLevel + reserve < minLevel) return null;
+    const tr = fmt.longwave?{dKm,waterKm:0,diffLoss:0,los:true,maxObs:0,obsKm:0}:this.trace(bs.x, bs.y, ha, rx.x, rx.y, hr, { freqMHz: fmt.freqMHz, maxLoss: freeLevel + reserve - minLevel });
     if (!tr) return null;
     const level = freeLevel - tr.diffLoss;
     return receive({
-      bsId: bs.id, freqMHz: fmt.freqMHz, ...tr, omni: !!fmt.omni, bearing, gv, fspl, eirp, level, clutterLoss,
+      bsId: bs.id, broadcast:!!fmt.broadcast, freqMHz: fmt.freqMHz, ...tr, omni: !!fmt.omni, bearing, gv, fspl, eirp, level, clutterLoss,
       forestLoss: 0, indoorLoss: 0, excess: 0, formatId: fmt.id, interf: fmt.interf,
       voiceOnly: !!fmt.voiceOnly, minRsrp: fmt.minRsrp, modulation:bs.modulation||'auto', bwMHz:fmt.bwMHz ?? (fmt.id==='nr3500'?18:fmt.id.startsWith('lte')?10:5),
     }, bs.azimuth, env);
@@ -254,7 +259,7 @@ export class CityTerrain {
 
   _field(s, env) {
     const fmt = formatFor(s);
-    const key = [s.id, s.x, s.y, s.mastH, fmt.id, s.tilt, s.powerDbm, s.modulation].join(':');
+    const key = [s.id, s.x, s.y, s.mastH, fmt.id, s.tilt, s.powerDbm, s.freqMHz, s.modulation,s.antennaPattern].join(':');
     let field = this.fields.get(s);
     if (!field || field.key !== key) {
       const ha = this.height(s.x, s.y) + (s.mastH || 30);

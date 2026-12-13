@@ -579,7 +579,7 @@ export class MapView {
     if (formatFor(bs).omni) return [];
     const p = this.toScreen(bs.x, bs.y);
     const radius = clamp(this.box.s, 44, 105);
-    return [0, 1, 2].map(i => {
+    return (formatFor(bs).broadcast?[0]:[0, 1, 2]).map(i => {
       const az = wrap360((bs.azimuth || 0) + i * 120), v = dirVec(az);
       return { x: p.x + v.x * radius, y: p.y + v.y * radius, radius, az, i };
     });

@@ -854,3 +854,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .infra-form label { display:grid;gap:4px;max-width:100%;font-size:12px; }
 .infra-form select,.infra-form input,.save-row select { background:#15212c;color:#e0e8ee;border:1px solid #455664;padding:7px;max-width:100%; }
 .infra-form input[type=number] {width:85px;}
+
+.field-label:has(> [data-broadcast-format]), .field-label:has(> [data-broadcast-pattern]) { flex-wrap:wrap; }
+[data-broadcast-format], [data-broadcast-pattern] { max-width:100%; }
+.field-label > input[data-broadcast-frequency], .field-label > input[data-broadcast-power], .field-label > input[data-broadcast-height], .field-label > input[data-broadcast-azimuth], .field-label > input[data-broadcast-tilt] { width:90px; min-width:0; }
