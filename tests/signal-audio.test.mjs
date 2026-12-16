@@ -31,3 +31,11 @@ test('3G/4G/5G routes and complex monitor signatures differ',()=>{
  const signals=['umts','lte','nr'].map(p=>synthesizeSignature(p,48000,.2));
  for(let i=0;i<signals.length;i++)for(let j=i+1;j<signals.length;j++)assert.notDeepEqual(signals[i],signals[j]);
 });
+test('NMT service transmission has no artificial 0.8-second burst gaps',()=>{
+ const pcm=synthesizeSignature('nmt',48000,2);
+ for(let offset=480;offset<pcm.length-960;offset+=480){
+  const window=pcm.slice(offset,offset+480);
+  const rms=Math.sqrt(window.reduce((s,x)=>s+x*x,0)/window.length);
+  assert.ok(rms>.15,`continuous FFSK at sample ${offset}`);
+ }
+});

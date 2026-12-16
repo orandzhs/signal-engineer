@@ -33,3 +33,12 @@ const real=new CityTerrain(),bs={id:'a',...cityCoord(131.91,43.13),formatId:'lte
 assert.equal(real.evaluate([bs],{transportIds:[]}).coveredKm2,0);assert.equal(bs.online,false);
 assert.ok(real.evaluate([bs],{transportIds:['a']}).coveredKm2>0);assert.equal(bs.online,true);
 console.log('Terminal model matrix/unlocks/rows, copper/GSM/satellite, transport graph, RRL and strict backhaul passed');
+// Broadcasting exposes the same relay budget without falsely granting IP reachability.
+for(const waveform of ['fm-video','fm-radio']) {
+ assert.equal(radioRelay({...link,waveform},a,b,terrain).capacity,0);
+ const mediaState={broadcast:true,stations:[{id:'tx',x:1.2,y:1,mastH:30}],env:{},infrastructure:emptyInfrastructure()};
+ mediaState.infrastructure.houses=[{id:'rx',...a}];
+ mediaState.infrastructure.links=[{...link,id:'media',from:'rx',to:'tx',type:'rrl',waveform}];
+ const status=transportStatus(mediaState,terrain);
+ assert.ok(status.links[0].status.ok);assert.ok(!status.reached.has('tx'));
+}

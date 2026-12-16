@@ -94,6 +94,7 @@ export class StartScreen {
 
   _applyPrefs() {
     this.bgDirty = true;
+    document.body.classList.toggle('crt-enabled',this.crt);
     if (!this.el) return;
     this.el.classList.toggle('no-crt', !this.crt);
     const b = document.getElementById('start-crt');
@@ -238,7 +239,7 @@ export class StartScreen {
       openModal({
         title: 'Настройки приёмника', sub: 'Стартовый монитор и читаемость интерфейса', narrow: true,
         html: `
-          <div class="st-set-row"><div><b>Линии сканирования ЭЛТ</b><small>Тонкие строки поверх стартового монитора</small></div><button type="button" class="seg-btn ${this.crt ? 'active' : ''}" data-set="crt" style="min-width:92px">${this.crt ? 'Вкл' : 'Выкл'}</button></div>
+          <div class="st-set-row"><div><b>Линии сканирования ЭЛТ</b><small>Статичные строки поверх меню и игрового пульта</small></div><button type="button" class="seg-btn ${this.crt ? 'active' : ''}" data-set="crt" style="min-width:92px">${this.crt ? 'Вкл' : 'Выкл'}</button></div>
           <div class="st-set-row"><div><b>Движение фона</b><small>По умолчанию фон статичный — меньше зрительного шума</small></div><button type="button" class="seg-btn ${this.liveBg ? 'active' : ''}" data-set="liveBg" style="min-width:92px">${this.liveBg ? 'Живой' : 'Статика'}</button></div>
           <div class="st-set-row"><div><b>Сглаживание текстуры фона</b><small>Мягче вертикальные несущие на фоне</small></div><button type="button" class="seg-btn ${this.denoise ? 'active' : ''}" data-set="denoise" style="min-width:92px">${this.denoise ? 'Вкл' : 'Выкл'}</button></div>
           <div class="st-set-row"><div><b>Звуки пульта</b><small>Клики и сигналы WebAudio · прослушка VFO включается отдельной кнопкой у SDR (при запуске на мьюте)</small></div><button type="button" class="seg-btn ${g.audio.enabled ? 'active' : ''}" data-set="sound" style="min-width:92px">${g.audio.enabled ? 'Вкл' : 'Выкл'}</button></div>

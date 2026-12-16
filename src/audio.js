@@ -301,7 +301,7 @@ export class RadioAudio {
       wob = 22;
     }
 
-    if(['umts','lte','nr'].includes(prof)){ng=.008*(1-snrN)*lvl;tg=0;dg=0;am=0;wob=0;}
+    if(['umts','lte','nr','nmt','damps','tv-pal','tv-secam','tv-ntsc','fm-video'].includes(prof)){ng=.008*(1-snrN)*lvl;tg=0;dg=0;am=0;wob=0;}
     else if(hasSignature){ng*=.45;tg*=.3;dg*=.3;}
     this.noiseFilter.frequency.setTargetAtTime(nf, t, 0.08);
     this.noiseFilter.Q.setTargetAtTime(nq, t, 0.08);

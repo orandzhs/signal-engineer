@@ -94,16 +94,20 @@ export class SpectrumEngine {
     this.setVfo(next);
   }
 
-  zoom(factor, anchorMHz = this.vfoMHz) {
-    const oldSpan = this.spanMHz;
-    const nextSpan = clamp(oldSpan * factor, this.centerMHz<700?.01:8, 60);
-    if (Math.abs(nextSpan - oldSpan) < 0.01) return;
-    const ratio = (anchorMHz - this.centerMHz) / oldSpan;
-    this.spanMHz = nextSpan;
-    this.centerMHz = anchorMHz - ratio * nextSpan;
-    this.bwMHz = nextSpan <= 12 ? 4 : (nextSpan <= 24 ? 8 : 10);
+  setSpan(span, anchorMHz = this.vfoMHz) {
+    if (!Number.isFinite(span)) return;
+    const oldSpan=this.spanMHz,nextSpan=clamp(span,.01,100);
+    if(Math.abs(nextSpan-oldSpan)<1e-9)return;
+    const ratio=(anchorMHz-this.centerMHz)/oldSpan;
+    this.spanMHz=nextSpan;
+    this.centerMHz=Math.max(nextSpan/2,anchorMHz-ratio*nextSpan);
+    // Display zoom must not silently change receiver bandwidth.
     this._retime();
     this.setVfo(this.vfoMHz);
+  }
+
+  zoom(factor, anchorMHz = this.vfoMHz) {
+    this.setSpan(this.spanMHz*factor,anchorMHz);
   }
 
   resetView(fc = 1805, span = 40, vfo = fc, opts = {}) {
@@ -381,7 +385,7 @@ export class SpectrumEngine {
       const x = left + (k / nTicks) * plotW;
       ctx.beginPath(); ctx.moveTo(x + 0.5, top); ctx.lineTo(x + 0.5, top + fftH); ctx.stroke();
       const f = f0 + (k / nTicks) * this.spanMHz;
-      const label = f.toFixed(this.spanMHz <= 14 ? 1 : 0);
+      const label = f.toFixed(this.spanMHz<.1?4:this.spanMHz<1?3:this.spanMHz<10?2:1);
       ctx.fillStyle = '#8d99a6';
       ctx.textAlign = k === 0 ? 'left' : (k === nTicks ? 'right' : 'center');
       ctx.fillText(label, x, splitY - 5);
@@ -498,7 +502,7 @@ export class SpectrumEngine {
     if (large && wfH > 90) ctx.fillText('−2 с', 4, splitY + Math.round(wfH / 2) + 3);
     ctx.fillText(`−${WF_SECONDS} с`, 4, splitY + wfH - 4);
     if (large) {
-      const cap = `SPAN ${this.spanMHz.toFixed(0)} МГц · полоса ${this.bwMHz} МГц`;
+      const cap = `SPAN ${this.spanMHz.toFixed(this.spanMHz<1?3:1)} МГц · полоса ${this.bwMHz} МГц`;
       ctx.font = '9.5px "JetBrains Mono", Consolas, monospace';
       const cw = ctx.measureText(cap).width + 12;
       ctx.fillStyle = 'rgba(11,14,18,.88)';

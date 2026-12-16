@@ -1,3 +1,4 @@
+import {addAirActivity} from './air-activity.js';
 import {signalAudioProfile,SIGNAL_AUDIO_TEXT} from './signal-audio.js';
 import { BROADCAST_IDS, broadcastNight, TV_BANDS, broadcastFrequencyAllowed } from './broadcast.js';
 import { renderBroadcastTools } from './broadcast-ui.js';
@@ -408,6 +409,7 @@ export class Game {
     // Simple VFO controls
     document.getElementById('tune-left').addEventListener('click', () => { this.spectrum.nudge(-this.spectrum.spanMHz / 24); this.audio.blip('click'); });
     document.getElementById('tune-right').addEventListener('click', () => { this.spectrum.nudge(this.spectrum.spanMHz / 24); this.audio.blip('click'); });
+    document.getElementById('sdr-span').addEventListener('change',e=>{const value=Number(e.target.value);if(e.target.value.trim()&&Number.isFinite(value))this.spectrum.setSpan(value);e.target.value=String(this.spectrum.spanMHz);});
     document.getElementById('zoom-in-btn').addEventListener('click', () => this.spectrum.zoom(0.72));
     document.getElementById('zoom-out-btn').addEventListener('click', () => this.spectrum.zoom(1.35));
     document.getElementById('snap-signal-btn').addEventListener('click', () => {
@@ -1957,7 +1959,7 @@ export class Game {
       const bandOptions=[...new Set(st.stations.map(s=>formatFor(s).freqMHz))].sort((a,b)=>a-b);
       if(st.mapBand && st.mapBand!=='all' && !bandOptions.includes(Number(st.mapBand)))bandOptions.push(Number(st.mapBand));
       box.innerHTML = `
-        ${st.city?`${!st.broadcast?`<button class="tool-btn" data-infrastructure>☎ Терминалы / транспорт${st.infraDraft?' · Завершить оптику':''}</button>`:''}<div class="tool-group band-filter"><label>Диапазон <select data-map-band aria-label="Диапазон карты"><option value="all">Все диапазоны</option>${bandOptions.map(f=>`<option value="${f}" ${String(st.mapBand)===String(f)?'selected':''}>${f} МГц · ${st.stations.filter(s=>formatFor(s).freqMHz===f).length} БС</option>`).join('')}</select></label><span data-band-summary>${(st.mapEval||st.evalRes)?.coveredKm2?.toFixed(2)||'0'} км² · ${(st.mapEval||st.evalRes)?.covPct||0}% суши</span>${st.broadcast?'<span class="broadcast-legend" title="Зелёный — уверенно; жёлтый — небольшой запас; оранжевый — ниже порога; синий — слабый сигнал, приём не гарантирован. Внешняя зона приближённая, сетка 2 км.">🟢 Уверенно · 🟡 На границе · 🟠 Ниже порога · 🔵 Слабо</span>':''}</div>`:''}
+        ${st.city?`<button class="tool-btn" data-infrastructure>${st.broadcast?'📡 РРЛ / MMDS · ТВ и радио':'☎ Терминалы / транспорт'}${st.infraDraft?' · Завершить оптику':''}</button><div class="tool-group band-filter"><label>Диапазон <select data-map-band aria-label="Диапазон карты"><option value="all">Все диапазоны</option>${bandOptions.map(f=>`<option value="${f}" ${String(st.mapBand)===String(f)?'selected':''}>${f} МГц · ${st.stations.filter(s=>formatFor(s).freqMHz===f).length} БС</option>`).join('')}</select></label><span data-band-summary>${(st.mapEval||st.evalRes)?.coveredKm2?.toFixed(2)||'0'} км² · ${(st.mapEval||st.evalRes)?.covPct||0}% суши</span>${st.broadcast?'<span class="broadcast-legend" title="Зелёный — уверенно; жёлтый — небольшой запас; оранжевый — ниже порога; синий — слабый сигнал, приём не гарантирован. Внешняя зона приближённая, сетка 2 км.">🟢 Уверенно · 🟡 На границе · 🟠 Ниже порога · 🔵 Слабо</span>':''}</div>`:''}
         <div class="tool-group" aria-label="Масштаб карты" title="Колесо мыши или жест двумя пальцами — масштаб; перетаскивание — перемещение">
           <button class="tool-btn" data-map-zoom="out" aria-label="Отдалить карту" title="Отдалить">−</button>
           <button class="tool-btn" data-map-zoom="in" aria-label="Приблизить карту" title="Приблизить">+</button>
@@ -2987,14 +2989,25 @@ export class Game {
 
   // ---- SDR scenario & meters ----
   getRadioScenario() {
+    const scenario=Game.prototype._baseRadioScenario.call(this);
+    const st=this.state;
+    if(!st||st.monitoredRelayId)return scenario;
+    const byId=new Map((st.stations||[]).map(s=>[s.id,formatFor(s)]));
+    return {...scenario,signals:addAirActivity(scenario.signals,st.airActivitySeconds||0,{
+      centerMHz:this.spectrum.centerMHz,spanMHz:this.spectrum.spanMHz,
+      allowed:(source,fc)=>{const fmt=byId.get(source.id);return !fmt||!fmt.broadcast||broadcastFrequencyAllowed(fmt,fc);}
+    })};
+  }
+
+  _baseRadioScenario() {
     const st = this.state;
     if (!st) return { signals: [], noiseDbm: -105 };
     const c = this.spectrum.centerMHz;
-    if(st.retro && st.monitoredRelayId) {
+    if((st.retro||st.broadcast) && st.monitoredRelayId) {
       const link=st.infrastructureStatus?.links.find(l=>l.id===st.monitoredRelayId&&l.type==='rrl');
       if(link) {
         const video=link.waveform==='fm-video';
-        return {signals:[{id:link.id,kind:video?'tvAnalog':'lte',audioKind:video?'fm-video':'lte',own:true,tag:`${link.service==='mmds'?'MMDS':'РРЛ'} · ${video?'ЧМ-видео':'данные'}`,label:`Приёмный конец ${link.to} · ${link.status.reason}`,fcMHz:link.ghz*1000,bwMHz:link.width,levelDbm:Number.isFinite(link.status.rx)?link.status.rx:-150}],noiseDbm:-110};
+        return {signals:[{id:link.id,kind:video?'tvAnalog':'lte',audioKind:video?'fm-video':link.waveform==='fm-radio'?'fm-radio':'lte',own:true,tag:`${link.service==='mmds'?'MMDS':'РРЛ'} · ${video?'ЧМ-видео':link.waveform==='fm-radio'?'ЧМ-аудио':'данные'}`,label:`Приёмный конец ${link.to} · ${link.status.reason}`,fcMHz:link.ghz*1000,bwMHz:link.width,levelDbm:Number.isFinite(link.status.rx)?link.status.rx:-150}],noiseDbm:-110};
       }
       st.monitoredRelayId=null;
     }
@@ -3105,7 +3118,9 @@ export class Game {
       cap.style.color = info.onRogue ? '#dfba73' : '';
       cap.title = h ? `${h.label || ''} · ${h.fcMHz.toFixed(2)} МГц · ${Math.round(h.levelDbm)} dBm` : 'Между несущими';
     }
-    document.getElementById('sdr-band-label').textContent = this.state?.retro&&this.state.monitoredRelayId?`РРЛ / MMDS · ${this.spectrum.centerMHz.toFixed(1)} МГц`:this.state?.broadcast ? `${formatFor(this.state.stations.find(s=>s.id===this.state.selectedBsId)||{formatId:this.state.nextFormatId}).label} · ${this.spectrum.centerMHz.toFixed(3)} МГц` : this.state?.retro && this._selectedSdrBand?.centerMHz === this.spectrum.centerMHz && this._sdrBandAllowed(sdrBandById(this._selectedSdrBand.id)) ? sdrBandById(this._selectedSdrBand.id).title : bandLabelAt(this.spectrum.centerMHz);
+    const spanInput=typeof document==='undefined'?null:document.getElementById('sdr-span');
+    if(spanInput&&document.activeElement!==spanInput)spanInput.value=String(Number(this.spectrum.spanMHz.toFixed(4)));
+    document.getElementById('sdr-band-label').textContent = (this.state?.retro||this.state?.broadcast)&&this.state.monitoredRelayId?`РРЛ / MMDS · ${this.spectrum.centerMHz.toFixed(1)} МГц`:this.state?.broadcast ? `${formatFor(this.state.stations.find(s=>s.id===this.state.selectedBsId)||{formatId:this.state.nextFormatId}).label} · ${this.spectrum.centerMHz.toFixed(3)} МГц` : this.state?.retro && this._selectedSdrBand?.centerMHz === this.spectrum.centerMHz && this._sdrBandAllowed(sdrBandById(this._selectedSdrBand.id)) ? sdrBandById(this._selectedSdrBand.id).title : bandLabelAt(this.spectrum.centerMHz);
     const st = this.state;
     const showMark = (st && st.missionId === 'm3' && st.caseState.index === 0 && !st.caseState.markerOk) || (st && st.missionId === 'sandbox' && !st.city);
     document.getElementById('mark-peak-btn').classList.toggle('hidden', !showMark);
@@ -3147,7 +3162,7 @@ export class Game {
       if (note.dataset.key !== key) {
         note.dataset.key = key;
         const case1800Away = mid === 'm3' && cIdx === 0 && bandId !== '1800';
-        if(this.state.retro&&this.state.monitoredRelayId){note.textContent='Монитор приёмного конца РРЛ/MMDS. ЧМ-видео — синтетический демодулированный растр, не звук телевизионной программы. Возврат: Терминалы / транспорт → Вернуться к абонентскому приёму.';}
+        if((this.state.retro||this.state.broadcast)&&this.state.monitoredRelayId){note.textContent='Монитор приёмного конца РРЛ/MMDS. ЧМ-видео — синтетический демодулированный растр, не звук телевизионной программы. Возврат: Терминалы / транспорт → Вернуться к абонентскому приёму.';}
         else if (this.state.city) {
           note.innerHTML = point ? `<b>Эфир в точке замера: ${cityGeo(point.x, point.y).lat.toFixed(4)}°, ${cityGeo(point.x, point.y).lon.toFixed(4)}°.</b><br><span class="dim">Учтены рельеф SRTM, направление секторов, дальность и погода. Это модель вашей сети, не реальный эфир.</span>` : '<b>Выберите «Замер» и точку на карте.</b><br><span class="dim">Водопад покажет рассчитанный приём от ваших станций в этой точке, а не реальный эфир.</span>';
         } else if (case1800Away) note.innerHTML = `<b>Сейчас открыт диапазон ${escapeHtml(bandLabelAt(this.spectrum.centerMHz))}.</b><br><span class="dim">По делу у ЖК аномалия ~1809,4 МГц — нажми чип <b>1800</b> у SDR, затем «◎ Навести на пик». Другие диапазоны можно сравнить и прослушать свободно.</span>`;
@@ -3389,6 +3404,7 @@ export class Game {
     const blocked = isModalOpen() || st.finished || startOpen || document.hidden;
     const paused = blocked || !!(st.city && st.clock?.paused);
     const gameHours = st.city ? advanceClock(st.clock,dt,blocked) : 0;
+    if(!paused)st.airActivitySeconds=(st.airActivitySeconds||0)+dt;
     const simDt = st.city ? gameHours * 2 : dt;
     const sceneTime = st.city ? st.elapsed : tSec;
     this._updateWeather();
