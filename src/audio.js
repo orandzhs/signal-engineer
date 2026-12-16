@@ -1,3 +1,4 @@
+import { SIGNAL_AUDIO_PROFILES, synthesizeSignature } from './signal-audio.js';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
 // Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
@@ -44,6 +45,7 @@ export class RadioAudio {
     this.lfoDepth = null;
     this.wobOsc = null;
     this.wobDepth = null;
+    this.signatureCache=new Map();this.signatureSource=null;this.signatureGain=null;this.signatureProfile=null;
     this.lastProfile = 'noise';
     this.lastRxTarget = 0;
     this.lastPaused = null;
@@ -82,6 +84,8 @@ export class RadioAudio {
       this.modGain.gain.value = 1;
       this.modGain.connect(this.rxBus);
 
+      this.signatureGain=ctx.createGain();this.signatureGain.gain.value=0;
+      this.signatureGain.connect(this.rxBus);
       // Looping pinkish noise buffer (2 s).
       const len = ctx.sampleRate * 2;
       const buf = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -200,6 +204,20 @@ export class RadioAudio {
     }
   }
 
+  _signature(profile,level) {
+    if(!this.ctx||!this.signatureGain)return;
+    if(!SIGNAL_AUDIO_PROFILES.includes(profile))level=0;
+    if(level>0 && profile!==this.signatureProfile) {
+      const ctx=this.ctx,t=ctx.currentTime;
+      if(this.signatureSource){try{this.signatureSource.stop(t+.025);}catch{}}
+      let buffer=this.signatureCache.get(profile);
+      if(!buffer){const pcm=synthesizeSignature(profile,ctx.sampleRate);buffer=ctx.createBuffer(1,pcm.length,ctx.sampleRate);buffer.copyToChannel(pcm,0);if(this.signatureCache.size>=12)this.signatureCache.delete(this.signatureCache.keys().next().value);this.signatureCache.set(profile,buffer);}
+      const source=ctx.createBufferSource();source.buffer=buffer;source.loop=true;
+      source.onended=()=>source.disconnect();source.connect(this.signatureGain);source.start(t+.025);this.signatureSource=source;this.signatureProfile=profile;
+      this.signatureGain.gain.cancelScheduledValues(t);this.signatureGain.gain.setValueAtTime(0,t);this.signatureGain.gain.setTargetAtTime(level,t+.025,.04);
+    } else this.signatureGain.gain.setTargetAtTime(level,this.ctx.currentTime,.05);
+  }
+
   update({ powerDbm = -110, snrDb = 0, squelch = -99, offTuneHz = 0, jammed = false, paused = false, signal = null, noiseDbm = -105 } = {}) {
     const prof = rxProfileOf(signal, powerDbm, squelch);
     this.lastProfile = prof;
@@ -219,6 +237,8 @@ export class RadioAudio {
     const tune = open ? (off <= coreHz ? 1 : clamp(1 - (off - coreHz) / skirtHz, 0.12, 1)) : 0;
     const het = open && off > coreHz * 0.7 && off < coreHz + skirtHz ? clamp(1 - Math.abs(off - coreHz) / skirtHz, 0, 1) * strong : 0;
     const lvl = tune * (0.35 + 0.65 * strong);
+    const hasSignature=SIGNAL_AUDIO_PROFILES.includes(prof);
+    this._signature(prof,hasSignature&&open?.16*lvl*(.25+.75*snrN):0);
 
     let nf = 1000, nq = 0.8, ng = 0.014 + (noiseDbm + 106) * 0.001;
     let tg = 0, tf = 520 + clamp(off / 6e6, 0, 1) * 900;
@@ -281,6 +301,8 @@ export class RadioAudio {
       wob = 22;
     }
 
+    if(['umts','lte','nr'].includes(prof)){ng=.008*(1-snrN)*lvl;tg=0;dg=0;am=0;wob=0;}
+    else if(hasSignature){ng*=.45;tg*=.3;dg*=.3;}
     this.noiseFilter.frequency.setTargetAtTime(nf, t, 0.08);
     this.noiseFilter.Q.setTargetAtTime(nq, t, 0.08);
     this.noiseGain.gain.setTargetAtTime(clamp(ng, 0, 0.09), t, 0.07);

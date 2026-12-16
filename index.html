@@ -1154,6 +1154,174 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 "use strict";
 const __cache = Object.create(null);
 
+// ---- cellular-audio.js ----
+__cache["cellular-audio.js"] = (function(){
+const __exports = {};
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Reduced-bandwidth complex-baseband teaching receiver, not a 3GPP encoder.
+// Audio is AC-coupled AM envelope detection, not decoded speech or RF recording.
+const CELLULAR_MONITORS = {
+ umts:{label:'3G WCDMA · AM-огибающая · синтез I/Q, не запись',rate:240000},
+ lte:{label:'4G LTE FDD · AM-огибающая · синтез OFDM, не запись',rate:240000},
+ nr:{label:'5G NR n78 TDD · AM-огибающая · синтез CP-OFDM, не запись',rate:480000}
+};
+// Explicit example scheduling, not universal downlink timing for all networks.
+function cellularActivity(profile,t) {
+ if(profile==='umts')return 1; // Continuous FDD downlink, never GSM-like gating.
+ if(profile==='lte')return t%.001<.00021?1:.72; // illustrative control/data power
+ const slot=Math.floor((t%.005)/.0005);
+ return slot<7?1:slot===7?.4:.025; // example DD...S UU, 5 ms TDD period
+}
+function synthesizeCellularMonitor(profile,sampleRate,seconds) {
+ const config=CELLULAR_MONITORS[profile];
+ if(!config||!Number.isFinite(sampleRate)||sampleRate<8000||sampleRate>192000||!Number.isFinite(seconds)||seconds<=0||seconds>4)throw Error('Invalid cellular monitor request');
+ const out=new Float32Array(Math.floor(sampleRate*seconds));
+ const rate=config.rate,step=rate/sampleRate;
+ let seed=0x937ac721,lp=0,dc=0,lastI=0,lastQ=0,next=0;
+ const random=()=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return (seed>>>0)/2147483648-1;};
+ const re=new Float64Array(16),im=new Float64Array(16);
+ const blockI=new Float64Array(17),blockQ=new Float64Array(17);
+ const cos=Float64Array.from({length:256},(_,n)=>Math.cos(2*Math.PI*Math.floor(n/16)*(n%16)/16));
+ const sin=Float64Array.from({length:256},(_,n)=>Math.sin(2*Math.PI*Math.floor(n/16)*(n%16)/16));
+ const dcAlpha=1-Math.exp(-2*Math.PI*25/rate);
+ let pos=17;
+ // Audio low-pass BEFORE decimation; four cascaded poles, then DC removal.
+ const cutoff=Math.min(3200,sampleRate*.3),a=1-Math.exp(-2*Math.PI*cutoff/rate);
+ let f1=0,f2=0,f3=0;
+ for(let n=0;n<Math.ceil(out.length*step);n++) {
+  const t=n/rate;let i,q;
+  if(profile==='umts') {
+   // Aggregate many scrambled channels as complex noise, not chip-rate emulation.
+   i=(random()+random()+random())*.34;q=(random()+random()+random())*.34;
+   i=.3*lastI+.7*i;q=.3*lastQ+.7*q;lastI=i;lastQ=q;
+   // Small illustrative slot-power change, 15 slots / 10 ms; continuous carrier.
+   const gain=1+.035*(Math.floor(t*1500)%3-1);i*=gain;q*=gain;
+  } else {
+   if(pos>=17) {
+    re.fill(0);im.fill(0);
+    for(let k=1;k<16;k++) { // DC carrier left empty; independent QPSK data
+     re[k]=random()>0?1:-1;im[k]=random()>0?1:-1;
+    }
+    // Small direct IFFT: 16 carriers, 15/30 kHz spacing, one-sample CP.
+    // Only a narrow slice, not full LTE/NR channel bandwidth or resource mapping.
+    for(let j=0;j<16;j++) {
+     let x=0,y=0;
+     for(let k=1;k<16;k++) {const c=cos[j*16+k],s=sin[j*16+k];x+=re[k]*c-im[k]*s;y+=re[k]*s+im[k]*c;}
+     blockI[j+1]=x/Math.sqrt(30);blockQ[j+1]=y/Math.sqrt(30);
+    }
+    blockI[0]=blockI[16];blockQ[0]=blockQ[16];pos=0;
+   }
+   const gain=cellularActivity(profile,t);
+   i=blockI[pos]*gain;q=blockQ[pos++]*gain;
+  }
+  const envelope=Math.hypot(i,q);
+  f1+=a*(envelope-f1);f2+=a*(f1-f2);f3+=a*(f2-f3);lp+=a*(f3-lp);
+  dc+=dcAlpha*(lp-dc);
+  if(n>=next*step&&next<out.length)out[next++]=Math.tanh((lp-dc)*2)*.55;
+ }
+ for(let n=0;n<out.length;n++)out[n]*=Math.max(0,Math.min(1,n/(sampleRate*.008),(out.length-1-n)/(sampleRate*.008)));
+ return out;
+}
+
+__exports.CELLULAR_MONITORS = CELLULAR_MONITORS;
+__exports.cellularActivity = cellularActivity;
+__exports.synthesizeCellularMonitor = synthesizeCellularMonitor;
+return __exports;
+});
+
+// ---- signal-audio.js ----
+__cache["signal-audio.js"] = (function(){
+const __exports = {};
+const { CELLULAR_MONITORS: CELLULAR_MONITORS, synthesizeCellularMonitor: synthesizeCellularMonitor } = __load("cellular-audio.js");
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Independent audible proxies, NOT upstream code, RF IQ or protocol encoders.
+// Reference parameters / pinned upstream sources are documented in NOTICE.
+const SIGNAL_AUDIO_PROFILES=['nmt','gsm','damps','umts','cdma','lte','nr','am-radio','fm-radio','drm','dab','tv-pal','tv-secam','tv-ntsc','fm-video','digital-tv','cdmaone','dect','wimax','wifi'];
+const SIGNAL_AUDIO_TEXT={cdmaone:'cdmaOne / IS-95 · непрерывный DSSS-шум, учебный RAW-прокси',dect:'DECT · TDMA 10 мс / 24 слота, AM-прокси · без замедления',wimax:'WiMAX · условная кадровая OFDM-огибающая, не декодер',wifi:'Wi-Fi · пакетные всплески и маяки, условная огибающая','digital-tv':'Цифровое ТВ · условный шумовой профиль, не декодер',nmt:'NMT · FFSK 1200 бод / 1200–1800 Гц, служебный тон',gsm:'GSM · учебное TDMA-подражание ~217 Гц',damps:'D-AMPS · учебная 50 Гц временная структура',umts:CELLULAR_MONITORS.umts.label,cdma:'CDMA · широкополосная шумовая имитация',lte:CELLULAR_MONITORS.lte.label,nr:CELLULAR_MONITORS.nr.label,'am-radio':'AM · контрольный тон и шум','fm-radio':'FM · контрольные тоны, не радиопрограмма',drm:'DRM · шумовая имитация цифрового канала',dab:'DAB+ · шумовая имитация цифрового канала','tv-pal':'PAL · 625/50, строчная 15625 Гц','tv-secam':'SECAM · 625/50, строчная 15625 Гц','tv-ntsc':'NTSC · 525/59,94, строчная ~15734 Гц','fm-video':'ЧМ-видео · условный демодулированный растр 625/50'};
+function signalAudioProfile(format) {
+ const id=format?.id||'';
+ if(id.startsWith('umts'))return 'umts';
+ if(id.startsWith('lte'))return 'lte';
+ if(id.startsWith('nr'))return 'nr';
+ if(id==='cdmaone')return 'cdmaone';
+ if(id==='cdma450')return 'cdma';
+ if(id==='dect')return 'dect';
+ if(id.startsWith('wifi'))return 'wifi';
+ if(id.startsWith('wimax')||id.startsWith('wibro'))return 'wimax';
+ if(format?.service==='tv')return format.id==='bc-ntsc'?'tv-ntsc':format.id==='bc-secam'?'tv-secam':format.digital?'digital-tv':'tv-pal';
+ if(format?.broadcast)return format.id==='bc-dabplus'?'dab':format.digital?'drm':format.id==='bc-fm'?'fm-radio':'am-radio';
+ return null;
+}
+function synthesizeSignature(profile,sampleRate=48000,seconds=2) {
+ if(!SIGNAL_AUDIO_PROFILES.includes(profile))throw Error('Unknown signal audio profile');
+ if(!Number.isFinite(sampleRate)||sampleRate<8000||sampleRate>192000||!Number.isFinite(seconds)||seconds<=0||seconds>4)throw Error('Invalid audio buffer size');
+ if(CELLULAR_MONITORS[profile])return synthesizeCellularMonitor(profile,sampleRate,seconds);
+ const out=new Float32Array(Math.floor(sampleRate*seconds));
+ let seed=0x51a7cafe,phase=0,filtered=0,mean=0;
+ const sine=(f,t)=>Math.sin(2*Math.PI*f*t);
+ for(let n=0;n<out.length;n++) {
+   const t=n/sampleRate;seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;
+   const noise=(seed>>>0)/2147483648-1;filtered=.7*filtered+.3*noise;
+   let v=0;
+   if(profile==='nmt') {
+     const burst=t%.8<.24,bit=(Math.imul(Math.floor(t*1200)+7,1103515245)>>>13)&1;
+     phase+=2*Math.PI*(bit?1200:1800)/sampleRate;
+     v=burst?.36*Math.sin(phase):.035*sine(4015,t)+.09*filtered;
+   } else if(profile==='cdmaone') {
+     // Continuous spread-spectrum noise proxy; no invented TDMA gating.
+     v=.36*noise+.12*filtered;
+   } else if(profile==='dect') {
+     // One occupied slot per 10 ms frame, smoothed slot edges (AM envelope).
+     // SigIDWiki's recording is 100x slower; this proxy uses real-time framing.
+     const slot=(t%.01)/(.01/24),edge=Math.min(1,slot/.12,(1-slot)/.12);
+     v=(.32*noise+.14*sine(1100,t))*Math.max(0,edge);
+   } else if(profile==='wimax') {
+     // Illustrative 5 ms TDD frame, NOT a timing claim for every 802.16 PHY.
+     const frame=(t*200)%1;
+     const env=frame<.58?.8:frame<.65?.04:frame<.93?.48:.04;
+     v=(.42*filtered+.12*noise)*env;
+   } else if(profile==='wifi') {
+     // Deterministic illustrative traffic; beacon interval 100 TU = 102.4 ms.
+     // Packet lengths/load are teaching choices, not extracted recordings.
+     const beacon=t%.1024<.0016,cell=Math.floor(t/.004);
+     const traffic=((Math.imul(cell+19,1664525)>>>16)&15)<6;
+     const packet=traffic&&t%.004<.0022;
+     const env=beacon?1:packet?.72:.015;
+     v=(.34*noise+.18*filtered)*env;
+   } else if(profile==='gsm'||profile==='damps') {
+     const hz=profile==='gsm'?650/3:50,duty=profile==='gsm'?1/8:1/3;
+     const gate=(t*hz)%1<duty?1:.05;
+     v=(.6*filtered+.16*sine(hz,t))*gate;
+   } else if(profile.startsWith('tv-')||profile==='fm-video') {
+     const ntsc=profile==='tv-ntsc',field=ntsc?60000/1001:50,line=ntsc?15750000/1001:15625;
+     // Raster rhythm + faint line whistle; suppress above safe Nyquist margin.
+     const raster=.13*sine(field,t)+.05*sine(field*2,t);
+     const whistle=line<sampleRate*.45?.018*sine(line,t):0;
+     const sync=(t*field)%1<.07?.04*filtered:.16*filtered;
+     v=raster+whistle+sync+(profile==='fm-video'?.05*sine(1000+250*sine(2,t),t):0);
+   } else if(profile==='am-radio'||profile==='fm-radio') {
+     v=.13*sine(440,t)+.07*sine(1000,t)+.1*filtered;
+     if(profile==='am-radio')v*=.7+.3*sine(3,t);
+   } else {
+     const hz=({umts:100,cdma:50,lte:100,nr:200,drm:10,dab:125/3})[profile]||100;
+     v=filtered*(.5+.08*sine(hz,t))+.025*sine(hz,t);
+   }
+   const fade=Math.min(1,n/(sampleRate*.008),(out.length-1-n)/(sampleRate*.008));
+   out[n]=Math.max(-.8,Math.min(.8,v))*Math.max(0,fade);mean+=out[n];
+ }
+ // Remove DC without compromising the quiet loop endpoints.
+ mean/=out.length;
+ for(let n=0;n<out.length;n++)out[n]-=mean*Math.min(1,n/128,(out.length-1-n)/128);
+ return out;
+}
+
+__exports.SIGNAL_AUDIO_PROFILES = SIGNAL_AUDIO_PROFILES;
+__exports.SIGNAL_AUDIO_TEXT = SIGNAL_AUDIO_TEXT;
+__exports.signalAudioProfile = signalAudioProfile;
+__exports.synthesizeSignature = synthesizeSignature;
+return __exports;
+});
+
 // ---- broadcast.js ----
 __cache["broadcast.js"] = (function(){
 const __exports = {};
@@ -3405,7 +3573,7 @@ function radioRelay(link,a,b,terrain,env={}) {
  const rain=(env.climate?.precipitation||0)*.008*link.ghz*d;
  const rx=link.power+2*gain-(32.44+20*Math.log10(d)+20*Math.log10(f))-tr.diffLoss-rain-3;
  const threshold=-84+10*Math.log10(link.width/7);
- return {ok:tr.los&&rx>=threshold,reason:!tr.los?'Рельеф закрывает РРЛ':rx<threshold?'Недостаточный запас':'РРЛ в норме',rx,margin:rx-threshold,km:d,capacity:link.width*3};
+ return {ok:tr.los&&rx>=threshold,reason:!tr.los?'Рельеф закрывает РРЛ':rx<threshold?'Недостаточный запас':'РРЛ в норме',rx,margin:rx-threshold,km:d,capacity:link.waveform==='fm-video'?0:link.width*3};
 }
 function transportStatus(st,terrain) {
  const i=initInfrastructure(st),all=nodes(st),byId=new Map(all.map(n=>[n.id,n]));
@@ -3414,7 +3582,7 @@ function transportStatus(st,terrain) {
    return {...l,status:l.type==='rrl'?radioRelay(l,a,b,terrain,st.env):{ok:!!a&&!!b,reason:a&&b?'Оптика в норме':'Узел удалён'}};
  });
  const reached=new Set(['core']);let changed=true;
- while(changed){changed=false;for(const l of links)if(l.status.ok){if(reached.has(l.from)&&!reached.has(l.to)){reached.add(l.to);changed=true;}if(reached.has(l.to)&&!reached.has(l.from)){reached.add(l.from);changed=true;}}}
+ while(changed){changed=false;for(const l of links)if(l.status.ok&&l.waveform!=='fm-video'){if(reached.has(l.from)&&!reached.has(l.to)){reached.add(l.to);changed=true;}if(reached.has(l.to)&&!reached.has(l.from)){reached.add(l.from);changed=true;}}}
  return {links,reached};
 }
 function pointSegment(p,a,b) {
@@ -3531,9 +3699,12 @@ function openInfrastructure(game) {
  <h3>РРЛ и оптика</h3><label><input type="checkbox" data-transport-enforce ${i.enforce?'checked':''}> БС работают только при наличии пути к узлу связи</label><p class="dim">Без этой опции сохраняется прежнее условное подключение БС. РРЛ проверяет рельеф и запас; оптика соединяет узлы по нарисованной трассе. Цены и пропускная способность общей сети не рассчитываются.</p>
  <button class="btn btn-small" data-house-place>+ Абонентский дом на карте</button>
  <div class="infra-form"><label>Откуда<select data-link-from>${options}</select></label><label>Куда<select data-link-to>${options}</select></label><label>Тип<select data-link-type><option value="fiber">Оптика по точкам</option><option value="rrl">РРЛ</option></select></label>
- <label>РРЛ, ГГц<select data-link-ghz><option>6</option><option>11</option><option>18</option></select></label><label>Полоса, МГц<select data-link-width><option>7</option><option>14</option><option selected>28</option><option>56</option></select></label><label>Антенна, м<select data-link-dish><option>0.3</option><option selected>0.6</option><option>1.2</option></select></label><label>Мощность, dBm<input data-link-power type="number" min="5" max="30" value="20"></label><button class="btn" data-link-add>Создать соединение</button></div>
+ ${st.retro?'<label>Сигнал РРЛ<select data-link-waveform><option value="data">Цифровые данные</option><option value="fm-video">ЧМ-видео · РРЛ</option><option value="mmds">ЧМ-видео · MMDS (учебный канал 2,5 ГГц)</option></select></label>':''}
+ <label>РРЛ, ГГц<select data-link-ghz>${st.retro?'<option>2.5</option>':''}<option>6</option><option>11</option><option>18</option></select></label><label>Полоса, МГц<select data-link-width><option>7</option><option>14</option><option selected>28</option><option>56</option></select></label><label>Антенна, м<select data-link-dish><option>0.3</option><option selected>0.6</option><option>1.2</option></select></label><label>Мощность, dBm<input data-link-power type="number" min="5" max="30" value="20"></label><button class="btn" data-link-add>Создать соединение</button></div>
  ${st.infraDraft?`<div class="info-box">Проект оптики: ${st.infraDraft.points.length} точек. Добавляйте изгибы на карте. Конец будет привязан к выбранному узлу.<div><button class="btn" data-link-finish>Завершить</button><button class="btn" data-link-undo>Убрать точку</button><button class="btn" data-infra-cancel>Отменить</button><button class="btn" data-infra-continue>К карте</button></div></div>`:''}
- ${transport.links.map(l=>`<section class="save-row"><b>${l.type==='fiber'?'Оптика':'РРЛ'} · ${esc(l.from)} → ${esc(l.to)} · ${l.status.ok?'✓':'✕'}</b><small>${esc(l.status.reason)}${l.type==='rrl'?` · ${l.ghz} ГГц / ${l.width} МГц / ${l.dish} м · запас ${l.status.margin?.toFixed(1)||'—'} дБ · ~${l.status.capacity||0} Мбит/с`:` · ${routeStats(l.points).km.toFixed(2)} км`}</small>${l.type==='rrl'?`<button class="btn btn-small" data-link-edit="${l.id}">Настроить РРЛ</button>`:''}<button class="btn btn-small" data-link-delete="${l.id}">Удалить</button></section>`).join('')}
+ ${transport.links.map(l=>`<section class="save-row"><b>${l.type==='fiber'?'Оптика':'РРЛ'} · ${esc(l.from)} → ${esc(l.to)} · ${l.status.ok?'✓':'✕'}</b><small>${esc(l.status.reason)}${l.type==='rrl'?` · ${l.ghz} ГГц / ${l.width} МГц / ${l.dish} м · запас ${l.status.margin?.toFixed(1)||'—'} дБ ${l.waveform==='fm-video'?' · ЧМ-видео (не IP-транспорт)':` · ~${l.status.capacity||0} Мбит/с`}`:` · ${routeStats(l.points).km.toFixed(2)} км`}</small>${l.type==='rrl'?`<button class="btn btn-small" data-link-edit="${l.id}">Настроить РРЛ</button>${st.retro?`<button class="btn btn-small" data-link-monitor="${l.id}">SDR / прослушать ${l.service==='mmds'?'MMDS':'РРЛ'}</button>`:''}`:''}<button class="btn btn-small" data-link-delete="${l.id}">Удалить</button></section>`).join('')}
+ ${st.monitoredRelayId?'<button class="btn" data-link-monitor-stop>Вернуться к абонентскому приёму</button>':''}
+ <p class="dim">ЧМ-видео — звуковая имитация демодулированного видеосигнала 625/50. РРЛ/MMDS прослушивается на приёмном конце линии, не в точке замера. Учебный MMDS — отдельный канал, не полноценная многоканальная система; не все реальные MMDS использовали ЧМ-видео. ЧМ-видеолиния не даёт IP-подключения БС.</p>
  <h3>Абонентские дома</h3>${i.houses.map(h=>`<div class="save-row">${esc(h.name)} · ${transport.reached.has(h.id)?'✓ Подключён к узлу':'Нет пути к узлу'}<button class="btn btn-small" data-house-delete="${h.id}">Удалить</button></div>`).join('')}
  <button class="btn" data-infra-cancel>Отменить размещение / проект</button>`,onMount:r=>{
  const get=key=>r.querySelector(`[data-${key}]`),on=(key,fn)=>{const b=get(key);if(b)b.onclick=fn;};
@@ -3546,6 +3717,7 @@ function openInfrastructure(game) {
   const from=get('link-from').value,to=get('link-to').value;if(from===to)return toast('Выберите разные узлы','warn');
   const type=get('link-type').value;
   const link={id:`transport-${Date.now()}`,from,to,type,ghz:Number(get('link-ghz').value),width:Number(get('link-width').value),dish:Number(get('link-dish').value),power:Math.max(5,Math.min(30,Number(get('link-power').value)||20))};
+  const waveform=type==='rrl'?(get('link-waveform')?.value||'data'):'data';link.waveform=waveform==='data'?'data':'fm-video';link.service=waveform==='mmds'?'mmds':'rrl';if(waveform==='mmds')link.ghz=2.5;
   if(type==='rrl'){const index=i.links.findIndex(l=>l.id===st.infraEdit);if(index>=0){link.id=st.infraEdit;i.links[index]=link;}else i.links.push(link);st.infraEdit=null;redraw();}else{st.infraDraft={...link,points:[all.find(n=>n.id===from)].map(({x,y})=>({x,y}))};st.infraPlacement=null;st.infraEdit=null;game.setStage('map');closeModal();game.say('Оптика: добавляйте точки на карте, затем «Терминалы / транспорт» → «Завершить».');}
  });
  on('link-finish',()=>{const d=st.infraDraft,end=all.find(n=>n.id===d.to);if(!end)return toast('Конечный узел удалён','warn');d.points.push({x:end.x,y:end.y});i.links.push(d);st.infraDraft=null;redraw();});
@@ -3556,7 +3728,9 @@ function openInfrastructure(game) {
  for(const [attr,key] of [['terminal-delete','terminals'],['link-delete','links'],['house-delete','houses']])r.querySelectorAll(`[data-${attr}]`).forEach(b=>b.onclick=()=>{const id=b.getAttribute(`data-${attr}`);i[key]=i[key].filter(x=>x.id!==id);if(key==='houses')i.links=i.links.filter(l=>l.from!==id&&l.to!==id);redraw();});
  r.querySelectorAll('[data-link-edit]').forEach(b=>b.onclick=()=>{st.infraEdit=b.dataset.linkEdit;openInfrastructure(game);});
  const editing=i.links.find(l=>l.id===st.infraEdit&&l.type==='rrl');
- if(editing){for(const k of ['from','to','type','ghz','width','dish','power'])get('link-'+k).value=String(editing[k]);get('link-add').textContent='Сохранить настройки РРЛ';}
+ if(editing){if(get('link-waveform'))get('link-waveform').value=editing.service==='mmds'?'mmds':editing.waveform||'data';for(const k of ['from','to','type','ghz','width','dish','power'])get('link-'+k).value=String(editing[k]);get('link-add').textContent='Сохранить настройки РРЛ';}
+ r.querySelectorAll('[data-link-monitor]').forEach(b=>b.onclick=()=>{const link=i.links.find(l=>l.id===b.dataset.linkMonitor);st.monitoredRelayId=link.id;game.spectrum.resetView(link.ghz*1000,Math.max(8,link.width*1.5),link.ghz*1000);closeModal();game.setStage('sdr');game.say('Монитор приёмного конца РРЛ/MMDS. Звук включается отдельно кнопкой прослушки.');});
+ on('link-monitor-stop',()=>{st.monitoredRelayId=null;closeModal();game.renderAll();});
  r.querySelectorAll('[data-infra-focus]').forEach(b=>b.onclick=()=>{const t=i.terminals.find(t=>t.id===b.dataset.infraFocus);game.mapView.center={x:t.x,y:t.y};game.mapView.zoom=4;closeModal();});
  }});
 }
@@ -6109,6 +6283,7 @@ return __exports;
 // ---- audio.js ----
 __cache["audio.js"] = (function(){
 const __exports = {};
+const { SIGNAL_AUDIO_PROFILES: SIGNAL_AUDIO_PROFILES, synthesizeSignature: synthesizeSignature } = __load("signal-audio.js");
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
 // Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
@@ -6154,6 +6329,7 @@ class RadioAudio {
     this.lfoDepth = null;
     this.wobOsc = null;
     this.wobDepth = null;
+    this.signatureCache=new Map();this.signatureSource=null;this.signatureGain=null;this.signatureProfile=null;
     this.lastProfile = 'noise';
     this.lastRxTarget = 0;
     this.lastPaused = null;
@@ -6192,6 +6368,8 @@ class RadioAudio {
       this.modGain.gain.value = 1;
       this.modGain.connect(this.rxBus);
 
+      this.signatureGain=ctx.createGain();this.signatureGain.gain.value=0;
+      this.signatureGain.connect(this.rxBus);
       // Looping pinkish noise buffer (2 s).
       const len = ctx.sampleRate * 2;
       const buf = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -6310,6 +6488,20 @@ class RadioAudio {
     }
   }
 
+  _signature(profile,level) {
+    if(!this.ctx||!this.signatureGain)return;
+    if(!SIGNAL_AUDIO_PROFILES.includes(profile))level=0;
+    if(level>0 && profile!==this.signatureProfile) {
+      const ctx=this.ctx,t=ctx.currentTime;
+      if(this.signatureSource){try{this.signatureSource.stop(t+.025);}catch{}}
+      let buffer=this.signatureCache.get(profile);
+      if(!buffer){const pcm=synthesizeSignature(profile,ctx.sampleRate);buffer=ctx.createBuffer(1,pcm.length,ctx.sampleRate);buffer.copyToChannel(pcm,0);if(this.signatureCache.size>=12)this.signatureCache.delete(this.signatureCache.keys().next().value);this.signatureCache.set(profile,buffer);}
+      const source=ctx.createBufferSource();source.buffer=buffer;source.loop=true;
+      source.onended=()=>source.disconnect();source.connect(this.signatureGain);source.start(t+.025);this.signatureSource=source;this.signatureProfile=profile;
+      this.signatureGain.gain.cancelScheduledValues(t);this.signatureGain.gain.setValueAtTime(0,t);this.signatureGain.gain.setTargetAtTime(level,t+.025,.04);
+    } else this.signatureGain.gain.setTargetAtTime(level,this.ctx.currentTime,.05);
+  }
+
   update({ powerDbm = -110, snrDb = 0, squelch = -99, offTuneHz = 0, jammed = false, paused = false, signal = null, noiseDbm = -105 } = {}) {
     const prof = rxProfileOf(signal, powerDbm, squelch);
     this.lastProfile = prof;
@@ -6329,6 +6521,8 @@ class RadioAudio {
     const tune = open ? (off <= coreHz ? 1 : clamp(1 - (off - coreHz) / skirtHz, 0.12, 1)) : 0;
     const het = open && off > coreHz * 0.7 && off < coreHz + skirtHz ? clamp(1 - Math.abs(off - coreHz) / skirtHz, 0, 1) * strong : 0;
     const lvl = tune * (0.35 + 0.65 * strong);
+    const hasSignature=SIGNAL_AUDIO_PROFILES.includes(prof);
+    this._signature(prof,hasSignature&&open?.16*lvl*(.25+.75*snrN):0);
 
     let nf = 1000, nq = 0.8, ng = 0.014 + (noiseDbm + 106) * 0.001;
     let tg = 0, tf = 520 + clamp(off / 6e6, 0, 1) * 900;
@@ -6391,6 +6585,8 @@ class RadioAudio {
       wob = 22;
     }
 
+    if(['umts','lte','nr'].includes(prof)){ng=.008*(1-snrN)*lvl;tg=0;dg=0;am=0;wob=0;}
+    else if(hasSignature){ng*=.45;tg*=.3;dg*=.3;}
     this.noiseFilter.frequency.setTargetAtTime(nf, t, 0.08);
     this.noiseFilter.Q.setTargetAtTime(nq, t, 0.08);
     this.noiseGain.gain.setTargetAtTime(clamp(ng, 0, 0.09), t, 0.07);
@@ -7476,6 +7672,7 @@ return __exports;
 // ---- game.js ----
 __cache["game.js"] = (function(){
 const __exports = {};
+const { signalAudioProfile: signalAudioProfile, SIGNAL_AUDIO_TEXT: SIGNAL_AUDIO_TEXT } = __load("signal-audio.js");
 const { BROADCAST_IDS: BROADCAST_IDS, broadcastNight: broadcastNight, TV_BANDS: TV_BANDS, broadcastFrequencyAllowed: broadcastFrequencyAllowed } = __load("broadcast.js");
 const { renderBroadcastTools: renderBroadcastTools } = __load("broadcast-ui.js");
 const { initInfrastructure: initInfrastructure, transportStatus: transportStatus, placeTerminalRow: placeTerminalRow } = __load("infrastructure.js");
@@ -8188,6 +8385,9 @@ class Game {
     const key = on ? '1' : '0';
     if (!force && key === this._sdrAudioKey) return;
     this._sdrAudioKey = key;
+    let exit=document.getElementById('relay-monitor-exit');
+    if(!exit){exit=document.createElement('button');exit.id='relay-monitor-exit';exit.className='mini-btn';exit.textContent='↩ Абонентский приём';document.getElementById('sdr-bands')?.after(exit);exit.onclick=()=>{this.state.monitoredRelayId=null;this.renderAll();};}
+    exit.classList.toggle('hidden',!this.state?.monitoredRelayId);
     const btn = document.getElementById('sdr-audio-btn');
     if (btn) {
       btn.classList.toggle('rx-on', on);
@@ -10463,6 +10663,14 @@ class Game {
     const st = this.state;
     if (!st) return { signals: [], noiseDbm: -105 };
     const c = this.spectrum.centerMHz;
+    if(st.retro && st.monitoredRelayId) {
+      const link=st.infrastructureStatus?.links.find(l=>l.id===st.monitoredRelayId&&l.type==='rrl');
+      if(link) {
+        const video=link.waveform==='fm-video';
+        return {signals:[{id:link.id,kind:video?'tvAnalog':'lte',audioKind:video?'fm-video':'lte',own:true,tag:`${link.service==='mmds'?'MMDS':'РРЛ'} · ${video?'ЧМ-видео':'данные'}`,label:`Приёмный конец ${link.to} · ${link.status.reason}`,fcMHz:link.ghz*1000,bwMHz:link.width,levelDbm:Number.isFinite(link.status.rx)?link.status.rx:-150}],noiseDbm:-110};
+      }
+      st.monitoredRelayId=null;
+    }
     if (st.city) {
       if (!st.measurePoint) return { signals: [], noiseDbm: -118 };
       const links = st.cityMeasurement?.point === st.measurePoint ? st.cityMeasurement.links : [];
@@ -10470,7 +10678,7 @@ class Game {
         const fmt = formatFor(s);
         const link = links.find(l => l.bsId === s.id) || this.terrain.linkAt(s, st.measurePoint, st.env);
         const kind = fmt.broadcast?(fmt.digital?'lte':fmt.service==='tv'?'tvAnalog':'nmt'):({ wifi868: 'lte', wifi2400: 'lte', wifi5000: 'lte', wibro2300: 'lte', wimax3500: 'lte', nmt450: 'nmt', cdmaone: 'cdma', cdma450: 'cdma', gsm1800: 'gsm', damps: 'damps', dect: 'damps', gsm900: 'gsm', umts2100: 'umts', nr3500: 'nr' })[fmt.id] || 'lte';
-        return { id: s.id, kind, audioKind:kind==='tvAnalog'?'nmt':kind, own: true, tag: fmt.short, fcMHz: fmt.rxMHz + (fmt.broadcast?0:(index % 3) * 0.05), bwMHz: fmt.broadcast || fmt.omni || fmt.retroStage != null ? fmt.bwMHz : ({ nmt450: 0.025, cdmaone: 1.25, cdma450: 1.25, gsm1800: 0.2, lte450: 5, lte800: 10, damps: 0.03, dect: 1.728, gsm900: 0.2, umts2100: 5, nr3500: 18 })[fmt.id] || 10, levelDbm: link.rsrp, label: `${s.name} · ${fmt.short} · модель в точке замера` };
+        return { id: s.id, kind, audioKind:signalAudioProfile(fmt)||kind, own: true, tag: fmt.short, fcMHz: fmt.rxMHz + (fmt.broadcast?0:(index % 3) * 0.05), bwMHz: fmt.broadcast || fmt.omni || fmt.retroStage != null ? fmt.bwMHz : ({ nmt450: 0.025, cdmaone: 1.25, cdma450: 1.25, gsm1800: 0.2, lte450: 5, lte800: 10, damps: 0.03, dect: 1.728, gsm900: 0.2, umts2100: 5, nr3500: 18 })[fmt.id] || 10, levelDbm: link.rsrp, label: `${s.name} · ${fmt.short} · модель в точке замера` };
       });
       return { signals, noiseDbm: -118 };
     }
@@ -10570,7 +10778,7 @@ class Game {
       cap.style.color = info.onRogue ? '#dfba73' : '';
       cap.title = h ? `${h.label || ''} · ${h.fcMHz.toFixed(2)} МГц · ${Math.round(h.levelDbm)} dBm` : 'Между несущими';
     }
-    document.getElementById('sdr-band-label').textContent = this.state?.broadcast ? `${formatFor(this.state.stations.find(s=>s.id===this.state.selectedBsId)||{formatId:this.state.nextFormatId}).label} · ${this.spectrum.centerMHz.toFixed(3)} МГц` : this.state?.retro && this._selectedSdrBand?.centerMHz === this.spectrum.centerMHz && this._sdrBandAllowed(sdrBandById(this._selectedSdrBand.id)) ? sdrBandById(this._selectedSdrBand.id).title : bandLabelAt(this.spectrum.centerMHz);
+    document.getElementById('sdr-band-label').textContent = this.state?.retro&&this.state.monitoredRelayId?`РРЛ / MMDS · ${this.spectrum.centerMHz.toFixed(1)} МГц`:this.state?.broadcast ? `${formatFor(this.state.stations.find(s=>s.id===this.state.selectedBsId)||{formatId:this.state.nextFormatId}).label} · ${this.spectrum.centerMHz.toFixed(3)} МГц` : this.state?.retro && this._selectedSdrBand?.centerMHz === this.spectrum.centerMHz && this._sdrBandAllowed(sdrBandById(this._selectedSdrBand.id)) ? sdrBandById(this._selectedSdrBand.id).title : bandLabelAt(this.spectrum.centerMHz);
     const st = this.state;
     const showMark = (st && st.missionId === 'm3' && st.caseState.index === 0 && !st.caseState.markerOk) || (st && st.missionId === 'sandbox' && !st.city);
     document.getElementById('mark-peak-btn').classList.toggle('hidden', !showMark);
@@ -10608,11 +10816,12 @@ class Game {
       const cIdx = this.state.caseState ? this.state.caseState.index : 0;
       const bandId = sdrBandAt(this.spectrum.centerMHz);
       const point = this.state.measurePoint;
-      const key = `${mid}:${cIdx}:${bandId}:${info.onRogue}:${m.jammed}:${isDampsUnlocked(this.progress) ? 1 : 0}:${this.state.city ? (point ? `${point.x.toFixed(3)},${point.y.toFixed(3)}` : 'no-point') : ''}`;
+      const key = `${this.state.monitoredRelayId||''}:${mid}:${cIdx}:${bandId}:${info.onRogue}:${m.jammed}:${isDampsUnlocked(this.progress) ? 1 : 0}:${this.state.city ? (point ? `${point.x.toFixed(3)},${point.y.toFixed(3)}` : 'no-point') : ''}`;
       if (note.dataset.key !== key) {
         note.dataset.key = key;
         const case1800Away = mid === 'm3' && cIdx === 0 && bandId !== '1800';
-        if (this.state.city) {
+        if(this.state.retro&&this.state.monitoredRelayId){note.textContent='Монитор приёмного конца РРЛ/MMDS. ЧМ-видео — синтетический демодулированный растр, не звук телевизионной программы. Возврат: Терминалы / транспорт → Вернуться к абонентскому приёму.';}
+        else if (this.state.city) {
           note.innerHTML = point ? `<b>Эфир в точке замера: ${cityGeo(point.x, point.y).lat.toFixed(4)}°, ${cityGeo(point.x, point.y).lon.toFixed(4)}°.</b><br><span class="dim">Учтены рельеф SRTM, направление секторов, дальность и погода. Это модель вашей сети, не реальный эфир.</span>` : '<b>Выберите «Замер» и точку на карте.</b><br><span class="dim">Водопад покажет рассчитанный приём от ваших станций в этой точке, а не реальный эфир.</span>';
         } else if (case1800Away) note.innerHTML = `<b>Сейчас открыт диапазон ${escapeHtml(bandLabelAt(this.spectrum.centerMHz))}.</b><br><span class="dim">По делу у ЖК аномалия ~1809,4 МГц — нажми чип <b>1800</b> у SDR, затем «◎ Навести на пик». Другие диапазоны можно сравнить и прослушать свободно.</span>`;
         else if (m.jammed) note.innerHTML = info.onRogue
@@ -10664,7 +10873,7 @@ class Game {
     if (sub) {
       const rxSig = info.onRogue ? info.rogue : info.hit;
       const prof = rxProfileOf(rxSig, m.powerDbm, -99);
-      const desc = this.state?.broadcast&&rxSig?`${rxSig.tag} · учебный синтез`:RX_PROFILE_TEXT[prof] || RX_PROFILE_TEXT.noise;
+      const desc = SIGNAL_AUDIO_TEXT[prof] || (this.state?.broadcast&&rxSig?`${rxSig.tag} · учебный синтез`:RX_PROFILE_TEXT[prof] || RX_PROFILE_TEXT.noise);
       const audible = this.audio.isRxAudible();
       const modalPause = audible && (isModalOpen() || (this.state && this.state.finished));
       const txt = audible ? (modalPause ? `Пауза (окно поверх пульта) · ${desc}` : `Слышно: ${desc}`) : `Мьют · под VFO: ${desc}`;
@@ -11003,6 +11212,8 @@ return __exports;
 });
 
 function __load(rel){ const v = __cache[rel]; return typeof v === 'function' ? (__cache[rel] = v()) : v; }
+__load("cellular-audio.js");
+__load("signal-audio.js");
 __load("broadcast.js");
 __load("data.js");
 __load("utils.js");
