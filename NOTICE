@@ -100,3 +100,43 @@ rounded to five decimals, grouped by settlement and stored locally in IndexedDB,
 with retrieval timestamps. This optional derivative data retain ODbL terms;
 they are not relicensed as AGPL and are not bundled into index.html.
 The live external datasets may change and the public servers may be unavailable.
+
+Educational receiver sound signatures
+-------------------------------------
+Independent local synthesis in src/signal-audio.js; no upstream source code,
+recordings, codecs, or RF/IQ encoder implementations are included.
+Reference facts consulted:
+* Osmocom osmocom-analog (GPL-3.0), revision
+  b4a40a5d8e68564048e16ab04179c01372672c58, src/nmt/dsp.c:
+  https://github.com/osmocom/osmocom-analog
+  NMT FFSK: 1200 baud, 1200/1800 Hz; supervisory tones near 4 kHz.
+* HackTV populated fork (GPL-3.0), revision
+  592515d373efaca30f627ae14cb0e39445c9c2c5, src/video.c:
+  https://github.com/captainjack64/hacktv
+  PAL/SECAM 625/50, NTSC 525/59.94 raster timing and FM-video concept.
+These are audible teaching proxies, not the sound of decoded programmes or
+interoperable implementations of the referenced projects. No affiliation.
+
+Additional sound-profile references: Signal Identification Wiki contributors:
+https://www.sigidwiki.com/wiki/2G_CDMA_(IS-95)
+https://www.sigidwiki.com/wiki/Digital_Enhanced_Cordless_Telecommunications_(DECT)
+https://www.sigidwiki.com/wiki/WiMAX
+https://www.sigidwiki.com/wiki/802.11n
+Consulted for IS-95 DSSS/noise character, DECT 10 ms / 24 slots and the
+explicit 100x recording slowdown, WiMAX OFDM/OFDMA, and Wi-Fi burst/beacon
+and low/high traffic descriptions. No recordings, images or prose copied.
+DECT proxy is real time, not the slowed recording. WiMAX 5 ms TDD envelope,
+Wi-Fi packet schedule and all audible textures are illustrative synthesis
+choices, not measured reproductions. Wi-Fi 868 uses a generic packet proxy,
+not a claim that HaLow has the same PHY as 802.11n. These profiles do not
+implement DSSS/GFSK/OFDM modulation or any protocol decoder.
+
+3G/4G/5G monitor references (descriptions, not copied recordings/code):
+https://www.sigidwiki.com/wiki/3G_WCDMA (oldid 26598)
+https://www.sigidwiki.com/wiki/4G_LTE_Network (oldid 26599)
+https://www.sigidwiki.com/wiki/5G_%27New_Radio%27_Cellular_Radio_-_Downlink (oldid 27343)
+Used for WCDMA QPSK/noise character, LTE OFDM and 15 kHz spacing, NR CP-OFDM
+and FDD/TDD distinction. The NR page's UFMC explanation is NOT adopted:
+this model uses CP-OFDM. Reduced 16-carrier synthesis, shortened CP, AM detector,
+traffic powers and example TDD schedule are independent educational choices,
+not standards-compliant RF waveforms or a reproduction of the site's samples.
