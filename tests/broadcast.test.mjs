@@ -67,3 +67,9 @@ const weakCell={rsrp:-125,sinr:-10,link:{broadcast:true,minRsrp:-105,formatId:'b
 assert.ok(regionalHeatColor(weakCell,'coverage'));
 assert.ok(regionalHeatColor(weakCell,'quality'));
 assert.equal(regionalHeatColor({...weakCell,rsrp:-140},'coverage'),null);
+
+assert.ok(terrain.fields.get(s).cells.some(c=>{
+ const x=CITY_BOUNDS.minX+(c.idx%CITY_NX+.5)*CITY_STEP;
+ const y=CITY_BOUNDS.minY+(Math.floor(c.idx/CITY_NX)+.5)*CITY_STEP;
+ return Math.abs(x-s.x)>35*1.6*1.8 || Math.abs(y-s.y)>35*1.6*1.8;
+}), 'No artificial rectangular broadcasting-window boundary');

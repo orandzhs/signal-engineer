@@ -2992,8 +2992,8 @@ export class Game {
       const signals = st.stations.filter(s => s.online).map((s, index) => {
         const fmt = formatFor(s);
         const link = links.find(l => l.bsId === s.id) || this.terrain.linkAt(s, st.measurePoint, st.env);
-        const kind = fmt.broadcast?(fmt.digital?'lte':'nmt'):({ wifi868: 'lte', wifi2400: 'lte', wifi5000: 'lte', wibro2300: 'lte', wimax3500: 'lte', nmt450: 'nmt', cdmaone: 'cdma', cdma450: 'cdma', gsm1800: 'gsm', damps: 'damps', dect: 'damps', gsm900: 'gsm', umts2100: 'umts', nr3500: 'nr' })[fmt.id] || 'lte';
-        return { id: s.id, kind, audioKind: kind, own: true, tag: fmt.short, fcMHz: fmt.rxMHz + (fmt.broadcast?0:(index % 3) * 0.05), bwMHz: fmt.omni || fmt.retroStage != null ? fmt.bwMHz : ({ nmt450: 0.025, cdmaone: 1.25, cdma450: 1.25, gsm1800: 0.2, lte450: 5, lte800: 10, damps: 0.03, dect: 1.728, gsm900: 0.2, umts2100: 5, nr3500: 18 })[fmt.id] || 10, levelDbm: link.rsrp, label: `${s.name} · ${fmt.short} · модель в точке замера` };
+        const kind = fmt.broadcast?(fmt.digital?'lte':fmt.service==='tv'?'tvAnalog':'nmt'):({ wifi868: 'lte', wifi2400: 'lte', wifi5000: 'lte', wibro2300: 'lte', wimax3500: 'lte', nmt450: 'nmt', cdmaone: 'cdma', cdma450: 'cdma', gsm1800: 'gsm', damps: 'damps', dect: 'damps', gsm900: 'gsm', umts2100: 'umts', nr3500: 'nr' })[fmt.id] || 'lte';
+        return { id: s.id, kind, audioKind:kind==='tvAnalog'?'nmt':kind, own: true, tag: fmt.short, fcMHz: fmt.rxMHz + (fmt.broadcast?0:(index % 3) * 0.05), bwMHz: fmt.broadcast || fmt.omni || fmt.retroStage != null ? fmt.bwMHz : ({ nmt450: 0.025, cdmaone: 1.25, cdma450: 1.25, gsm1800: 0.2, lte450: 5, lte800: 10, damps: 0.03, dect: 1.728, gsm900: 0.2, umts2100: 5, nr3500: 18 })[fmt.id] || 10, levelDbm: link.rsrp, label: `${s.name} · ${fmt.short} · модель в точке замера` };
       });
       return { signals, noiseDbm: -118 };
     }
@@ -3093,9 +3093,9 @@ export class Game {
       cap.style.color = info.onRogue ? '#dfba73' : '';
       cap.title = h ? `${h.label || ''} · ${h.fcMHz.toFixed(2)} МГц · ${Math.round(h.levelDbm)} dBm` : 'Между несущими';
     }
-    document.getElementById('sdr-band-label').textContent = this.state?.retro && this._selectedSdrBand?.centerMHz === this.spectrum.centerMHz && this._sdrBandAllowed(sdrBandById(this._selectedSdrBand.id)) ? sdrBandById(this._selectedSdrBand.id).title : bandLabelAt(this.spectrum.centerMHz);
+    document.getElementById('sdr-band-label').textContent = this.state?.broadcast ? `${formatFor(this.state.stations.find(s=>s.id===this.state.selectedBsId)||{formatId:this.state.nextFormatId}).label} · ${this.spectrum.centerMHz.toFixed(3)} МГц` : this.state?.retro && this._selectedSdrBand?.centerMHz === this.spectrum.centerMHz && this._sdrBandAllowed(sdrBandById(this._selectedSdrBand.id)) ? sdrBandById(this._selectedSdrBand.id).title : bandLabelAt(this.spectrum.centerMHz);
     const st = this.state;
-    const showMark = (st && st.missionId === 'm3' && st.caseState.index === 0 && !st.caseState.markerOk) || (st && st.missionId === 'sandbox');
+    const showMark = (st && st.missionId === 'm3' && st.caseState.index === 0 && !st.caseState.markerOk) || (st && st.missionId === 'sandbox' && !st.city);
     document.getElementById('mark-peak-btn').classList.toggle('hidden', !showMark);
     const sub = document.getElementById('case-mark-vfo-sub');
     if (sub && st) {
@@ -3166,10 +3166,10 @@ export class Game {
     if (box) {
       const all = this.spectrum.visibleSignals();
       const show = all.slice(0, 4);
-      const structKey = `${sdrBandAt(this.spectrum.centerMHz)}|${all.length}|${show.map(s => `${s.id}:${s.fcMHz}:${Math.round(s.levelDbm)}:${s.own ? 1 : 0}:${s.label}`).join(';')}`;
+      const structKey = `${this.state?.broadcast?'broadcast':''}|${!!this.state?.measurePoint}|${sdrBandAt(this.spectrum.centerMHz)}|${all.length}|${show.map(s => `${s.id}:${s.fcMHz}:${Math.round(s.levelDbm)}:${s.own ? 1 : 0}:${s.label}`).join(';')}`;
       if (box.dataset.key !== structKey) {
         box.dataset.key = structKey;
-        if (!show.length) box.innerHTML = '<div class="sig-empty dim">В окне только шум полосы · выбери диапазон выше</div>';
+        if (!show.length) box.innerHTML = this.state?.broadcast?`<div class="sig-empty dim">${!this.state.measurePoint?'Выберите «Замер» и точку на карте — SDR показывает приём в этой точке.':'В текущей полосе нет передатчиков · настройтесь на нужный передатчик.'}</div>`:'<div class="sig-empty dim">В окне только шум полосы · выбери диапазон выше</div>';
         else box.innerHTML = `<div class="sig-head"><span>Сигналы в полосе</span><span class="dim mono">${all.length > 4 ? `4 из ${all.length}` : all.length} · клик → VFO</span></div>` + show.map(s => {
           const cls = [s.kind === 'rogue' ? 'rogue' : '', s.own ? 'own' : ''].filter(Boolean).join(' ');
           const lvl = s.levelDbm <= -112 ? '≤ −112' : `${Math.round(s.levelDbm)} dBm`;
@@ -3187,7 +3187,7 @@ export class Game {
     if (sub) {
       const rxSig = info.onRogue ? info.rogue : info.hit;
       const prof = rxProfileOf(rxSig, m.powerDbm, -99);
-      const desc = RX_PROFILE_TEXT[prof] || RX_PROFILE_TEXT.noise;
+      const desc = this.state?.broadcast&&rxSig?`${rxSig.tag} · учебный синтез`:RX_PROFILE_TEXT[prof] || RX_PROFILE_TEXT.noise;
       const audible = this.audio.isRxAudible();
       const modalPause = audible && (isModalOpen() || (this.state && this.state.finished));
       const txt = audible ? (modalPause ? `Пауза (окно поверх пульта) · ${desc}` : `Слышно: ${desc}`) : `Мьют · под VFO: ${desc}`;
