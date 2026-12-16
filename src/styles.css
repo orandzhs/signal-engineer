@@ -863,3 +863,12 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 [data-broadcast-tv-band] { max-width:100%; }
 
 .broadcast-legend { font-size:10px; line-height:1.5; color:#c1ced8; }
+
+/* Native controls must stay readable in both browser and file:// builds. */
+.field-label > select, .field-label > input[type=number] {
+  color-scheme: dark; background: #15202b; color: #edf2f7;
+  border: 1px solid #536271; border-radius: 4px; padding: 6px 7px;
+  font: inherit; opacity: 1;
+}
+.field-label > select option { background: #15202b; color: #edf2f7; }
+.field-label > select:focus-visible, .field-label > input:focus-visible { outline: 2px solid #b7cbd9; outline-offset: 2px; }

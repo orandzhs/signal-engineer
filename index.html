@@ -878,6 +878,15 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .broadcast-legend { font-size:10px; line-height:1.5; color:#c1ced8; }
 
+/* Native controls must stay readable in both browser and file:// builds. */
+.field-label > select, .field-label > input[type=number] {
+  color-scheme: dark; background: #15202b; color: #edf2f7;
+  border: 1px solid #536271; border-radius: 4px; padding: 6px 7px;
+  font: inherit; opacity: 1;
+}
+.field-label > select option { background: #15202b; color: #edf2f7; }
+.field-label > select:focus-visible, .field-label > input:focus-visible { outline: 2px solid #b7cbd9; outline-offset: 2px; }
+
 </style>
 </head>
 <body>
@@ -2123,11 +2132,11 @@ function renderBroadcastTools(game,title,body) {
  <div class="seg-row"><button class="btn" data-broadcast-apply>Применить</button><button class="btn" data-broadcast-tune>SDR: к передатчику</button><button class="btn" data-broadcast-new>+ Новый</button><button class="btn" data-broadcast-delete>Удалить</button></div>`:'<p>Режим размещения: нажмите на сушу.</p>'}
  ${r?.broadcast?`<div class="info-box"><b>${esc(r.broadcast.name)} · ${r.broadcast.score}%</b><p>${r.rsrp.toFixed(1)} dBm · SINR ${r.sinr.toFixed(1)} дБ</p>${r.broadcast.description}</div>`:''}
  <h3>Передатчики · ${st.stations.length}/${st.maxStations}</h3>${st.stations.map(t=>`<button class="btn btn-small" data-broadcast-select="${t.id}">${esc(t.name)} · ${formatFor(t).label} · ${t.freqMHz} МГц</button>`).join('')}
- <div class="cat-note">ДВ/СВ: условная земная волна; ночью СВ получает дополнительный запас. КВ: условный суточный ионосферный вклад. FM/ТВ: рельеф, радиовидимость, погода и переотражения. Расчёт только в локальном окне карты, без глобальных КВ-трасс и точного расчёта почвы/ионосферы. Аналоговые PAL/NTSC/SECAM здесь задают профиль ТВ, а не кодируют изображение.</div>`;
+ <div class="cat-note">ДВ/СВ: условная земная волна; ночью СВ получает дополнительный запас. КВ: условный суточный ионосферный вклад. FM/ТВ: рельеф, радиовидимость, погода и переотражения. Дальняя зона по всей доступной карте рассчитывается приближённо с шагом 2 км, без глобальных КВ-трасс и точного расчёта почвы/ионосферы. Аналоговые PAL/NTSC/SECAM здесь задают профиль ТВ, а не кодируют изображение.</div>`;
  const el=k=>body.querySelector(`[data-broadcast-${k}]`);
- el('format').onchange=e=>{const f=broadcastFormat(e.target.value);st.nextFormatId=f.id;if(s){s.formatId=f.id;s.freqMHz=f.service==='tv'?(TV_BANDS.find(b=>b.id===st.broadcastTvBand)||TV_BANDS[2]).frequency:f.freqMHz;}game.recompute();game._tuneBroadcast(s);};
- if(el('tv-band'))el('tv-band').onchange=e=>{st.broadcastTvBand=e.target.value;if(s)s.freqMHz=TV_BANDS.find(b=>b.id===e.target.value).frequency;game.recompute();game._tuneBroadcast(s);};
- if(s){el('apply').onclick=()=>{const freq=Number(el('frequency').value),kw=Number(el('power').value),height=Number(el('height').value),azimuth=Number(el('azimuth').value),tilt=Number(el('tilt').value);if(!broadcastFrequencyAllowed(f,freq)||freq<f.min||freq>f.max||!Number.isFinite(kw)||kw<.1||kw>100||!Number.isFinite(height)||height<10||height>600||!Number.isFinite(azimuth)||azimuth<0||azimuth>360||!Number.isFinite(tilt)||tilt< -15||tilt>20)return toast('Проверьте частоту, мощность, высоту и углы: значения вне диапазона','warn'); s.freqMHz=freq;s.powerDbm=60+10*Math.log10(kw);s.mastH=height;s.azimuth=wrap360(azimuth);s.tilt=tilt;s.antennaPattern=el('pattern').value;game.recompute();game._tuneBroadcast(s);};
+ el('format').onchange=e=>{const f=broadcastFormat(e.target.value);st.nextFormatId=f.id;if(s){s.formatId=f.id;s.freqMHz=f.service==='tv'?(TV_BANDS.find(b=>b.id===st.broadcastTvBand)||TV_BANDS[2]).frequency:f.freqMHz;}game.recompute();game._tuneBroadcast(s);game.say(`${formatFor(s||{formatId:st.nextFormatId}).label}: параметры передатчика обновлены. Выберите точку замера для оценки приёма.`);};
+ if(el('tv-band'))el('tv-band').onchange=e=>{st.broadcastTvBand=e.target.value;if(s)s.freqMHz=TV_BANDS.find(b=>b.id===e.target.value).frequency;game.recompute();game._tuneBroadcast(s);game.say(`${formatFor(s||{formatId:st.nextFormatId}).label}: параметры передатчика обновлены. Выберите точку замера для оценки приёма.`);};
+ if(s){el('apply').onclick=()=>{const freq=Number(el('frequency').value),kw=Number(el('power').value),height=Number(el('height').value),azimuth=Number(el('azimuth').value),tilt=Number(el('tilt').value);if(!broadcastFrequencyAllowed(f,freq)||freq<f.min||freq>f.max||!Number.isFinite(kw)||kw<.1||kw>100||!Number.isFinite(height)||height<10||height>600||!Number.isFinite(azimuth)||azimuth<0||azimuth>360||!Number.isFinite(tilt)||tilt< -15||tilt>20)return toast('Проверьте частоту, мощность, высоту и углы: значения вне диапазона','warn'); s.freqMHz=freq;s.powerDbm=60+10*Math.log10(kw);s.mastH=height;s.azimuth=wrap360(azimuth);s.tilt=tilt;s.antennaPattern=el('pattern').value;game.recompute();game._tuneBroadcast(s);game.say(`${formatFor(s||{formatId:st.nextFormatId}).label}: параметры передатчика обновлены. Выберите точку замера для оценки приёма.`);};
  el('tune').onclick=()=>{game._tuneBroadcast(s);game.setStage('sdr');};
  el('new').onclick=()=>{st.selectedBsId=null;game.setMapTool('place');game.renderTools();};
  el('delete').onclick=()=>{st.stations=st.stations.filter(t=>t!==s);st.selectedBsId=null;game.recompute();};}
@@ -3235,11 +3244,8 @@ class CityTerrain {
       // Broadcasting: a coarse outer halo reveals weak reception beyond the
       // old local circle, without tracing every distant 250 m cell separately.
       if(fmt.broadcast) {
-        const outer=Math.min(120,radius*1.8),stride=8; // 2 km sampling outside the fine zone
-        const left=Math.max(0,Math.floor((s.x-outer-CITY_BOUNDS.minX)/CITY_STEP));
-        const right=Math.min(CITY_NX-1,Math.ceil((s.x+outer-CITY_BOUNDS.minX)/CITY_STEP));
-        const top=Math.max(0,Math.floor((s.y-outer-CITY_BOUNDS.minY)/CITY_STEP));
-        const bottom=Math.min(CITY_NY-1,Math.ceil((s.y+outer-CITY_BOUNDS.minY)/CITY_STEP));
+        const stride=8; // 2 km sampling over the entire available map
+        const left=0,right=CITY_NX-1,top=0,bottom=CITY_NY-1;
         for(let j=top;j<=bottom;j+=stride)for(let i=left;i<=right;i+=stride) {
           const targets=[];
           for(let dy=0;dy<stride&&j+dy<=bottom;dy++)for(let dx=0;dx<stride&&i+dx<=right;dx++) {
@@ -3252,7 +3258,7 @@ class CityTerrain {
           const idx=targets[Math.floor(targets.length/2)];
           const x=CITY_BOUNDS.minX+(idx%CITY_NX+.5)*CITY_STEP,y=CITY_BOUNDS.minY+(Math.floor(idx/CITY_NX)+.5)*CITY_STEP;
           const link=this.linkAt(s,{x,y},env,options);
-          if(link)for(const idx of targets)cells.push({idx,link});
+          if(link && link.level+26>=fmt.minRsrp-25)for(const idx of targets)cells.push({idx,link});
         }
       }
       field = { key, cells, azimuth: s.azimuth, weather: weatherSignature(env) };
@@ -5776,6 +5782,12 @@ class SpectrumEngine {
           const spikeF = s.fcMHz + bw * 0.42 + Math.sin(tSec * 1.3) * 0.18;
           const sd = Math.abs(f - spikeF);
           if (sd < Math.max(0.18, df * 1.6)) lvl = Math.max(lvl, s.levelDbm + 4.5 - sd * 9 + wob);
+        } else if(s.kind==='tvAnalog') {
+          // Illustrative occupied TV channel with a picture-carrier shoulder,
+          // not a narrow mobile-radio tone or a real PAL/SECAM encoder.
+          if(off<1)lvl=s.levelDbm-5-3*off;
+          const carrier=Math.abs(f-(s.fcMHz-bw*.28));
+          if(carrier<Math.max(df*2,bw*.025))lvl=Math.max(lvl,s.levelDbm-carrier/Math.max(df,bw*.025)*3);
         } else if (s.kind === 'tone' || s.kind === 'gsm' || s.kind === 'damps' || s.kind === 'nmt' || s.kind === 'ssb') {
           const sd = Math.abs(f - s.fcMHz);
           const isGsm = s.kind === 'gsm', isDa = s.kind === 'damps';
@@ -10457,8 +10469,8 @@ class Game {
       const signals = st.stations.filter(s => s.online).map((s, index) => {
         const fmt = formatFor(s);
         const link = links.find(l => l.bsId === s.id) || this.terrain.linkAt(s, st.measurePoint, st.env);
-        const kind = fmt.broadcast?(fmt.digital?'lte':'nmt'):({ wifi868: 'lte', wifi2400: 'lte', wifi5000: 'lte', wibro2300: 'lte', wimax3500: 'lte', nmt450: 'nmt', cdmaone: 'cdma', cdma450: 'cdma', gsm1800: 'gsm', damps: 'damps', dect: 'damps', gsm900: 'gsm', umts2100: 'umts', nr3500: 'nr' })[fmt.id] || 'lte';
-        return { id: s.id, kind, audioKind: kind, own: true, tag: fmt.short, fcMHz: fmt.rxMHz + (fmt.broadcast?0:(index % 3) * 0.05), bwMHz: fmt.omni || fmt.retroStage != null ? fmt.bwMHz : ({ nmt450: 0.025, cdmaone: 1.25, cdma450: 1.25, gsm1800: 0.2, lte450: 5, lte800: 10, damps: 0.03, dect: 1.728, gsm900: 0.2, umts2100: 5, nr3500: 18 })[fmt.id] || 10, levelDbm: link.rsrp, label: `${s.name} · ${fmt.short} · модель в точке замера` };
+        const kind = fmt.broadcast?(fmt.digital?'lte':fmt.service==='tv'?'tvAnalog':'nmt'):({ wifi868: 'lte', wifi2400: 'lte', wifi5000: 'lte', wibro2300: 'lte', wimax3500: 'lte', nmt450: 'nmt', cdmaone: 'cdma', cdma450: 'cdma', gsm1800: 'gsm', damps: 'damps', dect: 'damps', gsm900: 'gsm', umts2100: 'umts', nr3500: 'nr' })[fmt.id] || 'lte';
+        return { id: s.id, kind, audioKind:kind==='tvAnalog'?'nmt':kind, own: true, tag: fmt.short, fcMHz: fmt.rxMHz + (fmt.broadcast?0:(index % 3) * 0.05), bwMHz: fmt.broadcast || fmt.omni || fmt.retroStage != null ? fmt.bwMHz : ({ nmt450: 0.025, cdmaone: 1.25, cdma450: 1.25, gsm1800: 0.2, lte450: 5, lte800: 10, damps: 0.03, dect: 1.728, gsm900: 0.2, umts2100: 5, nr3500: 18 })[fmt.id] || 10, levelDbm: link.rsrp, label: `${s.name} · ${fmt.short} · модель в точке замера` };
       });
       return { signals, noiseDbm: -118 };
     }
@@ -10558,9 +10570,9 @@ class Game {
       cap.style.color = info.onRogue ? '#dfba73' : '';
       cap.title = h ? `${h.label || ''} · ${h.fcMHz.toFixed(2)} МГц · ${Math.round(h.levelDbm)} dBm` : 'Между несущими';
     }
-    document.getElementById('sdr-band-label').textContent = this.state?.retro && this._selectedSdrBand?.centerMHz === this.spectrum.centerMHz && this._sdrBandAllowed(sdrBandById(this._selectedSdrBand.id)) ? sdrBandById(this._selectedSdrBand.id).title : bandLabelAt(this.spectrum.centerMHz);
+    document.getElementById('sdr-band-label').textContent = this.state?.broadcast ? `${formatFor(this.state.stations.find(s=>s.id===this.state.selectedBsId)||{formatId:this.state.nextFormatId}).label} · ${this.spectrum.centerMHz.toFixed(3)} МГц` : this.state?.retro && this._selectedSdrBand?.centerMHz === this.spectrum.centerMHz && this._sdrBandAllowed(sdrBandById(this._selectedSdrBand.id)) ? sdrBandById(this._selectedSdrBand.id).title : bandLabelAt(this.spectrum.centerMHz);
     const st = this.state;
-    const showMark = (st && st.missionId === 'm3' && st.caseState.index === 0 && !st.caseState.markerOk) || (st && st.missionId === 'sandbox');
+    const showMark = (st && st.missionId === 'm3' && st.caseState.index === 0 && !st.caseState.markerOk) || (st && st.missionId === 'sandbox' && !st.city);
     document.getElementById('mark-peak-btn').classList.toggle('hidden', !showMark);
     const sub = document.getElementById('case-mark-vfo-sub');
     if (sub && st) {
@@ -10631,10 +10643,10 @@ class Game {
     if (box) {
       const all = this.spectrum.visibleSignals();
       const show = all.slice(0, 4);
-      const structKey = `${sdrBandAt(this.spectrum.centerMHz)}|${all.length}|${show.map(s => `${s.id}:${s.fcMHz}:${Math.round(s.levelDbm)}:${s.own ? 1 : 0}:${s.label}`).join(';')}`;
+      const structKey = `${this.state?.broadcast?'broadcast':''}|${!!this.state?.measurePoint}|${sdrBandAt(this.spectrum.centerMHz)}|${all.length}|${show.map(s => `${s.id}:${s.fcMHz}:${Math.round(s.levelDbm)}:${s.own ? 1 : 0}:${s.label}`).join(';')}`;
       if (box.dataset.key !== structKey) {
         box.dataset.key = structKey;
-        if (!show.length) box.innerHTML = '<div class="sig-empty dim">В окне только шум полосы · выбери диапазон выше</div>';
+        if (!show.length) box.innerHTML = this.state?.broadcast?`<div class="sig-empty dim">${!this.state.measurePoint?'Выберите «Замер» и точку на карте — SDR показывает приём в этой точке.':'В текущей полосе нет передатчиков · настройтесь на нужный передатчик.'}</div>`:'<div class="sig-empty dim">В окне только шум полосы · выбери диапазон выше</div>';
         else box.innerHTML = `<div class="sig-head"><span>Сигналы в полосе</span><span class="dim mono">${all.length > 4 ? `4 из ${all.length}` : all.length} · клик → VFO</span></div>` + show.map(s => {
           const cls = [s.kind === 'rogue' ? 'rogue' : '', s.own ? 'own' : ''].filter(Boolean).join(' ');
           const lvl = s.levelDbm <= -112 ? '≤ −112' : `${Math.round(s.levelDbm)} dBm`;
@@ -10652,7 +10664,7 @@ class Game {
     if (sub) {
       const rxSig = info.onRogue ? info.rogue : info.hit;
       const prof = rxProfileOf(rxSig, m.powerDbm, -99);
-      const desc = RX_PROFILE_TEXT[prof] || RX_PROFILE_TEXT.noise;
+      const desc = this.state?.broadcast&&rxSig?`${rxSig.tag} · учебный синтез`:RX_PROFILE_TEXT[prof] || RX_PROFILE_TEXT.noise;
       const audible = this.audio.isRxAudible();
       const modalPause = audible && (isModalOpen() || (this.state && this.state.finished));
       const txt = audible ? (modalPause ? `Пауза (окно поверх пульта) · ${desc}` : `Слышно: ${desc}`) : `Мьют · под VFO: ${desc}`;

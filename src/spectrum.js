@@ -190,6 +190,12 @@ export class SpectrumEngine {
           const spikeF = s.fcMHz + bw * 0.42 + Math.sin(tSec * 1.3) * 0.18;
           const sd = Math.abs(f - spikeF);
           if (sd < Math.max(0.18, df * 1.6)) lvl = Math.max(lvl, s.levelDbm + 4.5 - sd * 9 + wob);
+        } else if(s.kind==='tvAnalog') {
+          // Illustrative occupied TV channel with a picture-carrier shoulder,
+          // not a narrow mobile-radio tone or a real PAL/SECAM encoder.
+          if(off<1)lvl=s.levelDbm-5-3*off;
+          const carrier=Math.abs(f-(s.fcMHz-bw*.28));
+          if(carrier<Math.max(df*2,bw*.025))lvl=Math.max(lvl,s.levelDbm-carrier/Math.max(df,bw*.025)*3);
         } else if (s.kind === 'tone' || s.kind === 'gsm' || s.kind === 'damps' || s.kind === 'nmt' || s.kind === 'ssb') {
           const sd = Math.abs(f - s.fcMHz);
           const isGsm = s.kind === 'gsm', isDa = s.kind === 'damps';
