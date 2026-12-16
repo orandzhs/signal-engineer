@@ -29,7 +29,7 @@ export function radioRelay(link,a,b,terrain,env={}) {
  const rain=(env.climate?.precipitation||0)*.008*link.ghz*d;
  const rx=link.power+2*gain-(32.44+20*Math.log10(d)+20*Math.log10(f))-tr.diffLoss-rain-3;
  const threshold=-84+10*Math.log10(link.width/7);
- return {ok:tr.los&&rx>=threshold,reason:!tr.los?'Рельеф закрывает РРЛ':rx<threshold?'Недостаточный запас':'РРЛ в норме',rx,margin:rx-threshold,km:d,capacity:link.waveform==='fm-video'?0:link.width*3};
+ return {ok:tr.los&&rx>=threshold,reason:!tr.los?'Рельеф закрывает РРЛ':rx<threshold?'Недостаточный запас':'РРЛ в норме',rx,margin:rx-threshold,km:d,capacity:['fm-video','fm-radio'].includes(link.waveform)?0:link.width*3};
 }
 export function transportStatus(st,terrain) {
  const i=initInfrastructure(st),all=nodes(st),byId=new Map(all.map(n=>[n.id,n]));
@@ -38,7 +38,7 @@ export function transportStatus(st,terrain) {
    return {...l,status:l.type==='rrl'?radioRelay(l,a,b,terrain,st.env):{ok:!!a&&!!b,reason:a&&b?'Оптика в норме':'Узел удалён'}};
  });
  const reached=new Set(['core']);let changed=true;
- while(changed){changed=false;for(const l of links)if(l.status.ok&&l.waveform!=='fm-video'){if(reached.has(l.from)&&!reached.has(l.to)){reached.add(l.to);changed=true;}if(reached.has(l.to)&&!reached.has(l.from)){reached.add(l.from);changed=true;}}}
+ while(changed){changed=false;for(const l of links)if(l.status.ok&&!['fm-video','fm-radio'].includes(l.waveform)){if(reached.has(l.from)&&!reached.has(l.to)){reached.add(l.to);changed=true;}if(reached.has(l.to)&&!reached.has(l.from)){reached.add(l.from);changed=true;}}}
  return {links,reached};
 }
 function pointSegment(p,a,b) {

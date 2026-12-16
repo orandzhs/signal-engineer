@@ -9,7 +9,7 @@ export const CELLULAR_MONITORS = {
 // Explicit example scheduling, not universal downlink timing for all networks.
 export function cellularActivity(profile,t) {
  if(profile==='umts')return 1; // Continuous FDD downlink, never GSM-like gating.
- if(profile==='lte')return t%.001<.00021?1:.72; // illustrative control/data power
+ if(profile==='lte')return t%.005<.0007?1:t%.001<.00021?.85:.38; // illustrative control/data power
  const slot=Math.floor((t%.005)/.0005);
  return slot<7?1:slot===7?.4:.025; // example DD...S UU, 5 ms TDD period
 }
