@@ -20,3 +20,14 @@ test('CRT has a single global click-through overlay and persisted toggle',()=>{
  assert.ok(js.includes("document.body.classList.toggle('crt-enabled',this.crt)"));
  assert.ok(js.includes("storage.set('efir_crt', this.crt)"));
 });
+test('RX bandwidth is independent of SPAN and survives retuning',()=>{
+ const s=new SpectrumEngine(()=>({signals:[{id:'am',fcMHz:1,bwMHz:.009,levelDbm:-70}],noiseDbm:-110}));
+ s.setBandwidth(.006);assert.equal(s.bwMHz,.006);
+ s.resetView(1,.1,1);assert.equal(s.bwMHz,.006);assert.equal(s.spanMHz,.1);
+ s.setSpan(.05);assert.equal(s.bwMHz,.006);
+ s.setVfo(1.02);assert.equal(s.inspectVfo().hit,null);
+ s.setVfo(1);assert.equal(s.inspectVfo().hit.id,'am');
+ s.setBandwidth(NaN);assert.equal(s.bwMHz,.006);
+ s.setBandwidth(0);assert.equal(s.bwMHz,.001);
+ s.setBandwidth(200);assert.equal(s.bwMHz,100);
+});

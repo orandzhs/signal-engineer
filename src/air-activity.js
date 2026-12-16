@@ -6,6 +6,7 @@ export function addAirActivity(signals,time=0,{centerMHz,spanMHz,allowed=()=>tru
  for(const source of signals) {
   if(source.id==='rogue'||source.kind==='ssb'||source.kind==='tone'||source.audioKind==='beacon')continue;
   const profile=source.audioKind||source.kind;
+  if(!['nmt','damps','gsm','cdmaone','cdma','umts','lte','nr'].includes(profile))continue;
   if(seen.has(profile))continue;seen.add(profile);
   const seed=hash(profile),bw=Math.max(.009,source.bwMHz||.2);
   const broadcast=['am-radio','fm-radio','drm','dab','digital-tv','tv-pal','tv-ntsc','tv-secam'].includes(profile);

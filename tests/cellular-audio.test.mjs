@@ -14,3 +14,13 @@ test('AM detection exposes NR TDD power gaps at real-time cadence',()=>{
  // AC coupling makes a quiet RF interval negative, not silent audio.
  assert.ok(mean(.051,.053)-mean(.0545,.0549)>.1);
 });
+test('AM and NFM use distinct detectors on the same synthetic IQ',()=>{
+ for(const p of ['umts','lte','nr']){
+ const am=synthesizeCellularMonitor(p,48000,.05,'AM'),fm=synthesizeCellularMonitor(p,48000,.05,'NFM');
+ assert.notDeepEqual(am,fm);
+ assert.deepEqual(fm,synthesizeCellularMonitor(p,48000,.05,'NFM'));
+ assert.ok(fm.every(x=>Number.isFinite(x)&&Math.abs(x)<=.55));
+ assert.ok(fm.some(x=>Math.abs(x)>.0001));
+ }
+ assert.throws(()=>synthesizeCellularMonitor('lte',48000,1,'invalid'));
+});

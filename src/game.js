@@ -1,3 +1,6 @@
+import {isCellularFormat,syncCellularSites} from './cellular-site.js';
+import {rdsDescription} from './broadcast-site.js';
+import {tvSoundCarrier} from './tv-audio.js';
 import {addAirActivity} from './air-activity.js';
 import {signalAudioProfile,SIGNAL_AUDIO_TEXT} from './signal-audio.js';
 import { BROADCAST_IDS, broadcastNight, TV_BANDS, broadcastFrequencyAllowed } from './broadcast.js';
@@ -249,7 +252,11 @@ export class Game {
       const x = Number(item.x), y = Number(item.y);
       const fmt = formatById(retro && item.formatId === 'wifi5000' ? 'wifi2400' : retro && this.state.retroStage>=5 && item.formatId==='nmt450' ? 'cdma450' : item.formatId);
       if (!Number.isFinite(x) || !Number.isFinite(y) || this.terrain.isWater(x, y) || (this.state.broadcast?!BROADCAST_IDS.includes(fmt.id):retro ? !retroFormats(this.state.retroStage).includes(fmt.id) : !regionFormats(this.state.regionStage).includes(fmt.id))) continue;
-      const s = this.makeStation(x, y, { formatId: fmt.id, mastH: fmt.omni && item.mastH === 6 ? 6 : item.mastH === 40 ? 40 : 30 });
+      const s = this.makeStation(x, y, { id:typeof item.id==='string'?item.id:undefined,formatId: fmt.id, mastH: fmt.omni && item.mastH === 6 ? 6 : item.mastH === 40 ? 40 : 30 });
+      if(typeof item.cellularHostId==='string')s.cellularHostId=item.cellularHostId;
+      if(typeof item.siteHostId==='string')s.siteHostId=item.siteHostId;
+      if(item.rds)s.rds=item.rds;if(item.tvAudioSystem)s.tvAudioSystem=item.tvAudioSystem;
+      const savedCounter=/^bs(\d+)$/.exec(s.id);if(savedCounter)this.bsCounter=Math.max(this.bsCounter,Number(savedCounter[1]));
       s.azimuth = Number.isFinite(item.azimuth) ? wrap360(Math.round(item.azimuth)) : 0;
       if(this.state.broadcast){s.freqMHz=broadcastFrequencyAllowed(fmt,item.freqMHz)?item.freqMHz:fmt.freqMHz;s.powerDbm=Number.isFinite(item.powerDbm)?clamp(item.powerDbm,50,80):60;s.mastH=Number.isFinite(item.mastH)?clamp(item.mastH,10,600):60;s.name=item.name||`Передатчик ${s.id}`;s.tilt=Number.isFinite(item.tilt)?clamp(item.tilt,-15,20):0;s.antennaPattern=item.antennaPattern==='directional'?'directional':'omni';}
       s.modulation=modulationOptions(fmt.id).includes(item.modulation)?item.modulation:'auto';
@@ -262,7 +269,7 @@ export class Game {
 
   _saveCityStations() {
     if (!this.state?.city) return;
-    const stations = this.state.stations.map(s => ({ x: s.x, y: s.y, formatId: s.formatId, mastH: s.mastH, azimuth: s.azimuth, modulation:s.modulation||'auto',freqMHz:s.freqMHz,powerDbm:s.powerDbm,name:s.name,tilt:s.tilt,antennaPattern:s.antennaPattern }));
+    const stations = this.state.stations.map(s => ({ id:s.id,cellularHostId:s.cellularHostId,siteHostId:s.siteHostId,rds:s.rds,tvAudioSystem:s.tvAudioSystem,x: s.x, y: s.y, formatId: s.formatId, mastH: s.mastH, azimuth: s.azimuth, modulation:s.modulation||'auto',freqMHz:s.freqMHz,powerDbm:s.powerDbm,name:s.name,tilt:s.tilt,antennaPattern:s.antennaPattern }));
     if(this.state.broadcast)storage.set('efir_broadcast_v1',{stations});
     else if (this.state.retro) storage.set('efir_retro_region_v1', { infrastructure:this.state.infrastructure, stations, retroStage: this.state.retroStage, retroComplete: this.state.retroComplete, telephoneLines: this.state.telephoneLines, telephoneRoutes: this.state.telephoneRoutes });
     else storage.set('efir_city_v1', { campaignVersion: 2, infrastructure:this.state.infrastructure, stations, stage: this.state.regionStage, complete: !!this.state.regionComplete, legacyCredit: this.state.regionLegacyCredit || 0 });
@@ -409,6 +416,8 @@ export class Game {
     // Simple VFO controls
     document.getElementById('tune-left').addEventListener('click', () => { this.spectrum.nudge(-this.spectrum.spanMHz / 24); this.audio.blip('click'); });
     document.getElementById('tune-right').addEventListener('click', () => { this.spectrum.nudge(this.spectrum.spanMHz / 24); this.audio.blip('click'); });
+    document.getElementById('sdr-demodulation').addEventListener('change',e=>{this.audio.demodulation=e.target.value==='AM'?'AM':'NFM';});
+    document.getElementById('sdr-bandwidth').addEventListener('change',e=>{const value=Number(e.target.value);if(e.target.value.trim()&&Number.isFinite(value))this.spectrum.setBandwidth(value/1000);e.target.value=String(this.spectrum.bwMHz*1000);});
     document.getElementById('sdr-span').addEventListener('change',e=>{const value=Number(e.target.value);if(e.target.value.trim()&&Number.isFinite(value))this.spectrum.setSpan(value);e.target.value=String(this.spectrum.spanMHz);});
     document.getElementById('zoom-in-btn').addEventListener('click', () => this.spectrum.zoom(0.72));
     document.getElementById('zoom-out-btn').addEventListener('click', () => this.spectrum.zoom(1.35));
@@ -1098,6 +1107,8 @@ export class Game {
   recompute({ keepTools = false } = {}) {
     const st = this.state;
     if (!st) return;
+    if(st.city&&!st.broadcast)syncCellularSites(st.stations);
+    if(st.broadcast)for(const guest of st.stations){const host=st.stations.find(s=>s.id===guest.siteHostId);if(host){guest.x=host.x;guest.y=host.y;guest.mastH=host.mastH;}}
     if(st.city) {
       st.infrastructureStatus=transportStatus(st,this.terrain);
       st.env.transportIds=st.infrastructure.enforce?[...st.infrastructureStatus.reached]:null;
@@ -1468,6 +1479,7 @@ export class Game {
       ${!st.retro && st.regionStage < 6 ? '<div class="cat-note">🔒 LTE-450 откроется после 6 из 12 этапов.</div>' : ''}
       ${selected && modulationOptions(selected.formatId).length ? `<label class="field-label">Цифровая модуляция · ${selected.formatId==='umts2100'?'WCDMA/HSPA':'OFDM'}<select data-city-modulation>${modulationOptions(selected.formatId).map(m=>`<option value="${m}" ${(selected.modulation||'auto')===m?'selected':''}>${m==='auto'?'Авто · адаптация по SINR':m}</option>`).join('')}</select></label><div class="cat-note">Выше порядок — выше скорость, но нужен лучший SINR. Переотражения могут ухудшать приём.</div>`:''}
       <div class="field-label">Высота опоры</div><div class="seg-row">${formatFor(current).omni ? `<button class="seg-btn ${current.mastH === 6 ? 'active' : ''}" data-city-height="6">6 м · точка доступа</button>` : ''}<button class="seg-btn ${current.mastH === 30 ? 'active' : ''}" data-city-height="30">30 м</button><button class="seg-btn ${current.mastH === 40 ? 'active' : ''}" data-city-height="40">${formatFor(current).omni ? '40 м · +$4,000' : '40 м · +$30,000'}</button></div>
+      ${selected&&isCellularFormat(selected.formatId)?`<h3>Общая сотовая площадка</h3>${selected.cellularHostId?`<p class="dim">На опоре ${escapeHtml(st.stations.find(s=>s.id===selected.cellularHostId)?.name||'БС')}. Координаты и высота общие, азимут и радиооборудование отдельные.</p>`:`<label class="field-label">Дополнительное оборудование<select data-cellular-guest>${(st.retro?retroFormats(st.retroStage):regionFormats(st.regionStage)).filter(isCellularFormat).map(id=>`<option value="${id}">${escapeHtml(formatById(id).label)}</option>`).join('')}</select></label><button class="btn btn-small" data-cellular-attach>+ На эту опору · без оплаты новой вышки</button><p class="dim">Опора, питание и транспорт оплачены основной БС; добавляются радиооборудование и монтаж. Все модули входят в общий лимит станций.</p>`}`:''}
       ${selected ? '<div class="seg-row"><button class="btn btn-ghost btn-small" data-city-new>+ Новая БС</button><button class="btn btn-ghost btn-small" data-city-delete>Удалить БС</button></div>' : ''}
       ${st.retro ? `<div class="info-box"><b>Телефонные линии · маршрут</b><br>Наземный кабель — жёлтый, подводный — голубой. Это отдельная проводная сеть, не радиопокрытие.
         ${st.phoneDraft ? `<p>Точек: ${st.phoneDraft.length}/128 · ${routeStats(st.phoneDraft).km.toFixed(2)} км · вода ${routeStats(st.phoneDraft).waterKm.toFixed(2)} км</p><small>Нажимайте на карту. Начало и конец должны быть на суше; море пересекается подводным кабелем.</small><div class="seg-row"><button class="btn btn-small" data-phone-undo>↶ Точка</button><button class="btn btn-small" data-phone-finish>Проложить</button><button class="btn btn-small" data-phone-cancel>Отмена</button></div>` : '<button class="btn btn-small" data-phone-start>☎ Проложить линию</button>'}
@@ -1531,10 +1543,20 @@ export class Game {
     body.querySelectorAll('[data-phone-delete]').forEach(b => b.onclick = () => { st.telephoneRoutes = st.telephoneRoutes.filter(r => r.id !== b.dataset.phoneDelete); this._saveCityStations(); this.renderTask(); this.renderTools(); });
     body.querySelectorAll('[data-city-select]').forEach(b => b.onclick = () => { st.selectedBsId = b.dataset.citySelect; this.renderTools(); });
     body.querySelector('[data-city-modulation]')?.addEventListener('change',e=>{if(selected){selected.modulation=e.target.value;this.recompute();}});
-    body.querySelectorAll('[data-city-format]').forEach(b => b.onclick = () => { const f = formatById(b.dataset.cityFormat); if (!(st.retro ? retroFormats(st.retroStage) : regionFormats(st.regionStage)).includes(f.id)) return; st.nextFormatId = f.id; if (selected) { const extra = cityCostTotal({ ...selected, formatId: f.id }) - cityCostTotal(selected); if (!st.retro && extra > regionFunding(st.regionStage, st.regionLegacyCredit) - this.spent()) { toast('Недостаточно средств для смены стандарта', 'warn'); return; } if (f.omni) selected.mastH = 6; else if (formatFor(selected).omni) selected.mastH = 30; selected.powerDbm = f.txDbm ?? 46; selected.formatId = f.id; selected.freqMHz = f.freqMHz; } const band = SDR_BANDS.find(band => band.fmtId === f.id); if (band) this.selectSdrBand(band.id, { silent: true }); this.recompute(); });
-    body.querySelectorAll('[data-city-height]').forEach(b => b.onclick = () => { const height = Number(b.dataset.cityHeight); if (selected) { const extra = cityCostTotal({ ...selected, mastH: height }) - cityCostTotal(selected); if (!st.retro && extra > regionFunding(st.regionStage, st.regionLegacyCredit) - this.spent()) { toast('Недостаточно средств для опоры', 'warn'); return; } selected.mastH = height; } else st.cityNextHeight = height; this.recompute(); });
+    body.querySelectorAll('[data-city-format]').forEach(b => b.onclick = () => { const f = formatById(b.dataset.cityFormat); if(selected){const root=selected.cellularHostId||selected.id;if(st.stations.some(s=>s.id!==selected.id&&(s.id===root||s.cellularHostId===root)&&s.formatId===f.id))return toast('Этот стандарт уже есть на площадке','warn');} if(selected&&(selected.cellularHostId||st.stations.some(s=>s.cellularHostId===selected.id))&&!isCellularFormat(f.id))return toast('На общей сотовой площадке допустимы только сотовые стандарты','warn'); if (!(st.retro ? retroFormats(st.retroStage) : regionFormats(st.regionStage)).includes(f.id)) return; st.nextFormatId = f.id; if (selected) { const extra = cityCostTotal({ ...selected, formatId: f.id }) - cityCostTotal(selected); if (!st.retro && extra > regionFunding(st.regionStage, st.regionLegacyCredit) - this.spent()) { toast('Недостаточно средств для смены стандарта', 'warn'); return; } if (f.omni) selected.mastH = 6; else if (formatFor(selected).omni) selected.mastH = 30; selected.powerDbm = f.txDbm ?? 46; selected.formatId = f.id; selected.freqMHz = f.freqMHz; } const band = SDR_BANDS.find(band => band.fmtId === f.id); if (band) this.selectSdrBand(band.id, { silent: true }); this.recompute(); });
+    body.querySelectorAll('[data-city-height]').forEach(b => b.onclick = () => { const height = Number(b.dataset.cityHeight); if (selected?.cellularHostId)return toast('Высота меняется у основной БС площадки','warn'); if (selected) { const extra = cityCostTotal({ ...selected, mastH: height }) - cityCostTotal(selected); if (!st.retro && extra > regionFunding(st.regionStage, st.regionLegacyCredit) - this.spent()) { toast('Недостаточно средств для опоры', 'warn'); return; } selected.mastH = height; } else st.cityNextHeight = height; this.recompute(); });
+    body.querySelector('[data-cellular-attach]')?.addEventListener('click',()=>{
+      const id=body.querySelector('[data-cellular-guest]').value;
+      const allowed=st.retro?retroFormats(st.retroStage):regionFormats(st.regionStage);
+      if(!selected||selected.cellularHostId||!isCellularFormat(selected.formatId)||!allowed.includes(id)||!isCellularFormat(id))return;
+      if(st.stations.length>=st.maxStations)return toast('Достигнут лимит станций','warn');
+      if(st.stations.some(s=>(s.id===selected.id||s.cellularHostId===selected.id)&&s.formatId===id))return toast('Этот стандарт уже установлен на площадке','warn');
+      const guest=this.makeStation(selected.x,selected.y,{formatId:id,mastH:selected.mastH});guest.cellularHostId=selected.id;guest.name=`${selected.name} · ${formatById(id).short}`;
+      if(!st.retro&&cityCostTotal(guest)>regionFunding(st.regionStage,st.regionLegacyCredit)-this.spent())return toast('Недостаточно средств для радиооборудования и монтажа','warn');
+      st.stations.push(guest);st.selectedBsId=guest.id;this.recompute();
+    });
     const create = body.querySelector('[data-city-new]'); if (create) create.onclick = () => { st.selectedBsId = null; this.setMapTool('place'); this.renderTools(); };
-    const del = body.querySelector('[data-city-delete]'); if (del) del.onclick = () => { st.stations = st.stations.filter(s => s.id !== selected.id); st.selectedBsId = null; this.recompute(); };
+    const del = body.querySelector('[data-city-delete]'); if (del) del.onclick = () => { if(st.stations.some(s=>s.cellularHostId===selected.id))return toast('Сначала удалите дополнительные модули площадки','warn');st.stations = st.stations.filter(s => s.id !== selected.id); st.selectedBsId = null; this.recompute(); };
   }
 
   _refreshStreetPaths() {
@@ -2136,6 +2158,7 @@ export class Game {
     const st = this.state;
     const s = st.stations.find(o => o.id === id);
     if (!s) return;
+    if(st.stations.some(o=>o.cellularHostId===id))return toast('Сначала удалите дополнительные модули площадки','warn');
     st.stations = st.stations.filter(o => o.id !== id);
     st.selectedBsId = st.stations.length ? st.stations[st.stations.length - 1].id : null;
     if (st.missionId === 'sandbox') {
@@ -3018,9 +3041,10 @@ export class Game {
         const fmt = formatFor(s);
         const link = links.find(l => l.bsId === s.id) || this.terrain.linkAt(s, st.measurePoint, st.env);
         const kind = fmt.broadcast?(fmt.digital?'lte':fmt.service==='tv'?'tvAnalog':'nmt'):({ wifi868: 'lte', wifi2400: 'lte', wifi5000: 'lte', wibro2300: 'lte', wimax3500: 'lte', nmt450: 'nmt', cdmaone: 'cdma', cdma450: 'cdma', gsm1800: 'gsm', damps: 'damps', dect: 'damps', gsm900: 'gsm', umts2100: 'umts', nr3500: 'nr' })[fmt.id] || 'lte';
-        return { id: s.id, kind, audioKind:signalAudioProfile(fmt)||kind, own: true, tag: fmt.short, fcMHz: fmt.rxMHz + (fmt.broadcast?0:(index % 3) * 0.05), bwMHz: fmt.broadcast || fmt.omni || fmt.retroStage != null ? fmt.bwMHz : ({ nmt450: 0.025, cdmaone: 1.25, cdma450: 1.25, gsm1800: 0.2, lte450: 5, lte800: 10, damps: 0.03, dect: 1.728, gsm900: 0.2, umts2100: 5, nr3500: 18 })[fmt.id] || 10, levelDbm: link.rsrp, label: `${s.name} · ${fmt.short} · модель в точке замера` };
+        return { id: s.id, kind, audioKind:signalAudioProfile(fmt)||kind, own: true, tag: fmt.short, fcMHz: fmt.rxMHz + (fmt.broadcast?0:(index % 3) * 0.05), bwMHz: fmt.broadcast || fmt.omni || fmt.retroStage != null ? fmt.bwMHz : ({ nmt450: 0.025, cdmaone: 1.25, cdma450: 1.25, gsm1800: 0.2, lte450: 5, lte800: 10, damps: 0.03, dect: 1.728, gsm900: 0.2, umts2100: 5, nr3500: 18 })[fmt.id] || 10, levelDbm: link.rsrp, rdsText:rdsDescription(s),label: `${s.name} · ${fmt.short} · модель в точке замера${rdsDescription(s)}` };
       });
-      return { signals, noiseDbm: -118 };
+      const sound=signals.map(p=>tvSoundCarrier(p,st.stations.find(s=>s.id===p.id))).filter(Boolean);
+      return { signals:[...signals,...sound], noiseDbm: -118 };
     }
     const signals = [];
     let noiseDbm = -105;
@@ -3118,6 +3142,8 @@ export class Game {
       cap.style.color = info.onRogue ? '#dfba73' : '';
       cap.title = h ? `${h.label || ''} · ${h.fcMHz.toFixed(2)} МГц · ${Math.round(h.levelDbm)} dBm` : 'Между несущими';
     }
+    const bandwidthInput=document.getElementById('sdr-bandwidth');
+    if(bandwidthInput&&document.activeElement!==bandwidthInput)bandwidthInput.value=String(Number((this.spectrum.bwMHz*1000).toFixed(3)));
     const spanInput=typeof document==='undefined'?null:document.getElementById('sdr-span');
     if(spanInput&&document.activeElement!==spanInput)spanInput.value=String(Number(this.spectrum.spanMHz.toFixed(4)));
     document.getElementById('sdr-band-label').textContent = (this.state?.retro||this.state?.broadcast)&&this.state.monitoredRelayId?`РРЛ / MMDS · ${this.spectrum.centerMHz.toFixed(1)} МГц`:this.state?.broadcast ? `${formatFor(this.state.stations.find(s=>s.id===this.state.selectedBsId)||{formatId:this.state.nextFormatId}).label} · ${this.spectrum.centerMHz.toFixed(3)} МГц` : this.state?.retro && this._selectedSdrBand?.centerMHz === this.spectrum.centerMHz && this._sdrBandAllowed(sdrBandById(this._selectedSdrBand.id)) ? sdrBandById(this._selectedSdrBand.id).title : bandLabelAt(this.spectrum.centerMHz);
@@ -3215,10 +3241,10 @@ export class Game {
     if (sub) {
       const rxSig = info.onRogue ? info.rogue : info.hit;
       const prof = rxProfileOf(rxSig, m.powerDbm, -99);
-      const desc = SIGNAL_AUDIO_TEXT[prof] || (this.state?.broadcast&&rxSig?`${rxSig.tag} · учебный синтез`:RX_PROFILE_TEXT[prof] || RX_PROFILE_TEXT.noise);
+      const desc = prof==='tv-sound'?`${rxSig.tag} · контрольный тон 400–1000 Гц`:(SIGNAL_AUDIO_TEXT[prof]?.replace('AM-огибающая',this.audio.demodulation==='NFM'?'NFM-дискриминатор':'AM-огибающая')) || (this.state?.broadcast&&rxSig?`${rxSig.tag} · учебный синтез`:RX_PROFILE_TEXT[prof] || RX_PROFILE_TEXT.noise);
       const audible = this.audio.isRxAudible();
       const modalPause = audible && (isModalOpen() || (this.state && this.state.finished));
-      const txt = audible ? (modalPause ? `Пауза (окно поверх пульта) · ${desc}` : `Слышно: ${desc}`) : `Мьют · под VFO: ${desc}`;
+      const txt = audible ? (modalPause ? `Пауза (окно поверх пульта) · ${desc}` : `Слышно: ${desc}${rxSig?.rdsText||''}`) : `Мьют · под VFO: ${desc}`;
       if (sub.textContent !== txt) sub.textContent = txt;
       sub.classList.toggle('warn-text', audible && prof === 'rogue');
       sub.title = 'Учебный синтез тембра по типу сигнала под VFO, не запись реальной сети оператора';
@@ -3495,7 +3521,7 @@ export class Game {
       this.audio.update({
         powerDbm: m.powerDbm, snrDb: m.snrDb, squelch: -99,
         offTuneHz: rxSig ? (this.spectrum.vfoMHz - rxSig.fcMHz) * 1e6 : m.offTuneHz,
-        jammed: m.jammed, paused, signal: rxSig,
+        jammed: m.jammed, paused, signal: rxSig, receiverBandwidthHz:this.spectrum.bwMHz*1e6,
         noiseDbm: sc.noiseDbm != null ? sc.noiseDbm : -105,
       });
     }

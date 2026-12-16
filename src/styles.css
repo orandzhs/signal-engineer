@@ -874,3 +874,5 @@ body.crt-enabled::after { content:""; position:fixed; inset:0; z-index:10000; po
 }
 .field-label > select option { background: #15202b; color: #edf2f7; }
 .field-label > select:focus-visible, .field-label > input:focus-visible { outline: 2px solid #b7cbd9; outline-offset: 2px; }
+
+.span-control select { max-width:210px; min-height:30px; background:#11151a; color:#edf0f3; border:1px solid #626974; color-scheme:dark; }
