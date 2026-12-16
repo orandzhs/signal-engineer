@@ -94,6 +94,13 @@ export class SpectrumEngine {
     this.setVfo(next);
   }
 
+  setBandwidth(mhz) {
+    if(!Number.isFinite(mhz))return;
+    this.bwMHz=clamp(mhz,.001,100);
+    this.manualBandwidth=true;
+    this.onChange(this.vfoMHz,this.inspectVfo());
+  }
+
   setSpan(span, anchorMHz = this.vfoMHz) {
     if (!Number.isFinite(span)) return;
     const oldSpan=this.spanMHz,nextSpan=clamp(span,.01,100);
@@ -114,7 +121,7 @@ export class SpectrumEngine {
     this.centerMHz = fc;
     this.spanMHz = span;
     this.vfoMHz = vfo;
-    this.bwMHz = span <= 12 ? 4 : 10;
+    if(!this.manualBandwidth)this.bwMHz = span <= 12 ? 4 : 10;
     if (!opts.keepMarkers) this.markers = [];
     if (!opts.keepHint) this.hintRogue = false;
     this._needSeed = true;
@@ -153,9 +160,9 @@ export class SpectrumEngine {
     const half = this.bwMHz / 2;
     let best = null, bestScore = Infinity;
     for (const s of sigs) {
-      const bw = Math.max(0.2, s.bwMHz || 4);
+      const bw = Math.max(.001, s.bwMHz || 4);
       const dist = Math.abs(s.fcMHz - this.vfoMHz);
-      const reach = Math.max(0.25, Math.min(half + bw / 2, bw / 2 + Math.min(half, 1.6)));
+      const reach = Math.min(half + bw / 2, bw / 2 + Math.min(half, 1.6));
       if (dist > reach) continue;
       const rogueExact = s.kind === 'rogue' && dist <= Math.max(1.2, bw * 0.6);
       const score = (rogueExact ? -10 : 0) + dist / Math.max(0.35, bw / 2) - (s.levelDbm + 100) * 0.002;
@@ -184,7 +191,7 @@ export class SpectrumEngine {
       const f = f0 + i * df;
       let p = noiseBase + Math.sin(i * 0.71 + tSec * 1.4) * 0.7 + (Math.random() - 0.5) * 1.6;
       for (const s of sc.signals || []) {
-        const bw = Math.max(0.2, s.bwMHz || 6);
+        const bw = Math.max(.001, s.bwMHz || 6);
         const off = Math.abs(f - s.fcMHz) / (bw / 2);
         let lvl = -160;
         if (s.kind === 'rogue') {

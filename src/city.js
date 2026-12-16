@@ -1,3 +1,4 @@
+import {isCellularFormat} from './cellular-site.js';
 import { broadcastFormat, broadcastReception, broadcastAzimuthGain } from './broadcast.js';
 import { multipath, digitalReception } from './radio-effects.js';
 import { weatherLossDb, weatherSignature, tropoEffect } from './weather.js';
@@ -119,6 +120,7 @@ export function cityCost(s) {
   const fmt = formatFor(s);
   if (fmt.omni) return { tower: (s.mastH || 6) > 6 ? 5000 : 1000, radio: fmt.id === 'wifi868' ? 800 : fmt.id === 'wifi5000' ? 500 : 300, power: 100, backhaul: 500, commissioning: 300 };
   const radio = ({ lte1800: 60000, lte2600: 70000, nr3500: 90000, gsm900: 40000, umts2100: 50000 })[fmt.id] || 50000;
+  if(s.cellularHostId&&isCellularFormat(fmt.id))return {tower:0,radio,power:0,backhaul:0,commissioning:20000};
   return { tower: s.mastH > 30 ? 260000 : 230000, radio, power: 20000, backhaul: 25000, commissioning: 20000 };
 }
 export const cityCostTotal = s => Object.values(cityCost(s)).reduce((a, b) => a + b, 0);

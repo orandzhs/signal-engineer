@@ -13,7 +13,8 @@ export function cellularActivity(profile,t) {
  const slot=Math.floor((t%.005)/.0005);
  return slot<7?1:slot===7?.4:.025; // example DD...S UU, 5 ms TDD period
 }
-export function synthesizeCellularMonitor(profile,sampleRate,seconds) {
+export function synthesizeCellularMonitor(profile,sampleRate,seconds,demodulation='AM') {
+ if(!['AM','NFM'].includes(demodulation))throw Error('Invalid detector');
  const config=CELLULAR_MONITORS[profile];
  if(!config||!Number.isFinite(sampleRate)||sampleRate<8000||sampleRate>192000||!Number.isFinite(seconds)||seconds<=0||seconds>4)throw Error('Invalid cellular monitor request');
  const out=new Float32Array(Math.floor(sampleRate*seconds));
@@ -25,7 +26,7 @@ export function synthesizeCellularMonitor(profile,sampleRate,seconds) {
  const cos=Float64Array.from({length:256},(_,n)=>Math.cos(2*Math.PI*Math.floor(n/16)*(n%16)/16));
  const sin=Float64Array.from({length:256},(_,n)=>Math.sin(2*Math.PI*Math.floor(n/16)*(n%16)/16));
  const dcAlpha=1-Math.exp(-2*Math.PI*25/rate);
- let pos=17;
+ let pos=17,previousI=0,previousQ=0;
  // Audio low-pass BEFORE decimation; four cascaded poles, then DC removal.
  const cutoff=Math.min(3200,sampleRate*.3),a=1-Math.exp(-2*Math.PI*cutoff/rate);
  let f1=0,f2=0,f3=0;
@@ -55,7 +56,11 @@ export function synthesizeCellularMonitor(profile,sampleRate,seconds) {
    const gain=cellularActivity(profile,t);
    i=blockI[pos]*gain;q=blockQ[pos++]*gain;
   }
-  const envelope=Math.hypot(i,q);
+  // Quadrature discriminator: phase difference of consecutive complex samples.
+  const envelope=demodulation==='NFM'
+    ?Math.atan2(q*previousI-i*previousQ,i*previousI+q*previousQ)/Math.PI
+    :Math.hypot(i,q);
+  previousI=i;previousQ=q;
   f1+=a*(envelope-f1);f2+=a*(f1-f2);f3+=a*(f2-f3);lp+=a*(f3-lp);
   dc+=dcAlpha*(lp-dc);
   if(n>=next*step&&next<out.length)out[next++]=Math.tanh((lp-dc)*2)*.55;

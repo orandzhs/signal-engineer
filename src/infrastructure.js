@@ -1,3 +1,4 @@
+import {cellularSiteEdges} from './cellular-site.js';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { REGION_PHONE_ENDPOINTS } from './city.js';
 export const CONNECTIONS={copper:'Медная линия',gsm:'GSM',satellite:'Спутник',radio:'Радиосвязь',cdma:'Радио CDMA-450',ip:'IP / оптика'};
@@ -37,8 +38,9 @@ export function transportStatus(st,terrain) {
    const a=byId.get(l.from),b=byId.get(l.to);
    return {...l,status:l.type==='rrl'?radioRelay(l,a,b,terrain,st.env):{ok:!!a&&!!b,reason:a&&b?'Оптика в норме':'Узел удалён'}};
  });
+ const shared=cellularSiteEdges(st.stations);
  const reached=new Set(['core']);let changed=true;
- while(changed){changed=false;for(const l of links)if(l.status.ok&&!['fm-video','fm-radio'].includes(l.waveform)){if(reached.has(l.from)&&!reached.has(l.to)){reached.add(l.to);changed=true;}if(reached.has(l.to)&&!reached.has(l.from)){reached.add(l.from);changed=true;}}}
+ while(changed){changed=false;for(const [a,b] of shared){if(reached.has(a)&&!reached.has(b)){reached.add(b);changed=true;}if(reached.has(b)&&!reached.has(a)){reached.add(a);changed=true;}}for(const l of links)if(l.status.ok&&!['fm-video','fm-radio'].includes(l.waveform)){if(reached.has(l.from)&&!reached.has(l.to)){reached.add(l.to);changed=true;}if(reached.has(l.to)&&!reached.has(l.from)){reached.add(l.from);changed=true;}}}
  return {links,reached};
 }
 function pointSegment(p,a,b) {

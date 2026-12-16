@@ -18,10 +18,10 @@ export function signalAudioProfile(format) {
  if(format?.broadcast)return format.id==='bc-dabplus'?'dab':format.digital?'drm':format.id==='bc-fm'?'fm-radio':'am-radio';
  return null;
 }
-export function synthesizeSignature(profile,sampleRate=48000,seconds=2) {
+export function synthesizeSignature(profile,sampleRate=48000,seconds=2,demodulation='AM') {
  if(!SIGNAL_AUDIO_PROFILES.includes(profile))throw Error('Unknown signal audio profile');
  if(!Number.isFinite(sampleRate)||sampleRate<8000||sampleRate>192000||!Number.isFinite(seconds)||seconds<=0||seconds>4)throw Error('Invalid audio buffer size');
- if(CELLULAR_MONITORS[profile])return synthesizeCellularMonitor(profile,sampleRate,seconds);
+ if(CELLULAR_MONITORS[profile])return synthesizeCellularMonitor(profile,sampleRate,seconds,demodulation);
  const out=new Float32Array(Math.floor(sampleRate*seconds));
  let seed=0x51a7cafe,phase=0,filtered=0,mean=0,tvLP=0,previousSymbol=-1,targetPhase=0;
  const sine=(f,t)=>Math.sin(2*Math.PI*f*t);

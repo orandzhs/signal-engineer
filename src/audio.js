@@ -1,3 +1,4 @@
+import {tvTestTone} from './tv-audio.js';
 import { SIGNAL_AUDIO_PROFILES, synthesizeSignature } from './signal-audio.js';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
@@ -26,6 +27,7 @@ export class RadioAudio {
   constructor() {
     this.ctx = null;
     this.enabled = false;   // master console sound (UI blips + master gate)
+    this.demodulation='NFM';
     this.rxMuted = true;    // VFO monitor is muted by default on every launch
     this.rxLevel = 0.82;
     this.master = null;
@@ -78,14 +80,18 @@ export class RadioAudio {
       this.comp.ratio.value = 4;
       this.comp.attack.value = 0.008;
       this.comp.release.value = 0.18;
-      this.rxBus.connect(this.comp).connect(this.master);
+      this.rxHighpass=ctx.createBiquadFilter();this.rxHighpass.type='highpass';this.rxHighpass.frequency.value=180;
+      this.rxLowpass=ctx.createBiquadFilter();this.rxLowpass.type='lowpass';this.rxLowpass.frequency.value=3000;this.rxLowpass.Q.value=.707;
+      this.rxLowpass2=ctx.createBiquadFilter();this.rxLowpass2.type='lowpass';this.rxLowpass2.frequency.value=3000;this.rxLowpass2.Q.value=.707;
+      this.rxBus.connect(this.rxHighpass).connect(this.rxLowpass).connect(this.rxLowpass2).connect(this.comp).connect(this.master);
 
       this.modGain = ctx.createGain();
       this.modGain.gain.value = 1;
       this.modGain.connect(this.rxBus);
 
       this.signatureGain=ctx.createGain();this.signatureGain.gain.value=0;
-      this.signatureGain.connect(this.rxBus);
+      this.signatureFilter=ctx.createBiquadFilter();this.signatureFilter.type='lowpass';this.signatureFilter.frequency.value=12000;
+      this.signatureGain.connect(this.signatureFilter);this.signatureFilter.connect(this.rxBus);
       // Looping pinkish noise buffer (2 s).
       const len = ctx.sampleRate * 2;
       const buf = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -207,18 +213,19 @@ export class RadioAudio {
   _signature(profile,level) {
     if(!this.ctx||!this.signatureGain)return;
     if(!SIGNAL_AUDIO_PROFILES.includes(profile))level=0;
-    if(level>0 && profile!==this.signatureProfile) {
+    const key=profile+':'+this.demodulation;
+    if(level>0 && key!==this.signatureProfile) {
       const ctx=this.ctx,t=ctx.currentTime;
       if(this.signatureSource){try{this.signatureSource.stop(t+.025);}catch{}}
-      let buffer=this.signatureCache.get(profile);
-      if(!buffer){const pcm=synthesizeSignature(profile,ctx.sampleRate);buffer=ctx.createBuffer(1,pcm.length,ctx.sampleRate);buffer.copyToChannel(pcm,0);if(this.signatureCache.size>=12)this.signatureCache.delete(this.signatureCache.keys().next().value);this.signatureCache.set(profile,buffer);}
+      let buffer=this.signatureCache.get(key);
+      if(!buffer){const pcm=synthesizeSignature(profile,ctx.sampleRate,2,this.demodulation);buffer=ctx.createBuffer(1,pcm.length,ctx.sampleRate);buffer.copyToChannel(pcm,0);if(this.signatureCache.size>=12)this.signatureCache.delete(this.signatureCache.keys().next().value);this.signatureCache.set(key,buffer);}
       const source=ctx.createBufferSource();source.buffer=buffer;source.loop=true;
-      source.onended=()=>source.disconnect();source.connect(this.signatureGain);source.start(t+.025);this.signatureSource=source;this.signatureProfile=profile;
+      source.onended=()=>source.disconnect();source.connect(this.signatureGain);source.start(t+.025);this.signatureSource=source;this.signatureProfile=key;
       this.signatureGain.gain.cancelScheduledValues(t);this.signatureGain.gain.setValueAtTime(0,t);this.signatureGain.gain.setTargetAtTime(level,t+.025,.04);
     } else this.signatureGain.gain.setTargetAtTime(level,this.ctx.currentTime,.05);
   }
 
-  update({ powerDbm = -110, snrDb = 0, squelch = -99, offTuneHz = 0, jammed = false, paused = false, signal = null, noiseDbm = -105 } = {}) {
+  update({ powerDbm = -110, snrDb = 0, squelch = -99, offTuneHz = 0, jammed = false, paused = false, signal = null, noiseDbm = -105, receiverBandwidthHz = 20e6 } = {}) {
     const prof = rxProfileOf(signal, powerDbm, squelch);
     this.lastProfile = prof;
     if (!this.ctx) return;
@@ -226,6 +233,11 @@ export class RadioAudio {
     if (!this.isRxAudible()) return;
 
     const t = this.ctx.currentTime;
+    const audioCutoff=Math.min(this.demodulation==='AM'?4500:3000,Math.max(100,receiverBandwidthHz/2));
+    this.rxHighpass?.frequency.setTargetAtTime(this.demodulation==='AM'?60:180,t,.06);
+    this.rxLowpass?.frequency.setTargetAtTime(audioCutoff,t,.06);
+    this.rxLowpass2?.frequency.setTargetAtTime(audioCutoff,t,.06);
+    if(this.signatureFilter)this.signatureFilter.frequency.setTargetAtTime(clamp(receiverBandwidthHz/2,100,Math.min(16000,this.ctx.sampleRate*.45)),t,.06);
     const strong = clamp((powerDbm + 110) / 38, 0, 1);
     const snrN = clamp(snrDb / 28, 0, 1);
     const open = !paused && prof !== 'noise';
@@ -249,6 +261,8 @@ export class RadioAudio {
       // Between carriers: quiet band hiss, slightly brighter near the noise floor rise.
       nf = 820 + strong * 500; nq = 0.7;
       ng = clamp(0.012 + (jammed ? 0.008 : 0) + (1 - strong) * 0.006, 0.01, 0.026);
+    } else if(prof==='tv-sound'){
+      nf=1600;nq=.7;ng=.004*(1-snrN);tg=.035*lvl;tf=tvTestTone(t,signal.tvAudioSystem);dg=0;am=0;wob=0;
     } else if (prof === 'lte' || prof === 'nr') {
       const isNr = prof === 'nr';
       nf = isNr ? 1650 : 1250; nq = isNr ? 0.45 : 0.62;
