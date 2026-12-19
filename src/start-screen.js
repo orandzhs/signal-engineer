@@ -343,13 +343,14 @@ export class StartScreen {
       tmp[x] = v;
       const q = clamp(v, 0, 1);
       let r, g, b;
-      if (q < 0.38) { const k = q / 0.38; r = lerp(10, 16, k); g = lerp(13, 21, k); b = lerp(17, 27, k); }
-      else if (q < 0.75) { const k = (q - 0.38) / 0.37; r = lerp(16, 34, k); g = lerp(21, 43, k); b = lerp(27, 53, k); }
+      // Dark noise floor and bright carriers: keep the waterfall legible over the sky.
+      if (q < 0.25) { const k = q / 0.25; r = lerp(7, 19, k); g = lerp(12, 30, k); b = lerp(19, 44, k); }
+      else if (q < 0.65) { const k = (q - 0.25) / 0.40; r = lerp(19, 94, k); g = lerp(30, 142, k); b = lerp(44, 181, k); }
       else {
-        const k = (q - 0.75) / 0.25;
-        r = lerp(34, amber ? 78 : 68, k);
-        g = lerp(43, amber ? 70 : 82, k);
-        b = lerp(53, amber ? 50 : 96, k);
+        const k = (q - 0.65) / 0.35;
+        r = lerp(94, amber ? 255 : 205, k);
+        g = lerp(142, amber ? 202 : 233, k);
+        b = lerp(181, amber ? 112 : 255, k);
       }
       const p = off + x * 4;
       d[p] = r; d[p + 1] = g; d[p + 2] = b; d[p + 3] = 255;
@@ -389,7 +390,7 @@ export class StartScreen {
     ctx.fillStyle = '#0b0e12'; ctx.fillRect(0, 0, w, h);
     ctx.drawImage(this.buf, 0, 0, w, h);
     const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, 'rgba(11,14,18,.24)');
+    g.addColorStop(0, 'rgba(11,14,18,.06)');
     g.addColorStop(0.5, 'rgba(12,15,20,.30)');
     g.addColorStop(1, 'rgba(10,12,16,.90)');
     ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
