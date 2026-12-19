@@ -1076,3 +1076,24 @@ body.crt-enabled .app { filter:url(#crt-refraction); }
   z-index:1; opacity:1; background:linear-gradient(90deg,rgba(5,9,12,.62),rgba(5,9,12,.12) 75%),linear-gradient(0deg,rgba(5,9,12,.4),transparent 65%);
   mask-image:none;
 }
+
+/* Keep the actual sky near the horizon: reveal SDR gradually above it. */
+.start-screen .start-landscape {
+  filter:brightness(.78) saturate(.8) blur(1.2px);
+}
+.start-screen .start-waterfall {
+  opacity:.95;
+  filter:contrast(1.65) brightness(1.2);
+  -webkit-mask-image:linear-gradient(to bottom,#000 0%,rgba(0,0,0,.65) 25%,transparent 56%);
+  mask-image:linear-gradient(to bottom,#000 0%,rgba(0,0,0,.65) 25%,transparent 56%);
+}
+.start-screen .start-foreground {
+  filter:brightness(.78) saturate(.8) blur(1.2px);
+}
+.start-bottom-blur {
+  position:absolute; inset:0; z-index:1; pointer-events:none;
+  backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+  opacity:.2;
+  -webkit-mask-image:linear-gradient(to bottom,transparent 45%,#000 90%);
+  mask-image:linear-gradient(to bottom,transparent 45%,#000 90%);
+}

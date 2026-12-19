@@ -389,12 +389,12 @@ export class StartScreen {
     ctx.fillStyle = '#0b0e12'; ctx.fillRect(0, 0, w, h);
     ctx.drawImage(this.buf, 0, 0, w, h);
     const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, 'rgba(11,14,18,.72)');
-    g.addColorStop(0.5, 'rgba(12,15,20,.60)');
+    g.addColorStop(0, 'rgba(11,14,18,.24)');
+    g.addColorStop(0.5, 'rgba(12,15,20,.30)');
     g.addColorStop(1, 'rgba(10,12,16,.90)');
     ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
     const rg = ctx.createRadialGradient(w * 0.30, h * 0.48, 40, w * 0.30, h * 0.48, Math.max(w, h) * 0.55);
-    rg.addColorStop(0, 'rgba(11,14,18,.68)'); rg.addColorStop(1, 'rgba(11,14,18,0)');
+    rg.addColorStop(0, 'rgba(11,14,18,.28)'); rg.addColorStop(1, 'rgba(11,14,18,0)');
     ctx.fillStyle = rg; ctx.fillRect(0, 0, w, h);
   }
 
