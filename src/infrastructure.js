@@ -15,6 +15,8 @@ export const emptyInfrastructure=()=>({terminals:[],houses:[],links:[],enforce:f
 export const terminalModel=id=>TERMINALS.find(m=>m.id===id);
 export function initInfrastructure(st) {
  const i=st.infrastructure ||= emptyInfrastructure();
+ // Regional modes always require backhaul, including restored legacy saves.
+ if(st.city)i.enforce=true;
  for(const k of ['terminals','houses','links'])if(!Array.isArray(i[k]))i[k]=[];
  return i;
 }

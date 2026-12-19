@@ -116,6 +116,11 @@ new vm.Script(bundle, { filename: 'efir-bundle.js' });
 
 const css = fs.readFileSync(path.join(srcDir, 'styles.css'), 'utf8');
 let html = fs.readFileSync(path.join(root, 'template.html'), 'utf8');
+// Keep the menu landscape available in the standalone offline HTML too.
+html = html.replace(/src="\.\/src\/assets\/(menu-[\w-]+\.(jpg|png))"/g, (_, file, ext) => {
+  const data = fs.readFileSync(path.join(srcDir, 'assets', file)).toString('base64');
+  return `src="data:image/${ext === 'jpg' ? 'jpeg' : 'png'};base64,${data}"`;
+});
 html = html.replace('<link rel="stylesheet" href="./src/styles.css">', () => `<style>\n${css}\n</style>`);
 html = html.replace('<script type="module" src="./src/main.js"></script>', () => `<script>\n${bundle.replace(/<\/script/gi, '<\\/script')}\n</script>`);
 
