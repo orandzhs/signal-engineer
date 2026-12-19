@@ -1495,7 +1495,7 @@ export class Game {
         return `<button ${locked ? 'disabled' : ''} title="${escapeHtml(f.note)}" class="fmt-card ${current.formatId === id ? 'active' : ''}" data-city-format="${id}"><b>${locked ? '🔒 ' : ''}${escapeHtml(f.label)}</b><small>${locked ? `Этап ${(f.retroStage||0) + 1}/12` : escapeHtml(f.role)}</small></button>`;
       }).join('')}</div>
       ${formatFor(current).omni ? `<div class="cat-note">${escapeHtml(formatFor(current).note)}<br>Смета ТД условная, отдельно от стоимости макростанции.</div>` : ''}
-      ${!st.retro && st.regionStage < 6 ? '<div class="cat-note">🔒 LTE-450 откроется после 6 из 12 этапов.</div>' : ''}
+      ${!st.retro && st.regionStage < 6 ? '<div class="cat-note">🔒 LTE-450 откроется на 6 этапе.</div>' : ''}
       ${selected && modulationOptions(selected.formatId).length ? `<label class="field-label">Цифровая модуляция · ${selected.formatId==='umts2100'?'WCDMA/HSPA':'OFDM'}<select data-city-modulation>${modulationOptions(selected.formatId).map(m=>`<option value="${m}" ${(selected.modulation||'auto')===m?'selected':''}>${m==='auto'?'Авто · адаптация по SINR':m}</option>`).join('')}</select></label><div class="cat-note">Выше порядок — выше скорость, но нужен лучший SINR. Переотражения могут ухудшать приём.</div>`:''}
       <div class="field-label">Высота опоры</div><div class="seg-row">${formatFor(current).omni ? `<button class="seg-btn ${current.mastH === 6 ? 'active' : ''}" data-city-height="6">6 м · точка доступа</button>` : ''}<button class="seg-btn ${current.mastH === 30 ? 'active' : ''}" data-city-height="30">30 м</button><button class="seg-btn ${current.mastH === 40 ? 'active' : ''}" data-city-height="40">${formatFor(current).omni ? '40 м · +$4,000' : '40 м · +$30,000'}</button></div>
       ${selected&&isCellularFormat(selected.formatId)?`<h3>Общая сотовая площадка</h3>${selected.cellularHostId?`<p class="dim">На опоре ${escapeHtml(st.stations.find(s=>s.id===selected.cellularHostId)?.name||'БС')}. Координаты и высота общие, азимут и радиооборудование отдельные.</p>`:`<label class="field-label">Дополнительное оборудование<select data-cellular-guest>${(st.retro?retroFormats(st.retroStage):regionFormats(st.regionStage)).filter(isCellularFormat).map(id=>`<option value="${id}">${escapeHtml(formatById(id).label)}</option>`).join('')}</select></label><button class="btn btn-small" data-cellular-attach>+ На эту опору · без оплаты новой вышки</button><p class="dim">Опора, питание и транспорт оплачены основной БС; добавляются радиооборудование и монтаж. Все модули входят в общий лимит станций.</p>`}`:''}
@@ -1907,7 +1907,7 @@ export class Game {
     }
     const tried = cs.tried || new Set();
     body.innerHTML = `
-      <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:7px">${c.symptoms.map(s => `<span class="mini-btn" style="cursor:default">${escapeHtml(s)}</span>`).join('')}</div>
+      <div class="case-symptoms">${c.symptoms.map(s => `<span class="case-symptom">${escapeHtml(s)}</span>`).join('')}</div>
       <div id="batt-case-line"></div>
       <div class="subhead">1 · Осмотр прибором</div>
       <div class="action-grid">${toolsHtml}</div>

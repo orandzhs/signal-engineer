@@ -994,6 +994,26 @@ body.crt-enabled .app { filter:url(#crt-refraction); }
 .broadcast-format-card.active { border-color:#e8edf2; box-shadow:inset 0 0 0 1px #e8edf2; background:#30373e; }
 .broadcast-format-card:focus-visible { outline:2px solid #fff; outline-offset:2px; }
 
+/* Instrument column: independent rows and intrinsic wrapping at any UI scale. */
+.module-sdr > .module-head { display:grid; grid-template-columns:minmax(0,1fr); gap:5px; }
+.sdr-head-title { display:flex; align-items:center; gap:8px; white-space:nowrap; font-size:clamp(10px,.9vw,12px); }
+.module-sdr #sdr-band-label { display:block; margin:0 0 0 15px; min-width:0; white-space:normal; overflow-wrap:anywhere; line-height:1.4; font-size:11px; }
+.case-symptoms { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; margin-bottom:10px; }
+.case-symptom { display:block; min-width:0; padding:8px 9px; border:1px solid #3b424a; border-radius:6px; background:#191d21; color:#ecf0f5; font-size:12px; line-height:1.5; white-space:normal; overflow-wrap:anywhere; }
+.module-sdr .sdr-bands { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+.module-sdr .sdr-band-chip { display:flex; flex-direction:column; align-items:flex-start; justify-content:center; gap:5px; min-width:0; min-height:54px; padding:8px; }
+.module-sdr .sdr-band-chip :is(.sbc-f,.sbc-g) { min-width:0; max-width:100%; white-space:normal; overflow-wrap:anywhere; line-height:1.35; }
+.module-sdr .sdr-band-chip .sbc-f { display:flex; flex-wrap:wrap; font-size:12px; }
+.module-sdr .sdr-band-chip .sbc-g { font-size:10px; }
+.module-sdr .sdr-actions > .span-control,.module-sdr .sdr-rx > .span-control { display:flex; flex-direction:column; align-items:stretch; width:100%; min-width:0; gap:5px; }
+.module-sdr .span-control :is(input,select) { display:block; box-sizing:border-box; width:100%; max-width:100%; min-width:0; min-height:34px; font-size:11px; }
+.module-sdr .sdr-rx { padding:9px; }
+.module-sdr .sdr-rx .rx-btn { display:flex; justify-content:center; flex-wrap:wrap; gap:5px; padding:8px 5px; font-size:11px; }
+.module-sdr .vfo-readout { padding:7px 3px; }
+.module-sdr .vfo-freq { font-size:clamp(13px,1.3vw,19px); letter-spacing:0; }
+.module-sdr .vfo-caption { font-size:10px; white-space:normal; overflow:visible; text-overflow:clip; }
+.fmt-card b { white-space:normal; overflow-wrap:anywhere; }
+
 </style>
 </head>
 <body>
@@ -1044,7 +1064,7 @@ body.crt-enabled .app { filter:url(#crt-refraction); }
       <aside id="left-dock" class="dock dock-left" aria-label="Радиоприёмник SDR">
         <section class="module module-sdr">
           <div class="module-head">
-            <span class="module-dot live"></span>РАДИОЭФИР · SDR
+            <span class="sdr-head-title"><span class="module-dot live"></span>РАДИОЭФИР · SDR</span>
             <span class="module-head-right mono" id="sdr-band-label">1800 МГц</span>
           </div>
           <div class="sdr-box">
@@ -9997,7 +10017,7 @@ class Game {
         return `<button ${locked ? 'disabled' : ''} title="${escapeHtml(f.note)}" class="fmt-card ${current.formatId === id ? 'active' : ''}" data-city-format="${id}"><b>${locked ? '🔒 ' : ''}${escapeHtml(f.label)}</b><small>${locked ? `Этап ${(f.retroStage||0) + 1}/12` : escapeHtml(f.role)}</small></button>`;
       }).join('')}</div>
       ${formatFor(current).omni ? `<div class="cat-note">${escapeHtml(formatFor(current).note)}<br>Смета ТД условная, отдельно от стоимости макростанции.</div>` : ''}
-      ${!st.retro && st.regionStage < 6 ? '<div class="cat-note">🔒 LTE-450 откроется после 6 из 12 этапов.</div>' : ''}
+      ${!st.retro && st.regionStage < 6 ? '<div class="cat-note">🔒 LTE-450 откроется на 6 этапе.</div>' : ''}
       ${selected && modulationOptions(selected.formatId).length ? `<label class="field-label">Цифровая модуляция · ${selected.formatId==='umts2100'?'WCDMA/HSPA':'OFDM'}<select data-city-modulation>${modulationOptions(selected.formatId).map(m=>`<option value="${m}" ${(selected.modulation||'auto')===m?'selected':''}>${m==='auto'?'Авто · адаптация по SINR':m}</option>`).join('')}</select></label><div class="cat-note">Выше порядок — выше скорость, но нужен лучший SINR. Переотражения могут ухудшать приём.</div>`:''}
       <div class="field-label">Высота опоры</div><div class="seg-row">${formatFor(current).omni ? `<button class="seg-btn ${current.mastH === 6 ? 'active' : ''}" data-city-height="6">6 м · точка доступа</button>` : ''}<button class="seg-btn ${current.mastH === 30 ? 'active' : ''}" data-city-height="30">30 м</button><button class="seg-btn ${current.mastH === 40 ? 'active' : ''}" data-city-height="40">${formatFor(current).omni ? '40 м · +$4,000' : '40 м · +$30,000'}</button></div>
       ${selected&&isCellularFormat(selected.formatId)?`<h3>Общая сотовая площадка</h3>${selected.cellularHostId?`<p class="dim">На опоре ${escapeHtml(st.stations.find(s=>s.id===selected.cellularHostId)?.name||'БС')}. Координаты и высота общие, азимут и радиооборудование отдельные.</p>`:`<label class="field-label">Дополнительное оборудование<select data-cellular-guest>${(st.retro?retroFormats(st.retroStage):regionFormats(st.regionStage)).filter(isCellularFormat).map(id=>`<option value="${id}">${escapeHtml(formatById(id).label)}</option>`).join('')}</select></label><button class="btn btn-small" data-cellular-attach>+ На эту опору · без оплаты новой вышки</button><p class="dim">Опора, питание и транспорт оплачены основной БС; добавляются радиооборудование и монтаж. Все модули входят в общий лимит станций.</p>`}`:''}
@@ -10409,7 +10429,7 @@ class Game {
     }
     const tried = cs.tried || new Set();
     body.innerHTML = `
-      <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:7px">${c.symptoms.map(s => `<span class="mini-btn" style="cursor:default">${escapeHtml(s)}</span>`).join('')}</div>
+      <div class="case-symptoms">${c.symptoms.map(s => `<span class="case-symptom">${escapeHtml(s)}</span>`).join('')}</div>
       <div id="batt-case-line"></div>
       <div class="subhead">1 · Осмотр прибором</div>
       <div class="action-grid">${toolsHtml}</div>

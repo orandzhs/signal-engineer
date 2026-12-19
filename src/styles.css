@@ -979,3 +979,23 @@ body.crt-enabled .app { filter:url(#crt-refraction); }
 .broadcast-format-card:hover { background:#252b30; border-color:#87929e; }
 .broadcast-format-card.active { border-color:#e8edf2; box-shadow:inset 0 0 0 1px #e8edf2; background:#30373e; }
 .broadcast-format-card:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+
+/* Instrument column: independent rows and intrinsic wrapping at any UI scale. */
+.module-sdr > .module-head { display:grid; grid-template-columns:minmax(0,1fr); gap:5px; }
+.sdr-head-title { display:flex; align-items:center; gap:8px; white-space:nowrap; font-size:clamp(10px,.9vw,12px); }
+.module-sdr #sdr-band-label { display:block; margin:0 0 0 15px; min-width:0; white-space:normal; overflow-wrap:anywhere; line-height:1.4; font-size:11px; }
+.case-symptoms { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; margin-bottom:10px; }
+.case-symptom { display:block; min-width:0; padding:8px 9px; border:1px solid #3b424a; border-radius:6px; background:#191d21; color:#ecf0f5; font-size:12px; line-height:1.5; white-space:normal; overflow-wrap:anywhere; }
+.module-sdr .sdr-bands { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+.module-sdr .sdr-band-chip { display:flex; flex-direction:column; align-items:flex-start; justify-content:center; gap:5px; min-width:0; min-height:54px; padding:8px; }
+.module-sdr .sdr-band-chip :is(.sbc-f,.sbc-g) { min-width:0; max-width:100%; white-space:normal; overflow-wrap:anywhere; line-height:1.35; }
+.module-sdr .sdr-band-chip .sbc-f { display:flex; flex-wrap:wrap; font-size:12px; }
+.module-sdr .sdr-band-chip .sbc-g { font-size:10px; }
+.module-sdr .sdr-actions > .span-control,.module-sdr .sdr-rx > .span-control { display:flex; flex-direction:column; align-items:stretch; width:100%; min-width:0; gap:5px; }
+.module-sdr .span-control :is(input,select) { display:block; box-sizing:border-box; width:100%; max-width:100%; min-width:0; min-height:34px; font-size:11px; }
+.module-sdr .sdr-rx { padding:9px; }
+.module-sdr .sdr-rx .rx-btn { display:flex; justify-content:center; flex-wrap:wrap; gap:5px; padding:8px 5px; font-size:11px; }
+.module-sdr .vfo-readout { padding:7px 3px; }
+.module-sdr .vfo-freq { font-size:clamp(13px,1.3vw,19px); letter-spacing:0; }
+.module-sdr .vfo-caption { font-size:10px; white-space:normal; overflow:visible; text-overflow:clip; }
+.fmt-card b { white-space:normal; overflow-wrap:anywhere; }
