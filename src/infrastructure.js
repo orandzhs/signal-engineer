@@ -16,7 +16,7 @@ export const terminalModel=id=>TERMINALS.find(m=>m.id===id);
 export function initInfrastructure(st) {
  const i=st.infrastructure ||= emptyInfrastructure();
  // Regional modes always require backhaul, including restored legacy saves.
- if(st.city)i.enforce=true;
+ if(st.city&&!st.fullSandbox)i.enforce=true;
  for(const k of ['terminals','houses','links'])if(!Array.isArray(i[k]))i[k]=[];
  return i;
 }
@@ -73,7 +73,7 @@ export function terminalStatus(t,st,terrain,transport) {
 export function placeTerminalRow(st,point,modelId,connection,count,terrain) {
  const i=initInfrastructure(st),model=terminalModel(modelId);
  count=Math.max(1,Math.min(12,Math.floor(Number(count)||1)));
- if(!st.retro||!model||st.retroStage<model.stage||!model.connections.includes(connection))throw Error('Модель или подключение недоступны');
+ if((!st.retro&&!st.fullSandbox)||!model||st.retroStage<model.stage||!model.connections.includes(connection))throw Error('Модель или подключение недоступны');
  if(i.terminals.length+count>200)throw Error('Лимит: 200 терминалов');
  const row=Array.from({length:count},(_,n)=>({id:`terminal-${Date.now()}-${i.terminals.length+n}`,model:modelId,connection,target:'auto',x:point.x+n*.025,y:point.y}));
  if(row.some(p=>terrain.isWater(p.x,p.y)))throw Error('Весь ряд должен находиться на суше');

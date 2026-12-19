@@ -1,4 +1,4 @@
-import {ACCENTS} from './theme.js';
+import {ACCENTS,accentById} from './theme.js';
 import {autoSlot} from './saves.js';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
@@ -50,7 +50,8 @@ export class StartScreen {
 
     this.wfCanvas = document.getElementById('start-waterfall');
     this.monCanvas = document.getElementById('start-spectrum');
-    this.bw = 192; this.bh = 120;
+    // Render enough samples for desktop backdrops instead of stretching 192×120.
+    this.bw = 768; this.bh = 240;
     this.buf = document.createElement('canvas');
     this.buf.width = this.bw; this.buf.height = this.bh;
     this.bctx = this.buf.getContext('2d');
@@ -87,6 +88,7 @@ export class StartScreen {
     on('start-load-game', () => this.game.openSaves({loadOnly:true}));
     on('start-close-link', () => this.close());
     on('start-levels', () => this.game.openMissions({ canClose: true }));
+    on('start-full-sandbox', () => this.game.openFullSandbox());
     on('start-retro', () => this.game.openRetro());
     on('start-broadcast', () => this.game.openBroadcast());
     on('start-city', () => this.game.openCity());
@@ -211,13 +213,13 @@ export class StartScreen {
     const primary = document.getElementById('start-primary');
     if (primary) {
       primary.innerHTML = done === 0 ? '▶ Начать обучение · Уровень 1'
-        : (done < 3 ? `▶ Продолжить обучение · Уровень ${next.slice(1)}` : '▶ Играть · Южное Приморье');
+        : (done < 3 ? `▶ Продолжить обучение · Уровень ${next.slice(1)}` : '▶ Играть · Приморский край');
       primary.dataset.next = next;
     }
     const st = g.state;
     const cont = document.getElementById('start-continue');
     if(cont){cont.textContent='Продолжить';cont.disabled=!st||!!st.finished;cont.title=cont.disabled?'Нет незавершённой игры':`Вернуться: ${st.mission.title}`;}
-    for (const id of ['start-city', 'start-retro','start-broadcast']) { const b = document.getElementById(id); if (b) { b.classList.toggle('locked', !unlocked); b.setAttribute('aria-disabled', String(!unlocked)); b.title = unlocked ? 'Обучение завершено' : `Завершите обучение: ${done}/3 уровней`; const label = id==='start-broadcast'?'📻 Радиовещание и ТВ':id === 'start-city' ? '🗺 Южное Приморье' : '☎ Ретро-режим'; b.textContent = unlocked ? label : `${label} · после обучения ${done}/3`; } }
+    for (const id of ['start-city', 'start-retro','start-broadcast']) { const b = document.getElementById(id); if (b) { b.classList.toggle('locked', !unlocked); b.setAttribute('aria-disabled', String(!unlocked)); b.title = unlocked ? 'Обучение завершено' : `Завершите обучение: ${done}/3 уровней`; const label = id==='start-broadcast'?'📻 Радиовещание и ТВ':id === 'start-city' ? '🗺 Приморский край' : '☎ Ретро-режим'; b.textContent = unlocked ? label : `${label} · после обучения ${done}/3`; } }
     const closeLink = document.getElementById('start-close-link');
     if (closeLink) closeLink.classList.toggle('hidden', !this.hasEntered);
     const escHint = document.getElementById('start-esc-hint');
@@ -327,6 +329,7 @@ export class StartScreen {
 
   _writeRow(row, tSec, fill = false) {
     const w = this.bw;
+    const sampleScale = w / 192;
     const d = this.img.data;
     if (!fill) d.copyWithin(w * 4, 0, (this.bh - 1) * w * 4);
     const off = fill ? row * w * 4 : 0;
@@ -339,14 +342,14 @@ export class StartScreen {
     const next = fill ? new Float32Array(w) : this.prevRow;
     const tmp = fill ? next : new Float32Array(w);
     for (let x = 0; x < w; x++) {
-      let v = 0.10 + 0.045 * Math.sin(x * 0.11 + tSec * 0.8) + 0.035 * Math.sin(x * 0.037 - tSec * 0.5) + (this.rng() - 0.5) * 0.09 + pulse;
+      let v = 0.10 + 0.045 * Math.sin(x / sampleScale * 0.11 + tSec * 0.8) + 0.035 * Math.sin(x / sampleScale * 0.037 - tSec * 0.5) + (this.rng() - 0.5) * 0.09 + pulse;
       for (const c of this.carriers) {
         const cx = (c.r + 0.006 * Math.sin(tSec * c.sp + c.ph)) * w;
         const amp = c.a * (0.72 + 0.28 * Math.sin(tSec * c.mod + c.ph));
-        const dx = (x - cx) / c.w;
+        const dx = (x - cx) / (c.w * sampleScale);
         if (Math.abs(dx) < 3.2) v += amp * Math.exp(-dx * dx) * (0.88 + this.rng() * 0.2);
       }
-      const da = (x - arcX) / 7;
+      const da = (x - arcX) / (7 * sampleScale);
       v += arcAmp * Math.exp(-da * da);
       v = clamp(v, 0, 1.12);
       if (!fill && this.denoise) v = lerp(this.prevRow[x], v, 0.55);
@@ -398,6 +401,7 @@ export class StartScreen {
     const ctx = c.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     ctx.fillStyle = '#0b0e12'; ctx.fillRect(0, 0, w, h);
     ctx.drawImage(this.buf, 0, 0, w, h);
     const g = ctx.createLinearGradient(0, 0, 0, h);
@@ -421,7 +425,7 @@ export class StartScreen {
     const ctx = c.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    const white = true;
+    const accent = accentById(this.game.accentMode).color;
     const fmt = formatById(this.selectedId);
 
     ctx.lineWidth = 1;
@@ -455,21 +459,21 @@ export class StartScreen {
     for (let x = 0; x <= w; x += 2) ctx.lineTo(x, traceY(x));
     ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath();
     const fill = ctx.createLinearGradient(0, h * 0.25, 0, h);
-    fill.addColorStop(0, 'rgba(230,236,242,.18)'); fill.addColorStop(0.6, 'rgba(150,165,180,.06)'); fill.addColorStop(1, 'rgba(20,25,32,0)');
+    fill.addColorStop(0, accent+'2e'); fill.addColorStop(0.6, 'rgba(150,165,180,.06)'); fill.addColorStop(1, 'rgba(20,25,32,0)');
     ctx.fillStyle = fill; ctx.fill();
     ctx.beginPath();
     for (let x = 0; x <= w; x += 2) { const y = traceY(x); if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
-    ctx.strokeStyle = '#e6ecf2';
+    ctx.strokeStyle = accent;
     ctx.lineWidth = 1.4;
     ctx.stroke();
 
     const chip = MONITOR_CHIPS.find(ch => ch.fmt === fmt.id) || MONITOR_CHIPS[1];
     const mx = fToX(chip.x) * w;
-    ctx.strokeStyle = fmt.archive ? 'rgba(200,167,106,.85)' : 'rgba(232,237,242,.8)';
+    ctx.strokeStyle = accent;
     ctx.setLineDash([3, 5]); ctx.lineWidth = 1.2;
     ctx.beginPath(); ctx.moveTo(mx, 24); ctx.lineTo(mx, h - 10); ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = fmt.archive ? '#c8a76a' : '#e8edf2';
+    ctx.fillStyle = accent;
     ctx.beginPath(); ctx.moveTo(mx - 4, 24); ctx.lineTo(mx + 4, 24); ctx.lineTo(mx, 30); ctx.closePath(); ctx.fill();
   }
 }

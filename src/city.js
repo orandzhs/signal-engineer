@@ -1,3 +1,7 @@
+import {contextElevation,hasContextElevation} from './context-elevation.js';
+import {CONTEXT_RF} from './context-rf.js';
+import {cityCoord,cityGeo,isPrimorye,REGION_CONTEXT,polygonsOf,PRIMORYE_GEOMETRY} from './region-geography.js';
+export {cityCoord,cityGeo};
 import {aircraftScatter} from './aviation.js';
 import {shortwavePropagation} from './ionosphere.js';
 import {isCellularFormat} from './cellular-site.js';
@@ -12,12 +16,18 @@ import { sectorGain, verticalGain, RS_OFFSET_DB } from './terrain.js';
 import { formatFor } from './data.js';
 import { clamp, bearingDeg, lerp } from './utils.js';
 
-export const CITY_BOUNDS = { minX: -116.4, maxX: 132, minY: -132.7, maxY: 100.7 };
+// The detailed SRTM raster keeps its original origin; the playable grid covers all Primorye.
+export const DEM_BOUNDS = { minX: -116.4, maxX: 132, minY: -132.7, maxY: 100.7 };
+const regionNW=cityCoord(130.35,48.6),regionSE=cityCoord(139.2,42.2);
+export const CITY_BOUNDS = {
+  minX:DEM_BOUNDS.minX+Math.floor((regionNW.x-DEM_BOUNDS.minX)/.25)*.25,maxX:regionSE.x,
+  minY:DEM_BOUNDS.minY+Math.floor((regionNW.y-DEM_BOUNDS.minY)/.25)*.25,maxY:regionSE.y
+};
+const DEM_CELL_NX=Math.ceil((DEM_BOUNDS.maxX-DEM_BOUNDS.minX)/.25);
+const DEM_CELL_NY=Math.ceil((DEM_BOUNDS.maxY-DEM_BOUNDS.minY)/.25);
 export const CITY_STEP = 0.25;
 export const CITY_NX = Math.ceil((CITY_BOUNDS.maxX - CITY_BOUNDS.minX) / CITY_STEP);
 export const CITY_NY = Math.ceil((CITY_BOUNDS.maxY - CITY_BOUNDS.minY) / CITY_STEP);
-export const cityCoord = (lon, lat) => ({ x: 2.3 + (lon - 131.91) * 81.3, y: 2.9 + (43.13 - lat) * 111.1 });
-export const cityGeo = (x, y) => ({ lon: 131.91 + (x - 2.3) / 81.3, lat: 43.13 - (y - 2.9) / 111.1 });
 export const REGION_PHONE_ENDPOINTS = [
   { id: 'vladivostok', name: 'Владивосток', ...cityCoord(131.885, 43.115) },
   { id: 'ussuriysk', name: 'Уссурийск', ...cityCoord(131.951, 43.797) },
@@ -44,15 +54,19 @@ function ringContains(index, x, y) {
   return inside;
 }
 export function isCityLand(x, y) {
-  if (!Number.isFinite(x) || !Number.isFinite(y) || x < CITY_BOUNDS.minX || x > CITY_BOUNDS.maxX || y < CITY_BOUNDS.minY || y > CITY_BOUNDS.maxY) return false;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
   const { lon, lat } = cityGeo(x, y);
-  return LAND_POLYGONS.some(({ indexes, bounds }) => lon >= bounds[0] && lon <= bounds[2] && lat >= bounds[1] && lat <= bounds[3] && ringContains(indexes[0], lon, lat) && !indexes.slice(1).some(index => ringContains(index, lon, lat)));
+  return (inDetailedMap(x,y)?LAND_POLYGONS:CONTEXT_LAND_POLYGONS).some(({ indexes, bounds }) => lon >= bounds[0] && lon <= bounds[2] && lat >= bounds[1] && lat <= bounds[3] && ringContains(indexes[0], lon, lat) && !indexes.slice(1).some(index => ringContains(index, lon, lat)));
 }
-const LAND_POLYGONS = CITY_LAND.map(rings => {
+function inDetailedMap(x,y){return x>=DEM_BOUNDS.minX&&x<=DEM_BOUNDS.maxX&&y>=DEM_BOUNDS.minY&&y<=DEM_BOUNDS.maxY;}
+function indexPolygon(rings) {
   const bounds = [Infinity, Infinity, -Infinity, -Infinity];
   for (const [x, y] of rings[0]) { bounds[0] = Math.min(bounds[0], x); bounds[1] = Math.min(bounds[1], y); bounds[2] = Math.max(bounds[2], x); bounds[3] = Math.max(bounds[3], y); }
   return { indexes: rings.map(indexRing), bounds };
-});
+}
+const LAND_POLYGONS = CITY_LAND.map(indexPolygon);
+const CONTEXT_LAND_POLYGONS=REGION_CONTEXT.flatMap(r=>polygonsOf(r.geometry)).map(indexPolygon);
+const BUILD_POLYGONS=polygonsOf(PRIMORYE_GEOMETRY).map(indexPolygon);
 // Decode lazily: training never needs the regional elevation raster. Each
 // residual predicts against the preceding column and the preceding row.
 function decodeElevation() {
@@ -89,9 +103,9 @@ function decodeElevation() {
 // the DEM nodes once so that tracing a ray never walks polygon edges.
 function makeRegionGrid() {
   const elev = decodeElevation();
-  const cells = new Uint8Array(CITY_NX * CITY_NY);
+  const detailedCells=new Uint8Array(DEM_CELL_NX*DEM_CELL_NY);
   for (let j = 0; j < DEM.ny; j++) {
-    const lat = cityGeo(0, CITY_BOUNDS.minY + j * DEM.step).lat;
+    const lat = cityGeo(0, DEM_BOUNDS.minY + j * DEM.step).lat;
     const intersections = [];
     for (const { indexes } of LAND_POLYGONS) for (const index of indexes) {
       for (const [[xi, yi], [xk, yk]] of index.get(Math.floor(lat / LAT_BUCKET)) || []) {
@@ -100,21 +114,39 @@ function makeRegionGrid() {
     }
     intersections.sort((a, b) => a - b);
     const row = j * DEM.nx;
-    const column = lon => clamp(Math.ceil((cityCoord(lon, lat).x - CITY_BOUNDS.minX) / DEM.step), 0, DEM.nx);
+    const column = lon => clamp(Math.ceil((cityCoord(lon, lat).x - DEM_BOUNDS.minX) / DEM.step), 0, DEM.nx);
     let last = 0;
     for (let k = 0; k + 1 < intersections.length; k += 2) {
       const start = column(intersections[k]), end = column(intersections[k + 1]);
       elev.fill(0, row + last, row + start);
-      // Each 250 m cell centre coincides with an odd row and odd column.
-      if (j & 1) {
-        const offset = (j >> 1) * CITY_NX;
-        cells.fill(1, offset + (start >> 1), offset + (end >> 1));
-      }
+      if(j&1)detailedCells.fill(1,(j>>1)*DEM_CELL_NX+(start>>1),(j>>1)*DEM_CELL_NX+(end>>1));
       last = end;
     }
     elev.fill(0, row + last, row + DEM.nx);
   }
-  return { elev, cells };
+  // Rasterize administrative land with scanlines, not millions of point-in-polygon calls.
+  const cells=new Uint8Array(CITY_NX*CITY_NY);
+  for(let j=0;j<CITY_NY;j++){
+    const lat=cityGeo(0,CITY_BOUNDS.minY+(j+.5)*CITY_STEP).lat;
+    for(const {indexes} of BUILD_POLYGONS){
+      const xs=[];
+      for(const index of indexes)for(const [[a,b],[c,d]] of index.get(Math.floor(lat/LAT_BUCKET))||[])
+        if((b>lat)!==(d>lat))xs.push(a+(lat-b)*(c-a)/(d-b));
+      xs.sort((a,b)=>a-b);
+      for(let k=0;k+1<xs.length;k+=2){
+        const col=lon=>clamp(Math.ceil((cityCoord(lon,lat).x-CITY_BOUNDS.minX)/CITY_STEP-.5),0,CITY_NX);
+        cells.fill(1,j*CITY_NX+col(xs[k]),j*CITY_NX+col(xs[k+1]));
+      }
+    }
+  }
+  // Retain the exact old shoreline grid and cell centres in the detailed south.
+  const dx=Math.round((DEM_BOUNDS.minX-CITY_BOUNDS.minX)/CITY_STEP);
+  const dy=Math.round((DEM_BOUNDS.minY-CITY_BOUNDS.minY)/CITY_STEP);
+  for(let j=0;j<DEM_CELL_NY;j++)for(let i=0;i<DEM_CELL_NX;i++){
+    const k=(j+dy)*CITY_NX+i+dx;
+    cells[k]&=detailedCells[j*DEM_CELL_NX+i];
+  }
+  return { elev, cells,detailedCells,landCount:cells.reduce((sum,v)=>sum+v,0) };
 }
 
 // Approximate one-off macro-site CAPEX, not a vendor quote or local tender.
@@ -158,12 +190,14 @@ function reception(links) {
 const RX_HEIGHT = 1.6; // handheld receiver above ground, metres
 const MAX_DIFF_DB = 40;
 
+let sharedRegionGrid;
 export class CityTerrain {
   constructor() {
-    const { elev, cells } = makeRegionGrid();
+    const { elev, cells,landCount,detailedCells } = sharedRegionGrid ||= makeRegionGrid();
     this.elev = elev;
     this.cityCells = cells;
-    this.landCount = cells.reduce((sum, v) => sum + v, 0);
+    this.detailedCells=detailedCells;
+    this.landCount = landCount;
     this.clearCoverage();
   }
 
@@ -175,9 +209,16 @@ export class CityTerrain {
 
   // Bilinear samples in the map's kilometre projection. Use exact shore
   // checks at arbitrary endpoints and the rasterized shore inside rays.
+  hasDetailedElevation(x,y) {return inDetailedMap(x,y);}
+  hasElevation(x,y) {const {lon,lat}=cityGeo(x,y);return hasContextElevation(lon,lat);}
+  elevationSource(x,y) {return inDetailedMap(x,y)?'SRTM · 125 м':'ETOPO · 10′ (около 13–19 км)';}
   height(x, y, raster = false) {
+    if(!inDetailedMap(x,y)){
+      if(!raster&&this.isWater(x,y))return 0;
+      const {lon,lat}=cityGeo(x,y);return contextElevation(lon,lat);
+    }
     if (!raster && this.isWater(x, y)) return 0;
-    const fx = (x - CITY_BOUNDS.minX) / DEM.step, fy = (y - CITY_BOUNDS.minY) / DEM.step;
+    const fx = (x - DEM_BOUNDS.minX) / DEM.step, fy = (y - DEM_BOUNDS.minY) / DEM.step;
     const i = Math.floor(fx), j = Math.floor(fy);
     const k = j * DEM.nx + i, e = this.elev;
     const top = lerp(e[k], e[k + 1], fx - i);
@@ -193,9 +234,12 @@ export class CityTerrain {
   // Effective Earth radius k = 4/3. In km, the bulge in metres is
   // 1000 d1 d2 / (2 k R). Sample twice per DEM interval, including the
   // exact same intermediate points for coverage and the visible profile.
-  trace(ax, ay, ah, bx, by, bh, { freqMHz = 1800, pts, maxLoss = Infinity } = {}) {
+  trace(ax, ay, ah, bx, by, bh, { freqMHz = 1800, pts, maxLoss = Infinity, coarse = false } = {}) {
     const dKm = Math.hypot(bx - ax, by - ay);
-    const n = Math.max(4, Math.ceil(dKm * 2 / DEM.step));
+    // Detailed sampling where the native southern raster is available; the
+    // regional ETOPO source is far coarser, so 250 m ray steps suffice outside it.
+    const traceStep=coarse?4:inDetailedMap(ax,ay)&&inDetailedMap(bx,by)?DEM.step:.5;
+    const n = Math.max(4, Math.min(coarse?48:Infinity,Math.ceil(dKm * 2 / traceStep)));
     const fScale = 17.32 * Math.sqrt(dKm / (freqMHz / 1000));
     // For heatmaps only, stop once even an aligned sector in clear weather
     // would be below the field cutoff. Inverse of the knife-edge loss below.
@@ -205,7 +249,9 @@ export class CityTerrain {
     for (let i = 1; i < n; i++) {
       const t = i / n, d = t * dKm;
       const x = lerp(ax, bx, t), y = lerp(ay, by, t);
-      const water = !this.cityCells[Math.floor((y - CITY_BOUNDS.minY) / CITY_STEP) * CITY_NX + Math.floor((x - CITY_BOUNDS.minX) / CITY_STEP)];
+      const water = inDetailedMap(x,y)
+        ? !this.detailedCells[Math.floor((y-DEM_BOUNDS.minY)/CITY_STEP)*DEM_CELL_NX+Math.floor((x-DEM_BOUNDS.minX)/CITY_STEP)]
+        : this.isWater(x,y);
       if (water) waterSamples++;
       const h = water ? 0 : this.height(x, y, true);
       const ray = lerp(ah, bh, t) - d * (dKm - d) * 0.0589;
@@ -235,7 +281,7 @@ export class CityTerrain {
     return this.lastProfile;
   }
 
-  linkAt(bs, rx, env = {}, { ha, grid = false, minLevel = -Infinity } = {}) {
+  linkAt(bs, rx, env = {}, { ha, grid = false, minLevel = -Infinity, coarse = false } = {}) {
     ha ??= this.height(bs.x, bs.y) + (bs.mastH || 30);
     const fmt = formatFor(bs), hr = this.height(rx.x, rx.y, grid) + RX_HEIGHT;
     const dKm = Math.max(0.05, Math.hypot(rx.x - bs.x, rx.y - bs.y));
@@ -248,9 +294,10 @@ export class CityTerrain {
     const freeLevel = eirp + gv - fspl - clutterLoss - (fmt.referenceOffset ?? RS_OFFSET_DB);
     const reserve=fmt.broadcast?26:14;
     if (!(fmt.broadcast&&fmt.freqMHz>=3&&fmt.freqMHz<=30)&&freeLevel + reserve < minLevel) return null;
-    const tr = fmt.longwave?{dKm,waterKm:0,diffLoss:0,los:true,maxObs:0,obsKm:0}:this.trace(bs.x, bs.y, ha, rx.x, rx.y, hr, { freqMHz: fmt.freqMHz, maxLoss: freeLevel + reserve - minLevel });
+    const tr = fmt.longwave?{dKm,waterKm:0,diffLoss:0,los:true,maxObs:0,obsKm:0}:this.trace(bs.x, bs.y, ha, rx.x, rx.y, hr, { freqMHz: fmt.freqMHz, maxLoss: freeLevel + reserve - minLevel, coarse });
     if (!tr) return null;
     const level = freeLevel - tr.diffLoss;
+    if(grid&&!(fmt.broadcast&&fmt.freqMHz>=3&&fmt.freqMHz<=30)&&level+reserve<minLevel)return null;
     return receive({
       aircraftPath:grid?null:{tx:{x:bs.x,y:bs.y,mastH:bs.mastH},rx:{x:rx.x,y:rx.y,mastH:RX_HEIGHT}},bsId: bs.id, hfElevationDeg:bs.hfElevationDeg||35,broadcast:!!fmt.broadcast, freqMHz: fmt.freqMHz, ...tr, omni: !!fmt.omni, bearing, gv, fspl, eirp, level, clutterLoss,
       forestLoss: 0, indoorLoss: 0, excess: 0, formatId: fmt.id, interf: fmt.interf,
@@ -269,18 +316,18 @@ export class CityTerrain {
     let field = this.fields.get(s);
     if (!field || field.key !== key) {
       const ha = this.height(s.x, s.y) + (s.mastH || 30);
-      const options = { ha, grid: true, minLevel: -140 };
+      const options = { ha, grid: true, minLevel: fmt.broadcast?fmt.minRsrp-25:-140 };
       const cells = [];
       // Keep the regional calculation local, extending the window for the
       // longer reach of low-band retro stations.
-      const radius = 1.6 * (fmt.coverageRadius ?? (fmt.id === 'dect' ? 1.5 : fmt.freqMHz < 600 ? 30 : fmt.freqMHz < 1000 ? 20 : 12));
+      const radius = fmt.broadcast?8:1.6 * (fmt.coverageRadius ?? (fmt.id === 'dect' ? 1.5 : fmt.freqMHz < 600 ? 30 : fmt.freqMHz < 1000 ? 20 : 12));
       const i0 = Math.max(0, Math.floor((s.x - radius - CITY_BOUNDS.minX) / CITY_STEP));
       const i1 = Math.min(CITY_NX - 1, Math.ceil((s.x + radius - CITY_BOUNDS.minX) / CITY_STEP));
       const j0 = Math.max(0, Math.floor((s.y - radius - CITY_BOUNDS.minY) / CITY_STEP));
       const j1 = Math.min(CITY_NY - 1, Math.ceil((s.y + radius - CITY_BOUNDS.minY) / CITY_STEP));
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
         const idx = j * CITY_NX + i;
-        if (!this.cityCells[idx]) continue;
+        // The political/build boundary must not cut off RF over water or neighbours.
         const x = CITY_BOUNDS.minX + (i + 0.5) * CITY_STEP, y = CITY_BOUNDS.minY + (j + 0.5) * CITY_STEP;
         if ((x - s.x) ** 2 + (y - s.y) ** 2 > radius ** 2) continue;
         const link = this.linkAt(s, { x, y }, env, options);
@@ -302,11 +349,21 @@ export class CityTerrain {
           if(!targets.length)continue;
           const idx=targets[Math.floor(targets.length/2)];
           const x=CITY_BOUNDS.minX+(idx%CITY_NX+.5)*CITY_STEP,y=CITY_BOUNDS.minY+(Math.floor(idx/CITY_NX)+.5)*CITY_STEP;
-          const link=this.linkAt(s,{x,y},env,options);
+          const link=this.linkAt(s,{x,y},env,{...options,coarse:true});
           if(link && (fmt.longwave&&fmt.freqMHz>=3||link.level+26>=fmt.minRsrp-25))for(const idx of targets)cells.push({idx,link});
         }
       }
-      field = { key, cells, azimuth: s.azimuth, weather: weatherSignature(env) };
+      const contextCells=[];
+      for(let j=0;j<CONTEXT_RF.ny;j++)for(let i=0;i<CONTEXT_RF.nx;i++){
+        const x=CONTEXT_RF.minX+(i+.5)*CONTEXT_RF.step,y=CONTEXT_RF.minY+(j+.5)*CONTEXT_RF.step;
+        const ci=Math.floor((x-CITY_BOUNDS.minX)/CITY_STEP),cj=Math.floor((y-CITY_BOUNDS.minY)/CITY_STEP);
+        const insideGrid=ci>=0&&ci<CITY_NX&&cj>=0&&cj<CITY_NY;
+        if(insideGrid&&this.cityCells[cj*CITY_NX+ci])continue;
+        if(insideGrid&&(x-s.x)**2+(y-s.y)**2<=radius**2)continue;
+        const link=this.linkAt(s,{x,y},env,{...options,coarse:true});
+        if(link)contextCells.push({idx:j*CONTEXT_RF.nx+i,link});
+      }
+      field = { key, cells, contextCells, azimuth: s.azimuth, weather: weatherSignature(env) };
       this.fields.set(s, field);
     }
     return field;
@@ -314,8 +371,8 @@ export class CityTerrain {
 
   evaluate(stations, env = {}) {
     const fields = stations.map(s => {
-      s.online = (!Array.isArray(env.transportIds) || env.transportIds.includes(s.id))&&!(env.powerOutageIds||[]).includes(s.id)&&!(env.thermalOutageIds||[]).includes(s.id);
-      s.backhaul = {ok:s.online,type:Array.isArray(env.transportIds)?'transport':'fiber',cost:0,reason:(env.thermalOutageIds||[]).includes(s.id)?'Термозащита: перегрев оборудования':(env.powerOutageIds||[]).includes(s.id)?'Обрыв питающей электролинии':s.online?(Array.isArray(env.transportIds)?'Подключение к узлу есть':'Условное подключение без проверки транспорта'):'Нет транспортного пути к узлу'}; s.loadMbps = 0; s.capMbps = formatFor(s).capMbps; s.overloaded = false;
+      s.online = (formatFor(s).broadcast || !Array.isArray(env.transportIds) || env.transportIds.includes(s.id))&&!(env.powerOutageIds||[]).includes(s.id)&&!(env.thermalOutageIds||[]).includes(s.id);
+      s.backhaul = {ok:s.online,type:formatFor(s).broadcast?'local-programme':Array.isArray(env.transportIds)?'transport':'fiber',cost:0,reason:(env.thermalOutageIds||[]).includes(s.id)?'Термозащита: перегрев оборудования':(env.powerOutageIds||[]).includes(s.id)?'Обрыв питающей электролинии':s.online?(formatFor(s).broadcast?'Местный источник программы':Array.isArray(env.transportIds)?'Подключение к узлу есть':'Условное подключение без проверки транспорта'):'Нет транспортного пути к узлу'}; s.loadMbps = 0; s.capMbps = formatFor(s).capMbps; s.overloaded = false;
       return s.online?this._field(s, env):null;
     }).filter(Boolean);
 
@@ -324,40 +381,47 @@ export class CityTerrain {
     const prev = this.network;
     const sameSites = prev && fields.length === prev.fields.length && fields.every((f, i) => f === prev.fields[i]);
     if (!sameSites) {
-      const paths = new Array(this.cityCells.length), indices = [];
+      const paths = Object.create(null), indices = [];
       for (const field of fields) for (const cell of field.cells) {
         const i = cell.idx;
         if (!paths[i]) { paths[i] = []; indices.push(i); }
         paths[i].push(cell);
       }
-      this.network = { fields, paths, indices };
+      const contextPaths=Object.create(null),contextIndices=[];
+      for(const field of fields)for(const cell of field.contextCells){
+        if(!contextPaths[cell.idx]){contextPaths[cell.idx]=[];contextIndices.push(cell.idx);}
+        contextPaths[cell.idx].push(cell);
+      }
+      this.network = { fields, paths, indices,contextPaths,contextIndices };
     }
     const { paths, indices } = this.network;
     const changed = [];
     fields.forEach((field, i) => {
       const { azimuth } = stations.find(s=>this.fields.get(s)===field);
       if (field.azimuth === azimuth && field.weather === weatherSignature(env)) return;
-      for (const c of field.cells) c.link = receive(c.link, azimuth, env);
+      for (const c of [...field.cells,...field.contextCells]) c.link = receive(c.link, azimuth, env);
       field.azimuth = azimuth;
       field.weather = weatherSignature(env);
       changed.push(field);
     });
     const partial = sameSites && changed.length === 1;
-    const grid = partial ? prev.grid.slice() : new Array(this.cityCells.length);
+    const grid = partial ? {...prev.grid} : Object.create(null);
     let covered = partial ? prev.covered : 0, quality = partial ? prev.quality : 0;
     const affected = partial ? changed[0].cells.map(c => c.idx) : indices;
     for (const idx of affected) {
-      if (grid[idx]?.status === 'good') covered--;
-      if (grid[idx]?.quality) quality--;
+      if (this.cityCells[idx]&&grid[idx]?.status === 'good') covered--;
+      if (this.cityCells[idx]&&grid[idx]?.quality) quality--;
       const r = reception(paths[idx].map(c => c.link));
       grid[idx] = r;
-      if (r.status === 'good') covered++;
-      if (r.quality) quality++;
+      if (this.cityCells[idx]&&r.status === 'good') covered++;
+      if (this.cityCells[idx]&&r.quality) quality++;
     }
     Object.assign(this.network, { grid, covered, quality });
+    const contextGrid=Object.create(null);
+    for(const idx of this.network.contextIndices)contextGrid[idx]=reception(this.network.contextPaths[idx].map(c=>c.link));
     const pct = n => Math.round(10000 * n / this.landCount) / 100;
     return {
-      stations, clusters: [], grid, indices, covPct: pct(covered), qualPct: pct(quality),
+      stations, clusters: [], grid, indices, contextGrid,contextIndices:this.network.contextIndices, covPct: pct(covered), qualPct: pct(quality),
       coveredKm2: covered * CITY_STEP ** 2, capOk: true, totalPop: 0, onlinePop: 0, demandMbps: 0, capacityMbps: 0,
     };
   }

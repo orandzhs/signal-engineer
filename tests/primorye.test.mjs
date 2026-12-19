@@ -18,7 +18,7 @@ const clear = { x: 5.225, y: 2.925 };
 const shadow = { x: 2.475, y: -0.075 };
 
 test('SRTM heights align with the existing Primorye projection and shoreline', () => {
-  assert.equal(terrain.landCount, 671210);
+  assert.ok(terrain.landCount*CITY_STEP**2>160000 && terrain.landCount*CITY_STEP**2<180000);
   assert.equal(altitude(131.78, 43.15), 0); // Amur Bay
   assert.ok(Math.abs(altitude(131.91, 43.13) - 36) < 2); // Pervaya Rechka
   assert.ok(Math.abs(altitude(131.86, 42.99) - 100) < 2); // Russky Island
