@@ -1,3 +1,4 @@
+import {ACCENTS} from './theme.js';
 import {autoSlot} from './saves.js';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
@@ -65,7 +66,10 @@ export class StartScreen {
     ];
     this.rowIndex = 0;
     this.prevRow = new Float32Array(this.bw).fill(0.14);
-    for (let r = 0; r < this.bh; r++) this._writeRow(r, r / 24, true);
+    // Seed history backwards from the same clock used by incoming rows.
+    // Using page time here made a visible seam between the seed and live data.
+    this.waterfallTime = 0;
+    for (let r = 0; r < this.bh; r++) this._writeRow(r, -r / 12, true);
     window.addEventListener('resize', () => { this.bgDirty = true; });
     this._bind();
     this._applyPrefs();
@@ -289,6 +293,8 @@ export class StartScreen {
           <div class="st-set-row"><div><b>Движение фона</b><small>По умолчанию фон статичный — меньше зрительного шума</small></div><button type="button" class="seg-btn ${this.liveBg ? 'active' : ''}" data-set="liveBg" style="min-width:92px">${this.liveBg ? 'Живой' : 'Статика'}</button></div>
           <div class="st-set-row"><div><b>Сглаживание текстуры фона</b><small>Мягче вертикальные несущие на фоне</small></div><button type="button" class="seg-btn ${this.denoise ? 'active' : ''}" data-set="denoise" style="min-width:92px">${this.denoise ? 'Вкл' : 'Выкл'}</button></div>
           <div class="st-set-row"><div><b>Звуки пульта</b><small>Клики и сигналы WebAudio · прослушка VFO включается отдельной кнопкой у SDR (при запуске на мьюте)</small></div><button type="button" class="seg-btn ${g.audio.enabled ? 'active' : ''}" data-set="sound" style="min-width:92px">${g.audio.enabled ? 'Вкл' : 'Выкл'}</button></div>
+          <div class="subhead">Акцентный цвет · Gruvbox</div>
+          <div class="accent-options" role="group" aria-label="Акцентный цвет">${ACCENTS.map(a=>`<button type="button" class="seg-btn ${g.accentMode===a.id?'active':''}" data-set-accent="${a.id}" aria-pressed="${g.accentMode===a.id}" style="--swatch:${a.color}"><span class="accent-swatch" aria-hidden="true"></span>${a.name}</button>`).join('')}</div>
           <div class="subhead">Масштаб интерфейса</div>
           <div class="seg-row three">${['100', '115', '130'].map(v => `<button type="button" class="seg-btn ${g.uiScale === v ? 'active' : ''}" data-set-scale="${v}">${v}%</button>`).join('')}</div>
           <div class="info-box" style="margin:10px 0 0">Подавление шума здесь меняет только визуальное сглаживание фона. Честность показаний SNR/SINR в задачах не меняется.</div>`,
@@ -303,6 +309,9 @@ export class StartScreen {
             else if (k === 'liveBg') { this.liveBg = !this.liveBg; storage.set('efir_start_live', this.liveBg); }
             else if (k === 'sound') await g.toggleAudio();
             this._applyPrefs(); this.syncChrome(); render();
+          }));
+          back.querySelectorAll('[data-set-accent]').forEach(b=>b.addEventListener('click',()=>{
+            g.accentMode=b.dataset.setAccent; storage.set('efir_accent',g.accentMode); g._applyAccent(); render();
           }));
           back.querySelectorAll('[data-set-scale]').forEach(b => b.addEventListener('click', () => { g.setUiScale(b.dataset.setScale); render(); }));
         },
@@ -321,9 +330,10 @@ export class StartScreen {
     const d = this.img.data;
     if (!fill) d.copyWithin(w * 4, 0, (this.bh - 1) * w * 4);
     const off = fill ? row * w * 4 : 0;
-    const pulse = (this.rowIndex++ % 30 === 0) ? 0.07 : 0;
-    const arcX = w * (0.5 + 0.35 * Math.sin(tSec * 0.23 + (fill ? row * 0.05 : 0)));
-    const arcAmp = 0.10 * Math.max(0, Math.sin(tSec * 0.7 + (fill ? row * 0.08 : this.rowIndex * 0.08)));
+    this.rowIndex++;
+    const pulse = 0.015 * Math.sin(tSec * 0.65);
+    const arcX = w * (0.5 + 0.35 * Math.sin(tSec * 0.23));
+    const arcAmp = 0.10 * Math.max(0, Math.sin(tSec * 0.7));
     const white = true;
     const amber = this.selectedId === 'damps' && isDampsUnlocked(this.game.progress);
     const next = fill ? new Float32Array(w) : this.prevRow;
@@ -368,7 +378,8 @@ export class StartScreen {
       let stepped = false;
       while (this.acc >= step) {
         this.acc -= step;
-        this._writeRow(0, tSec, false);
+        this.waterfallTime += step;
+        this._writeRow(0, this.waterfallTime, false);
         stepped = true;
       }
       if (stepped) { this.bctx.putImageData(this.img, 0, 0); this.bgDirty = true; }

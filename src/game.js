@@ -1,3 +1,4 @@
+import {accentById,applyAccentTokens} from './theme.js';
 import {advanceThermal,thermalOutageIds} from './thermal.js';
 import {advanceWeatherDamage,powerOutageIds} from './weather-damage.js';
 import {CIVIL_PORTS,buildSeaRoute,shipsAt} from './maritime.js';
@@ -147,7 +148,7 @@ export class Game {
     this.spectrum.largeActiveFn = () => this.state && this.state.stage === 'sdr';
     this.progress = storage.get('efir_progress_v1', {});
     // Monochrome engineering shell: all magenta/pink accents removed; optional higher contrast instead.
-    this.accentMode = 'white';
+    this.accentMode = accentById(storage.get('efir_accent', 'orange')).id;
     this.contrast = storage.get('efir_contrast', 'normal') === 'high' ? 'high' : 'normal';
     this.cmap = storage.get('efir_cmap', 'graphite');
     this.uiScale = String(storage.get('efir_uiscale', '115'));
@@ -357,12 +358,14 @@ export class Game {
 
   _applyAccent() {
     const app = document.getElementById('app');
-    app.dataset.accent = 'white';
+    app.dataset.accent = this.accentMode;
+    applyAccentTokens(document.documentElement,this.accentMode);
+    applyAccentTokens(app,this.accentMode);
     app.dataset.contrast = this.contrast;
     const btn = document.getElementById('accent-btn');
-    btn.textContent = this.contrast === 'high' ? 'Контраст: высокий' : 'Монохром';
+    btn.textContent = this.contrast === 'high' ? 'Контраст: высокий' : 'Контраст: обычный';
     btn.setAttribute('aria-pressed', String(this.contrast === 'high'));
-    if (this.state) this.state.accent = '#e8edf2';
+    if (this.state) this.state.accent = accentById(this.accentMode).color;
     if (this.startScreen) this.startScreen.bgDirty = true;
   }
 
@@ -842,7 +845,7 @@ export class Game {
       sandbox: { preset: 'pair', touched: [], savedAt: null },
       build: { placed: new Set(), selectedStep: 'mast', cables: new Set(), nextCableIndex: 0, powerOn: false, testsRun: false },
       caseState: { index: 0, markerOk: false, rrlInspected: false, otdrDone: false, powerChecked: false, fiberFixed: false, wrongTries: 0, craneStopped: false, toolSeen: false, batteryStart: 100, resolved: [] },
-      accent: '#e8edf2',
+      accent: accentById(this.accentMode).color,
       elapsed: 0, extraSpent: 0, hintsUsed: 0, finished: false,
       coachMsg: mission.coach,
     };
@@ -2956,7 +2959,7 @@ export class Game {
       learnedTitle: opts.learnedTitle, learnedText: opts.learnedText,
       careerTitle: opts.careerTitle, careerText: opts.careerText, careerStudy: opts.careerStudy,
       insight: opts.insight, challenge: opts.challenge, role: opts.roleLine,
-      accent: '#e8edf2',
+      accent: accentById(this.accentMode).color,
       unlockedModes: this._trainingComplete() && ['m1', 'm2', 'm3'].includes(st.missionId),
       stats: st.missionId === 'm3'
         ? [['Дел раскрыто', `${st.caseState.resolved.length}/3`], ['Ложных ходов', String(st.caseState.wrongTries)], ['Время смены', fmtTime(st.elapsed)]]
@@ -3508,7 +3511,7 @@ export class Game {
     }
 
     if (!paused) this.spectrum.update(dt, sceneTime);
-    const accent = '#e8edf2';
+    const accent = accentById(this.accentMode).color;
     this.spectrum.draw(this.miniCanvas, { large: false, tSec: sceneTime, accent, paused });
 
     // Resize & draw main scene

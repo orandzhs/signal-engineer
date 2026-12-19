@@ -35,9 +35,9 @@
   --faint: #7f8c9a;
   --blue: #dce4ec;       /* legacy token -> neutral silver */
   --cyan: #9fb2c4;       /* legacy token -> muted steel */
-  --accent: #e8edf2;
-  --accent-hi: #ffffff;
-  --accent-soft: rgba(232, 237, 242, .10);
+  --accent: #fe8019;
+  --accent-hi: #fe8019;
+  --accent-soft: rgba(254, 128, 25, .12);
   --ok: #55b493;
   --warn: #d0a95c;
   --err: #d9825f;
@@ -1093,16 +1093,16 @@ body.crt-enabled .app { filter:url(#crt-refraction); }
 
 /* Keep the actual sky near the horizon: reveal SDR gradually above it. */
 .start-screen .start-landscape {
-  filter:brightness(.78) saturate(.8) blur(1.2px);
+  filter:brightness(.78) saturate(.8) blur(3px);
 }
 .start-screen .start-waterfall {
   opacity:.95;
-  filter:contrast(1.15) brightness(1.35);
+  filter:contrast(1.15) brightness(1.35) blur(3px);
   -webkit-mask-image:linear-gradient(to bottom,#000 0%,#000 25%,rgba(0,0,0,.7) 40%,transparent 58%);
   mask-image:linear-gradient(to bottom,#000 0%,#000 25%,rgba(0,0,0,.7) 40%,transparent 58%);
 }
 .start-screen .start-foreground {
-  filter:brightness(.78) saturate(.8) blur(1.2px);
+  filter:brightness(.78) saturate(.8) blur(3px);
 }
 .start-bottom-blur {
   position:absolute; inset:0; z-index:1; pointer-events:none;
@@ -1112,12 +1112,22 @@ body.crt-enabled .app { filter:url(#crt-refraction); }
   mask-image:linear-gradient(to bottom,transparent 45%,#000 90%);
 }
 
+/* Accent choice is shared by title, game and dialogs; status colors stay semantic. */
+.accent-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+.accent-options .seg-btn { display:flex; align-items:center; gap:8px; text-align:left; }
+.accent-swatch { width:14px; height:14px; flex:0 0 14px; border-radius:50%; background:var(--swatch); }
+.app .btn-accent, .modal .btn-accent { background:var(--accent); border-color:var(--accent); color:#10151b; }
+.app .btn-accent:hover:not(:disabled), .modal .btn-accent:hover:not(:disabled) { background:var(--accent-hi); border-color:var(--accent-hi); filter:brightness(1.08); }
+.st-menu-title span { color:var(--accent); }
+.st-main-menu .st-menu-button:hover, .st-main-menu .st-menu-button:focus-visible { border-color:var(--accent); color:var(--accent); }
+.seg-btn.active, .fmt-card.active { border-color:var(--accent); background-color:var(--accent-soft); }
+
 </style>
 </head>
 <body>
   <svg class="crt-filter-defs" width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute;pointer-events:none"><defs><filter id="crt-refraction" x="-1%" y="-1%" width="102%" height="102%" color-interpolation-filters="sRGB"><feImage href="data:image/png;base64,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" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="barrel"/><feDisplacementMap in="SourceGraphic" in2="barrel" scale="7" xChannelSelector="R" yChannelSelector="G"/></filter></defs></svg>
 
-  <div id="app" class="app" data-accent="white" data-mobile-dock="center">
+  <div id="app" class="app" data-accent="orange" data-mobile-dock="center">
     <header id="menubar" class="menubar">
       <button class="brand" id="brand-btn" title="Стартовый экран и монитор диапазонов">
         <span class="brand-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
@@ -1387,6 +1397,36 @@ body.crt-enabled .app { filter:url(#crt-refraction); }
 (function(){
 "use strict";
 const __cache = Object.create(null);
+
+// ---- theme.js ----
+__cache["theme.js"] = (function(){
+const __exports = {};
+// Gruvbox bright accents, with the existing neutral option retained.
+const ACCENTS = [
+  {id:'white',name:'Нейтральный',color:'#e8edf2'},
+  {id:'yellow',name:'Жёлтый',color:'#fabd2f'},
+  {id:'orange',name:'Оранжевый',color:'#fe8019'},
+  {id:'red',name:'Красный',color:'#fb4934'},
+  {id:'green',name:'Зелёный',color:'#b8bb26'},
+  {id:'aqua',name:'Аква',color:'#8ec07c'},
+  {id:'blue',name:'Синий',color:'#83a598'},
+  {id:'purple',name:'Фиолетовый',color:'#d3869b'},
+];
+function accentById(id) { return ACCENTS.find(a=>a.id===id)||ACCENTS.find(a=>a.id==='orange'); }
+function applyAccentTokens(element,id) {
+  const {color}=accentById(id);
+  element.style.setProperty('--accent',color);
+  element.style.setProperty('--accent-hi',color);
+  element.style.setProperty('--accent-soft',color+'1f');
+  element.style.setProperty('--blue',color);
+  element.style.setProperty('--cyan',color);
+}
+
+__exports.ACCENTS = ACCENTS;
+__exports.accentById = accentById;
+__exports.applyAccentTokens = applyAccentTokens;
+return __exports;
+});
 
 // ---- thermal.js ----
 __cache["thermal.js"] = (function(){
@@ -8151,6 +8191,7 @@ return __exports;
 // ---- start-screen.js ----
 __cache["start-screen.js"] = (function(){
 const __exports = {};
+const { ACCENTS: ACCENTS } = __load("theme.js");
 const { autoSlot: autoSlot } = __load("saves.js");
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
@@ -8217,7 +8258,10 @@ class StartScreen {
     ];
     this.rowIndex = 0;
     this.prevRow = new Float32Array(this.bw).fill(0.14);
-    for (let r = 0; r < this.bh; r++) this._writeRow(r, r / 24, true);
+    // Seed history backwards from the same clock used by incoming rows.
+    // Using page time here made a visible seam between the seed and live data.
+    this.waterfallTime = 0;
+    for (let r = 0; r < this.bh; r++) this._writeRow(r, -r / 12, true);
     window.addEventListener('resize', () => { this.bgDirty = true; });
     this._bind();
     this._applyPrefs();
@@ -8441,6 +8485,8 @@ class StartScreen {
           <div class="st-set-row"><div><b>Движение фона</b><small>По умолчанию фон статичный — меньше зрительного шума</small></div><button type="button" class="seg-btn ${this.liveBg ? 'active' : ''}" data-set="liveBg" style="min-width:92px">${this.liveBg ? 'Живой' : 'Статика'}</button></div>
           <div class="st-set-row"><div><b>Сглаживание текстуры фона</b><small>Мягче вертикальные несущие на фоне</small></div><button type="button" class="seg-btn ${this.denoise ? 'active' : ''}" data-set="denoise" style="min-width:92px">${this.denoise ? 'Вкл' : 'Выкл'}</button></div>
           <div class="st-set-row"><div><b>Звуки пульта</b><small>Клики и сигналы WebAudio · прослушка VFO включается отдельной кнопкой у SDR (при запуске на мьюте)</small></div><button type="button" class="seg-btn ${g.audio.enabled ? 'active' : ''}" data-set="sound" style="min-width:92px">${g.audio.enabled ? 'Вкл' : 'Выкл'}</button></div>
+          <div class="subhead">Акцентный цвет · Gruvbox</div>
+          <div class="accent-options" role="group" aria-label="Акцентный цвет">${ACCENTS.map(a=>`<button type="button" class="seg-btn ${g.accentMode===a.id?'active':''}" data-set-accent="${a.id}" aria-pressed="${g.accentMode===a.id}" style="--swatch:${a.color}"><span class="accent-swatch" aria-hidden="true"></span>${a.name}</button>`).join('')}</div>
           <div class="subhead">Масштаб интерфейса</div>
           <div class="seg-row three">${['100', '115', '130'].map(v => `<button type="button" class="seg-btn ${g.uiScale === v ? 'active' : ''}" data-set-scale="${v}">${v}%</button>`).join('')}</div>
           <div class="info-box" style="margin:10px 0 0">Подавление шума здесь меняет только визуальное сглаживание фона. Честность показаний SNR/SINR в задачах не меняется.</div>`,
@@ -8455,6 +8501,9 @@ class StartScreen {
             else if (k === 'liveBg') { this.liveBg = !this.liveBg; storage.set('efir_start_live', this.liveBg); }
             else if (k === 'sound') await g.toggleAudio();
             this._applyPrefs(); this.syncChrome(); render();
+          }));
+          back.querySelectorAll('[data-set-accent]').forEach(b=>b.addEventListener('click',()=>{
+            g.accentMode=b.dataset.setAccent; storage.set('efir_accent',g.accentMode); g._applyAccent(); render();
           }));
           back.querySelectorAll('[data-set-scale]').forEach(b => b.addEventListener('click', () => { g.setUiScale(b.dataset.setScale); render(); }));
         },
@@ -8473,9 +8522,10 @@ class StartScreen {
     const d = this.img.data;
     if (!fill) d.copyWithin(w * 4, 0, (this.bh - 1) * w * 4);
     const off = fill ? row * w * 4 : 0;
-    const pulse = (this.rowIndex++ % 30 === 0) ? 0.07 : 0;
-    const arcX = w * (0.5 + 0.35 * Math.sin(tSec * 0.23 + (fill ? row * 0.05 : 0)));
-    const arcAmp = 0.10 * Math.max(0, Math.sin(tSec * 0.7 + (fill ? row * 0.08 : this.rowIndex * 0.08)));
+    this.rowIndex++;
+    const pulse = 0.015 * Math.sin(tSec * 0.65);
+    const arcX = w * (0.5 + 0.35 * Math.sin(tSec * 0.23));
+    const arcAmp = 0.10 * Math.max(0, Math.sin(tSec * 0.7));
     const white = true;
     const amber = this.selectedId === 'damps' && isDampsUnlocked(this.game.progress);
     const next = fill ? new Float32Array(w) : this.prevRow;
@@ -8520,7 +8570,8 @@ class StartScreen {
       let stepped = false;
       while (this.acc >= step) {
         this.acc -= step;
-        this._writeRow(0, tSec, false);
+        this.waterfallTime += step;
+        this._writeRow(0, this.waterfallTime, false);
         stepped = true;
       }
       if (stepped) { this.bctx.putImageData(this.img, 0, 0); this.bgDirty = true; }
@@ -8622,6 +8673,7 @@ return __exports;
 // ---- game.js ----
 __cache["game.js"] = (function(){
 const __exports = {};
+const { accentById: accentById, applyAccentTokens: applyAccentTokens } = __load("theme.js");
 const { advanceThermal: advanceThermal, thermalOutageIds: thermalOutageIds } = __load("thermal.js");
 const { advanceWeatherDamage: advanceWeatherDamage, powerOutageIds: powerOutageIds } = __load("weather-damage.js");
 const { CIVIL_PORTS: CIVIL_PORTS, buildSeaRoute: buildSeaRoute, shipsAt: shipsAt } = __load("maritime.js");
@@ -8770,7 +8822,7 @@ class Game {
     this.spectrum.largeActiveFn = () => this.state && this.state.stage === 'sdr';
     this.progress = storage.get('efir_progress_v1', {});
     // Monochrome engineering shell: all magenta/pink accents removed; optional higher contrast instead.
-    this.accentMode = 'white';
+    this.accentMode = accentById(storage.get('efir_accent', 'orange')).id;
     this.contrast = storage.get('efir_contrast', 'normal') === 'high' ? 'high' : 'normal';
     this.cmap = storage.get('efir_cmap', 'graphite');
     this.uiScale = String(storage.get('efir_uiscale', '115'));
@@ -8980,12 +9032,14 @@ class Game {
 
   _applyAccent() {
     const app = document.getElementById('app');
-    app.dataset.accent = 'white';
+    app.dataset.accent = this.accentMode;
+    applyAccentTokens(document.documentElement,this.accentMode);
+    applyAccentTokens(app,this.accentMode);
     app.dataset.contrast = this.contrast;
     const btn = document.getElementById('accent-btn');
-    btn.textContent = this.contrast === 'high' ? 'Контраст: высокий' : 'Монохром';
+    btn.textContent = this.contrast === 'high' ? 'Контраст: высокий' : 'Контраст: обычный';
     btn.setAttribute('aria-pressed', String(this.contrast === 'high'));
-    if (this.state) this.state.accent = '#e8edf2';
+    if (this.state) this.state.accent = accentById(this.accentMode).color;
     if (this.startScreen) this.startScreen.bgDirty = true;
   }
 
@@ -9465,7 +9519,7 @@ class Game {
       sandbox: { preset: 'pair', touched: [], savedAt: null },
       build: { placed: new Set(), selectedStep: 'mast', cables: new Set(), nextCableIndex: 0, powerOn: false, testsRun: false },
       caseState: { index: 0, markerOk: false, rrlInspected: false, otdrDone: false, powerChecked: false, fiberFixed: false, wrongTries: 0, craneStopped: false, toolSeen: false, batteryStart: 100, resolved: [] },
-      accent: '#e8edf2',
+      accent: accentById(this.accentMode).color,
       elapsed: 0, extraSpent: 0, hintsUsed: 0, finished: false,
       coachMsg: mission.coach,
     };
@@ -11579,7 +11633,7 @@ class Game {
       learnedTitle: opts.learnedTitle, learnedText: opts.learnedText,
       careerTitle: opts.careerTitle, careerText: opts.careerText, careerStudy: opts.careerStudy,
       insight: opts.insight, challenge: opts.challenge, role: opts.roleLine,
-      accent: '#e8edf2',
+      accent: accentById(this.accentMode).color,
       unlockedModes: this._trainingComplete() && ['m1', 'm2', 'm3'].includes(st.missionId),
       stats: st.missionId === 'm3'
         ? [['Дел раскрыто', `${st.caseState.resolved.length}/3`], ['Ложных ходов', String(st.caseState.wrongTries)], ['Время смены', fmtTime(st.elapsed)]]
@@ -12131,7 +12185,7 @@ class Game {
     }
 
     if (!paused) this.spectrum.update(dt, sceneTime);
-    const accent = '#e8edf2';
+    const accent = accentById(this.accentMode).color;
     this.spectrum.draw(this.miniCanvas, { large: false, tSec: sceneTime, accent, paused });
 
     // Resize & draw main scene
@@ -12229,6 +12283,7 @@ return __exports;
 });
 
 function __load(rel){ const v = __cache[rel]; return typeof v === 'function' ? (__cache[rel] = v()) : v; }
+__load("theme.js");
 __load("thermal.js");
 __load("severe-weather.js");
 __load("weather-damage.js");
