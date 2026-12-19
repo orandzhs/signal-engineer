@@ -1029,6 +1029,20 @@ body.crt-enabled .app { filter:url(#crt-refraction); }
 /* New Game modes are a single, predictable vertical list. */
 #start-new-options .st-subactions { display:flex; flex-direction:column; align-items:stretch; gap:8px; }
 #start-new-options .st-subactions .btn { flex:0 0 auto; width:100%; min-height:42px; white-space:normal; text-align:center; }
+/* Toolbars size to their controls instead of stretching every group to the tallest. */
+.canvas-toolbar.city-toolbar { align-items:center; }
+.city-toolbar .tool-group { align-items:center; align-self:center; }
+.city-toolbar > [data-infrastructure] { align-self:center; min-height:36px; }
+.city-toolbar .band-filter { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; padding:5px 8px; }
+.city-toolbar .band-filter label { justify-content:center; flex-wrap:wrap; }
+.city-toolbar .band-filter [data-band-summary] { min-height:0; padding:2px 4px; align-self:center; }
+.city-toolbar .tool-btn { align-self:center; min-height:34px; }
+#legend-module .legend-list > div { display:flex; align-items:flex-start; gap:7px; min-width:0; line-height:1.45; overflow-wrap:anywhere; }
+#legend-module .lg { flex:0 0 12px; margin:3px 0 0; }
+#legend-module .mini-btn { width:100%; white-space:normal; text-align:left; line-height:1.4; }
+.modal.game-pause-menu { width:min(360px,calc(100vw - 24px)); max-width:360px; }
+.st-menu-title { width:min(100%,360px); margin:12px 0 6px; color:#f0f3f6; font-size:28px; font-weight:800; letter-spacing:-.04em; }
+.st-menu-title span { color:#aab8c5; }
 
 </style>
 </head>
@@ -1232,6 +1246,7 @@ body.crt-enabled .app { filter:url(#crt-refraction); }
 
         <div class="start-main">
           <div class="start-hero">
+            <div class="st-menu-title">Signal <span>Engineer</span></div>
             <nav id="start-main-menu" class="st-main-menu" aria-label="Главное меню">
               <button type="button" id="start-main-play" class="btn st-menu-button" aria-expanded="false" aria-controls="start-play-options">Играть</button>
               <button type="button" id="start-settings-btn" class="btn st-menu-button">Настройки</button>
@@ -4635,12 +4650,19 @@ const STREET_TOWNS = [
   {id:'posyet',name:'Посьет',lon:130.807,lat:42.654,radius:4},
   {id:'khasan',name:'Хасан',lon:130.638,lat:42.431,radius:4},
 ];
-const STREET_ENDPOINTS = ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+const STREET_ENDPOINTS = ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'];
 const VERSION=1, DB='efir_osm_streets_v1';
 function streetQuery(town) {
   const dx=town.radius/81.3,dy=town.radius/111.1;
   const box=[town.lat-dy,town.lon-dx,town.lat+dy,town.lon+dx].map(v=>v.toFixed(6)).join(',');
   return `[out:json][timeout:45];way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service)(_link)?$"](${box});out geom;`;
+}
+// Overpass/proxies may return HTML/XML even with HTTP 200. Never show raw server pages.
+async function parseStreetResponse(response){
+ if(!response.ok)throw new Error(`Сервер OSM: HTTP ${response.status}`);
+ const text=(await response.text()).replace(/^\uFEFF/,'').trim();
+ if(!text.startsWith('{'))throw new Error('Сервер OSM вернул не JSON (возможны перегрузка или блокировка). Попробуйте позже или через другую сеть.');
+ try{return JSON.parse(text);}catch{throw new Error('Ответ OSM повреждён или обрезан. Повторите загрузку позже.');}
 }
 // Keep only finite, in-window WGS84 polylines; never render API HTML or tags.
 function normalizeStreets(data,town) {
@@ -4695,15 +4717,14 @@ async function downloadTownStreets(town,signal) {
     const timeout=setTimeout(()=>timer.abort(),60000);
     try {
       const response=await fetch(endpoint,{method:'POST',body:new URLSearchParams({data:streetQuery(town)}),signal:timer.signal,credentials:'omit',referrerPolicy:'no-referrer'});
-      if(!response.ok) throw new Error(`Сервер OSM: HTTP ${response.status}`);
-      const lines=normalizeStreets(await response.json(),town);
+      const lines=normalizeStreets(await parseStreetResponse(response),town);
       const record={id:town.id,version:VERSION,capturedAt:new Date().toISOString(),lines};
       // Do not claim offline availability until the transaction has committed.
       await cacheAction('readwrite',store=>store.put(record));
       return record;
     } catch(error) {
       if(signal?.aborted) throw new DOMException('Загрузка отменена','AbortError');
-      last=error;
+      last=error instanceof TypeError?new Error('Нет доступа к серверам OSM. Проверьте интернет, блокировщик запросов или попробуйте другую сеть.'):error.name==='AbortError'?new Error('Сервер OSM не ответил за 60 секунд. Повторите позже.'):error;
     } finally {
       clearTimeout(timeout);signal?.removeEventListener('abort',onAbort);
     }
@@ -4714,6 +4735,7 @@ async function downloadTownStreets(town,signal) {
 __exports.STREET_TOWNS = STREET_TOWNS;
 __exports.STREET_ENDPOINTS = STREET_ENDPOINTS;
 __exports.streetQuery = streetQuery;
+__exports.parseStreetResponse = parseStreetResponse;
 __exports.normalizeStreets = normalizeStreets;
 __exports.readStreetCache = readStreetCache;
 __exports.downloadTownStreets = downloadTownStreets;
