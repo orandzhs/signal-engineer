@@ -1,3 +1,7 @@
+import {advanceThermal,thermalOutageIds} from './thermal.js';
+import {advanceWeatherDamage,powerOutageIds} from './weather-damage.js';
+import {CIVIL_PORTS,buildSeaRoute,shipsAt} from './maritime.js';
+import {flightsAt,AIRPORTS} from './aviation.js';
 import {isCellularFormat,syncCellularSites} from './cellular-site.js';
 import {rdsDescription} from './broadcast-site.js';
 import {tvSoundCarrier} from './tv-audio.js';
@@ -6,7 +10,7 @@ import {signalAudioProfile,SIGNAL_AUDIO_TEXT} from './signal-audio.js';
 import { BROADCAST_IDS, broadcastNight, TV_BANDS, broadcastFrequencyAllowed } from './broadcast.js';
 import { renderBroadcastTools } from './broadcast-ui.js';
 import { initInfrastructure, transportStatus, placeTerminalRow } from './infrastructure.js';
-import { openInfrastructure } from './infrastructure-ui.js';
+import { openInfrastructure,updateInfrastructureLive } from './infrastructure-ui.js';
 import { modulationOptions } from './radio-effects.js';
 import {autoSlot,makeSnapshot,validSnapshot,restoreState,readSaves,writeSave} from './saves.js';
 import { weatherAt, weatherText, WEATHER_NAMES } from './weather.js';
@@ -28,7 +32,7 @@ import { drawProfileView, drawOtdrView } from './profileview.js';
 import { SpectrumEngine } from './spectrum.js';
 import { RadioAudio, rxProfileOf } from './audio.js';
 import { clamp, escapeHtml, fmtTime, fmtKm, wrap360, bearingDeg, storage, downloadBlob } from './utils.js';
-import { toast, openModal, closeModal, isModalOpen, showMissions, showHelp, showCareer, showPitch, showFact, showWhy, showDebrief } from './ui.js';
+import { toast, openModal, closeModal, isModalOpen, doesModalPauseGame, showMissions, showHelp, showCareer, showPitch, showFact, showWhy, showDebrief } from './ui.js';
 import { categoryTabsHtml, renderCategoryBody, bindCategoryControls, renderMapStationCard, positionMapStationCard, stationStatusPill, formatPickerHtml, sectorRoseSvg } from './antenna-ui.js';
 import { StartScreen } from './start-screen.js';
 import { showTraining } from './academy.js';
@@ -245,6 +249,8 @@ export class Game {
     }
     if (retro && Array.isArray(saved?.telephoneLines)) this.state.telephoneLines = saved.telephoneLines.filter(id => REGION_PHONE_ENDPOINTS.slice(1).some(c => c.id === id));
     if (retro) this.state.telephoneRoutes = loadTelephoneRoutes(saved?.telephoneRoutes, this.state.telephoneLines);
+    if(saved?.thermal)this.state.thermal=saved.thermal;
+    if(saved?.weatherDamage)this.state.weatherDamage=saved.weatherDamage;
     if(saved?.infrastructure && typeof saved.infrastructure==='object')this.state.infrastructure=saved.infrastructure;
     initInfrastructure(this.state);
     if (!Array.isArray(stations)) return;
@@ -253,8 +259,11 @@ export class Game {
       const fmt = formatById(retro && item.formatId === 'wifi5000' ? 'wifi2400' : retro && this.state.retroStage>=5 && item.formatId==='nmt450' ? 'cdma450' : item.formatId);
       if (!Number.isFinite(x) || !Number.isFinite(y) || this.terrain.isWater(x, y) || (this.state.broadcast?!BROADCAST_IDS.includes(fmt.id):retro ? !retroFormats(this.state.retroStage).includes(fmt.id) : !regionFormats(this.state.regionStage).includes(fmt.id))) continue;
       const s = this.makeStation(x, y, { id:typeof item.id==='string'?item.id:undefined,formatId: fmt.id, mastH: fmt.omni && item.mastH === 6 ? 6 : item.mastH === 40 ? 40 : 30 });
+      s.cooling=['shade','active'].includes(item.cooling)?item.cooling:'passive';
+      s.powerLineType=item.powerLineType==='underground'?'underground':'overhead';
       if(typeof item.cellularHostId==='string')s.cellularHostId=item.cellularHostId;
       if(typeof item.siteHostId==='string')s.siteHostId=item.siteHostId;
+      if(Number.isFinite(item.hfElevationDeg))s.hfElevationDeg=clamp(item.hfElevationDeg,3,89);
       if(item.rds)s.rds=item.rds;if(item.tvAudioSystem)s.tvAudioSystem=item.tvAudioSystem;
       const savedCounter=/^bs(\d+)$/.exec(s.id);if(savedCounter)this.bsCounter=Math.max(this.bsCounter,Number(savedCounter[1]));
       s.azimuth = Number.isFinite(item.azimuth) ? wrap360(Math.round(item.azimuth)) : 0;
@@ -269,10 +278,10 @@ export class Game {
 
   _saveCityStations() {
     if (!this.state?.city) return;
-    const stations = this.state.stations.map(s => ({ id:s.id,cellularHostId:s.cellularHostId,siteHostId:s.siteHostId,rds:s.rds,tvAudioSystem:s.tvAudioSystem,x: s.x, y: s.y, formatId: s.formatId, mastH: s.mastH, azimuth: s.azimuth, modulation:s.modulation||'auto',freqMHz:s.freqMHz,powerDbm:s.powerDbm,name:s.name,tilt:s.tilt,antennaPattern:s.antennaPattern }));
-    if(this.state.broadcast)storage.set('efir_broadcast_v1',{stations});
-    else if (this.state.retro) storage.set('efir_retro_region_v1', { infrastructure:this.state.infrastructure, stations, retroStage: this.state.retroStage, retroComplete: this.state.retroComplete, telephoneLines: this.state.telephoneLines, telephoneRoutes: this.state.telephoneRoutes });
-    else storage.set('efir_city_v1', { campaignVersion: 2, infrastructure:this.state.infrastructure, stations, stage: this.state.regionStage, complete: !!this.state.regionComplete, legacyCredit: this.state.regionLegacyCredit || 0 });
+    const stations = this.state.stations.map(s => ({ id:s.id,cellularHostId:s.cellularHostId,siteHostId:s.siteHostId,powerLineType:s.powerLineType,cooling:s.cooling,rds:s.rds,tvAudioSystem:s.tvAudioSystem,hfElevationDeg:s.hfElevationDeg,x: s.x, y: s.y, formatId: s.formatId, mastH: s.mastH, azimuth: s.azimuth, modulation:s.modulation||'auto',freqMHz:s.freqMHz,powerDbm:s.powerDbm,name:s.name,tilt:s.tilt,antennaPattern:s.antennaPattern }));
+    if(this.state.broadcast)storage.set('efir_broadcast_v1',{stations,thermal:this.state.thermal,weatherDamage:this.state.weatherDamage,infrastructure:this.state.infrastructure});
+    else if (this.state.retro) storage.set('efir_retro_region_v1', { thermal:this.state.thermal,weatherDamage:this.state.weatherDamage,infrastructure:this.state.infrastructure, stations, retroStage: this.state.retroStage, retroComplete: this.state.retroComplete, telephoneLines: this.state.telephoneLines, telephoneRoutes: this.state.telephoneRoutes });
+    else storage.set('efir_city_v1', { campaignVersion: 2, thermal:this.state.thermal,weatherDamage:this.state.weatherDamage,infrastructure:this.state.infrastructure, stations, stage: this.state.regionStage, complete: !!this.state.regionComplete, legacyCredit: this.state.regionLegacyCredit || 0 });
   }
 
   setMapTool(tool) {
@@ -381,6 +390,7 @@ export class Game {
       else if (a === 'open-pitch') showPitch();
       else if (a === 'why-colors') showFact('hill');
     }));
+    document.getElementById('game-menu-btn').addEventListener('click', () => this.showStartScreen());
     document.getElementById('brand-btn').addEventListener('click', () => this.showStartScreen());
     document.getElementById('accent-btn').addEventListener('click', () => {
       this.contrast = this.contrast === 'high' ? 'normal' : 'high';
@@ -407,6 +417,7 @@ export class Game {
       this.updateMeters();
     });
     document.getElementById('restart-btn').addEventListener('click', () => {
+      closeModal();
       this.state.broadcast?this.openBroadcast():this.state.retro ? this.openRetro() : this.state.city ? this.openCity() : this.startMission(this.state.missionId);
       toast('Смена начата заново', 'ok');
     });
@@ -455,29 +466,21 @@ export class Game {
     window.addEventListener('pagehide',()=>{this._saveGameClock();this.autoSave();});
     document.addEventListener('visibilitychange',()=>{this.lastFrame=0;this._saveGameClock();if(document.hidden)this.autoSave();});
     document.addEventListener('keydown', e => {
+      if(e.defaultPrevented)return;
       if (e.target && (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable)) return;
       if (this.startScreen && this.startScreen.isOpen) {
         if (isModalOpen()) return;
-        if (e.key === 'Enter') { e.preventDefault(); this.startScreen.startPath(); }
-        else if (e.key === 'Escape') { e.preventDefault(); this.startScreen.close(); }
+        if(e.key!=='Escape'&&e.target?.closest?.('button,a,summary'))return;
+        if (e.key === 'Enter') { e.preventDefault(); this.startScreen.togglePlayMenu(true); }
+        else if (e.key === 'Escape') { e.preventDefault(); this.startScreen.backMenu(); }
         return;
       }
-      if(e.key==='Escape' && this.state?.city && (this.state.infraPlacement||this.state.infraDraft) && !isModalOpen()){this.state.infraPlacement=null;this.state.infraDraft=null;this.renderToolbar();return;}
+      if(e.key==='Escape'&&!isModalOpen()){e.preventDefault();this.showStartScreen();return;}
       if (this.state?.city && !isModalOpen() && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const action = e.code==='Space' || e.key===' ' ? 'pause' : ['+','=','Add'].includes(e.key) ? 'faster' : ['-','−','Subtract'].includes(e.key) ? 'slower' : null;
         if(action) {
           e.preventDefault();if(!e.repeat)this._clockAction(action);return;
         }
-      }
-      if (e.key === 'Escape' && !isModalOpen() && this.state?.mapTool === 'phone') {
-        e.preventDefault(); this.setMapTool('place'); this.renderTools(); return;
-      }
-      if (e.key === 'Escape' && !isModalOpen() && this.state && this.state.mapTool === 'repeater') {
-        e.preventDefault();
-        this.setMapTool('place');
-        this.renderTools();
-        toast('Режим переноса репитера выключен — клик снова ставит БС', 'info');
-        return;
       }
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault();
@@ -541,22 +544,22 @@ export class Game {
     finally {this._restoring=false;}
   }
 
-  openSaves() {
+  openSaves({loadOnly=false}={}) {
     const saves=readSaves(),manual=['slot-1','slot-2','slot-3'];
     const slots=[...manual,...Object.keys(saves).filter(k=>k.startsWith('auto-')).sort()];
-    openModal({title:'Сохранения',sub:'Локально в этом браузере · автосохранение каждые 3 минуты игры',
+    openModal({title:loadOnly?'Загрузить игру':'Сохранения',sub:'Локально в этом браузере · автосохранение каждые 3 минуты игры',
       html:`<p class="dim">Сохраняются текущая смена, сеть, дата, погода и камера. Ручные слоты не перезаписываются автоматически. Очистка данных сайта удалит сохранения.</p>${slots.map(slot=>{
         const s=saves[slot],valid=validSnapshot(s),st=s?.state;
         const name=manual.includes(slot)?`Слот ${slot.at(-1)}`:'Авто · '+(st?.city?(st.broadcast?'Радио / ТВ':st.retro?'Ретро':'Владивосток'):st?.missionId||'смена');
-        return `<section class="save-row"><b>${escapeHtml(name)}</b><small class="dim">${valid?escapeHtml(new Date(s.savedAt).toLocaleString())+' · '+(st.city?(st.broadcast?'Радио / ТВ':st.retro?'Ретро':'Владивосток'):escapeHtml(st.missionId))+' · БС: '+st.stations.length:'Пусто или несовместимо'}</small><div>${manual.includes(slot)?`<button class="btn btn-small" data-session-save="${slot}">${valid?'Перезаписать':'Сохранить'}</button>`:''} <button class="btn btn-small" data-session-load="${slot}" ${!valid?'disabled':''}>Загрузить</button></div></section>`;
+        return `<section class="save-row"><b>${escapeHtml(name)}</b><small class="dim">${valid?escapeHtml(new Date(s.savedAt).toLocaleString())+' · '+(st.city?(st.broadcast?'Радио / ТВ':st.retro?'Ретро':'Владивосток'):escapeHtml(st.missionId))+' · БС: '+st.stations.length:'Пусто или несовместимо'}</small><div>${!loadOnly&&manual.includes(slot)?`<button class="btn btn-small" data-session-save="${slot}">${valid?'Перезаписать':'Сохранить'}</button>`:''} <button class="btn btn-small" data-session-load="${slot}" ${!valid?'disabled':''}>Загрузить</button></div></section>`;
       }).join('')}`,
       onMount:root=>{
         root.querySelectorAll('[data-session-save]').forEach(b=>b.onclick=()=>{
           const slot=b.dataset.sessionSave;
-          if(validSnapshot(saves[slot]))openModal({title:'Перезаписать слот?',html:'Предыдущее ручное сохранение будет заменено.',actions:[{label:'Отмена',onClick:()=>this.openSaves()},{label:'Перезаписать',onClick:()=>{this.saveSession(slot);this.openSaves();}}]});
+          if(validSnapshot(saves[slot]))openModal({title:'Перезаписать слот?',html:'Предыдущее ручное сохранение будет заменено.',actions:[{label:'Отмена',onClick:()=>this.openSaves({loadOnly})},{label:'Перезаписать',onClick:()=>{this.saveSession(slot);this.openSaves();}}]});
           else {this.saveSession(slot);this.openSaves();}
         });
-        root.querySelectorAll('[data-session-load]').forEach(b=>b.onclick=()=>openModal({title:'Загрузить сохранение?',html:'Текущая игра будет заменена. Активная игра сначала попадёт в автосохранение.',actions:[{label:'Отмена',onClick:()=>this.openSaves()},{label:'Загрузить',onClick:()=>this.loadSession(b.dataset.sessionLoad)}]}));
+        root.querySelectorAll('[data-session-load]').forEach(b=>b.onclick=()=>openModal({title:'Загрузить сохранение?',html:'Текущая игра будет заменена. Активная игра сначала попадёт в автосохранение.',actions:[{label:'Отмена',onClick:()=>this.openSaves({loadOnly})},{label:'Загрузить',onClick:()=>this.loadSession(b.dataset.sessionLoad)}]}));
       }});
   }
 
@@ -566,8 +569,9 @@ export class Game {
     if(st.weatherManual){delete st.weatherManual;force=true;}
     const climate=weatherAt(st.clock.timeMs);
     const night=st.broadcast?broadcastNight(st.clock.timeMs):undefined;
-    if(!force && st.env.climate?.key===climate.key && st.env.broadcastNight===night)return;
-    st.env.broadcastNight=night;
+    const ionosphereHour=Math.floor(st.clock.timeMs/3600000);
+    if(!force && st.env.climate?.key===climate.key && st.env.broadcastNight===night&&st.env.ionosphereHour===ionosphereHour)return;
+    st.env.broadcastNight=night;st.env.ionosphereHour=ionosphereHour;
     st.env.climate=climate; st.env.weather=climate.kind;
     if(st.evalRes) {this.recompute({keepTools:true});this.renderToolbar();}
     this._syncGameClock();
@@ -1111,6 +1115,7 @@ export class Game {
     if(st.broadcast)for(const guest of st.stations){const host=st.stations.find(s=>s.id===guest.siteHostId);if(host){guest.x=host.x;guest.y=host.y;guest.mastH=host.mastH;}}
     if(st.city) {
       st.infrastructureStatus=transportStatus(st,this.terrain);
+      st.env.powerOutageIds=powerOutageIds(st);st.env.thermalOutageIds=thermalOutageIds(st);
       st.env.transportIds=st.infrastructure.enforce?[...st.infrastructureStatus.reached]:null;
     }
     if(st.city && migrateRetro450(st))this._buildSdrBands();
@@ -1415,6 +1420,7 @@ export class Game {
   _renderCityTools(title, body) {
     const st = this.state;
     if(st.broadcast){renderBroadcastTools(this,title,body);return;}
+    body.classList.remove('broadcast-tools');
     const selected = st.stations.find(s => s.id === st.selectedBsId);
     const current = selected || { formatId: st.nextFormatId, mastH: st.cityNextHeight || 30 };
     const cost = cityCost(current);
@@ -1469,6 +1475,8 @@ export class Game {
           <button type="button" class="link-btn" data-city-profile>Профиль луча →</button>
         </div>` : ''}` : `
         <div class="cat-note">Выберите стандарт и нажмите на сушу. На слое «Рельеф» видны высоты сопок. Колесо меняет масштаб, перетаскивание сдвигает карту. Сеть сохраняется автоматически.</div>`}
+      <details class="cat-note"><summary>✈ Гражданская авиация · учебные полёты ×20</summary><p>Кневичи — совместного базирования; только гражданские рейсы. Самолёты: ${st.retro?'Ту-154М, Ил-62М, Ан-24, Ан-2':'Boeing 777, Airbus A330, Boeing 737, DHC-6, Ан-2'}. Маршруты условные, не расписание и не онлайн-трекинг.</p>${AIRPORTS.map(a=>`<div>${escapeHtml(a.name)} · ${a.id}${a.x<CITY_BOUNDS.minX||a.x>CITY_BOUNDS.maxX||a.y<CITY_BOUNDS.minY||a.y>CITY_BOUNDS.maxY?' · за пределами карты':''}</div>`).join('')}<p>Самолётное рассеяние влияет на точечный замер и SDR от 30 МГц до 6 ГГц; статичная карта покрытия не пересчитывается на каждый пролёт.</p></details>
+      <details class="cat-note"><summary>⚓ Гражданские порты · движение ×20</summary>${CIVIL_PORTS.map(p=>`<div>${escapeHtml(p.name)}</div>`).join('')}<p>Учебные периодические выходы торговых и рыболовных судов. Военных баз и кораблей нет. Это не AIS и не навигационные маршруты.</p></details>
       <div class="field-label">Стандарт ${selected ? 'выбранной' : 'новой'} станции</div>
       <div class="fmt-grid city-formats">${fmts.map(id => {
         const f = formatById(id);
@@ -3039,9 +3047,9 @@ export class Game {
       const links = st.cityMeasurement?.point === st.measurePoint ? st.cityMeasurement.links : [];
       const signals = st.stations.filter(s => s.online).map((s, index) => {
         const fmt = formatFor(s);
-        const link = links.find(l => l.bsId === s.id) || this.terrain.linkAt(s, st.measurePoint, st.env);
+        const link = this.terrain.linkAt(s, st.measurePoint, st.env);
         const kind = fmt.broadcast?(fmt.digital?'lte':fmt.service==='tv'?'tvAnalog':'nmt'):({ wifi868: 'lte', wifi2400: 'lte', wifi5000: 'lte', wibro2300: 'lte', wimax3500: 'lte', nmt450: 'nmt', cdmaone: 'cdma', cdma450: 'cdma', gsm1800: 'gsm', damps: 'damps', dect: 'damps', gsm900: 'gsm', umts2100: 'umts', nr3500: 'nr' })[fmt.id] || 'lte';
-        return { id: s.id, kind, audioKind:signalAudioProfile(fmt)||kind, own: true, tag: fmt.short, fcMHz: fmt.rxMHz + (fmt.broadcast?0:(index % 3) * 0.05), bwMHz: fmt.broadcast || fmt.omni || fmt.retroStage != null ? fmt.bwMHz : ({ nmt450: 0.025, cdmaone: 1.25, cdma450: 1.25, gsm1800: 0.2, lte450: 5, lte800: 10, damps: 0.03, dect: 1.728, gsm900: 0.2, umts2100: 5, nr3500: 18 })[fmt.id] || 10, levelDbm: link.rsrp, rdsText:rdsDescription(s),label: `${s.name} · ${fmt.short} · модель в точке замера${rdsDescription(s)}` };
+        return { id: s.id, kind, audioKind:signalAudioProfile(fmt)||kind, own: true, tag: fmt.short, fcMHz: fmt.rxMHz + (fmt.broadcast?0:(index % 3) * 0.05), bwMHz: fmt.broadcast || fmt.omni || fmt.retroStage != null ? fmt.bwMHz : ({ nmt450: 0.025, cdmaone: 1.25, cdma450: 1.25, gsm1800: 0.2, lte450: 5, lte800: 10, damps: 0.03, dect: 1.728, gsm900: 0.2, umts2100: 5, nr3500: 18 })[fmt.id] || 10, levelDbm: link.rsrp, rdsText:rdsDescription(s),label: `${s.name} · ${fmt.short} · модель в точке замера${link.aircraft?.count?` · самолёт: ${link.aircraft.gainDb.toFixed(1)} дБ, Доплер ${link.aircraft.dopplerHz.toFixed(0)} Гц`:''}${rdsDescription(s)}` };
       });
       const sound=signals.map(p=>tvSoundCarrier(p,st.stations.find(s=>s.id===p.id))).filter(Boolean);
       return { signals:[...signals,...sound], noiseDbm: -118 };
@@ -3427,13 +3435,17 @@ export class Game {
     const st = this.state;
     if (!st) return;
     const startOpen = !!(this.startScreen && this.startScreen.isOpen);
-    const blocked = isModalOpen() || st.finished || startOpen || document.hidden;
+    const blocked = doesModalPauseGame() || st.finished || startOpen || document.hidden;
     const paused = blocked || !!(st.city && st.clock?.paused);
     const gameHours = st.city ? advanceClock(st.clock,dt,blocked) : 0;
     if(!paused)st.airActivitySeconds=(st.airActivitySeconds||0)+dt;
+    if(st.city){st.env.aviationSeconds=(st.airActivitySeconds||0)*20;st.env.aircraft=flightsAt(st.env.aviationSeconds,st.retro);
+      if(!this.civilSeaRoutes)this.civilSeaRoutes=CIVIL_PORTS.map(port=>({port,path:buildSeaRoute(port,(x,y)=>this.terrain.isWater(x,y))}));
+      st.env.ships=shipsAt(st.env.aviationSeconds,this.civilSeaRoutes,(x,y)=>this.terrain.isWater(x,y));}
     const simDt = st.city ? gameHours * 2 : dt;
     const sceneTime = st.city ? st.elapsed : tSec;
     this._updateWeather();
+    if(st.city&&!paused){const damaged=advanceWeatherDamage(st,gameHours),thermalChanged=advanceThermal(st,gameHours);if(damaged||thermalChanged)this.recompute({keepTools:true});}
     this._syncGameClock(blocked);
     this.clockSaveTimer = (this.clockSaveTimer || 0) + dt;
     if (this.clockSaveTimer >= 2) {this.clockSaveTimer=0;this._saveGameClock();}
@@ -3513,6 +3525,8 @@ export class Game {
     this.meterTimer += dt;
     if (this.meterTimer >= 0.12) {
       this.meterTimer = 0;
+      if(st.city&&st.measurePoint&&!paused)refreshCityMeasurement(this);
+      updateInfrastructureLive(this);
       this.updateMeters();
       const m = this.spectrum.measure;
       const info = this.spectrum.inspectVfo();
@@ -3521,7 +3535,7 @@ export class Game {
       this.audio.update({
         powerDbm: m.powerDbm, snrDb: m.snrDb, squelch: -99,
         offTuneHz: rxSig ? (this.spectrum.vfoMHz - rxSig.fcMHz) * 1e6 : m.offTuneHz,
-        jammed: m.jammed, paused, signal: rxSig, receiverBandwidthHz:this.spectrum.bwMHz*1e6,
+        jammed: m.jammed, paused:paused||isModalOpen(), signal: rxSig, receiverBandwidthHz:this.spectrum.bwMHz*1e6,
         noiseDbm: sc.noiseDbm != null ? sc.noiseDbm : -105,
       });
     }

@@ -6,7 +6,9 @@ test('analog television mono sound offsets and modulation systems',()=>{
  for(const system of TV_AUDIO_SYSTEMS){
  const s={formatId:'bc-pal',tvAudioSystem:system.id,name:'Test'};
  const a=tvSoundCarrier(p,s);
- assert.equal(a.fcMHz,200+system.offset);assert.equal(a.demodulation,system.mode);
+ assert.equal(a.fcMHz,200+system.offset);assert.equal(a.demodulation,system.mode==='AM'?'AM':'NFM');
+ assert.ok(!a.tag.includes('NFM'));assert.ok(!a.label.includes('NFM'));
+ assert.ok(['AM','FM'].includes(system.mode));
  assert.equal(a.levelDbm,-80);assert.equal(a.audioKind,'tv-sound');
  assert.equal(p.fcMHz,200);
  }
