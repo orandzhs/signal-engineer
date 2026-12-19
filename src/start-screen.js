@@ -79,7 +79,7 @@ export class StartScreen {
     on('start-primary', () => this.startPath());
     on('start-continue', () => {if(this.game.state&&!this.game.state.finished)this.close();});
     on('start-new-game', () => this.showNewGame());
-    on('start-new-back', () => this.togglePlayMenu(true));
+    on('start-new-back', () => this.backMenu());
     on('start-load-game', () => this.game.openSaves({loadOnly:true}));
     on('start-close-link', () => this.close());
     on('start-levels', () => this.game.openMissions({ canClose: true }));
@@ -134,6 +134,7 @@ export class StartScreen {
   }
 
   close({ silent = false } = {}) {
+    closeModal();
     if (!this.el) return;
     this.isOpen = false;
     this.hasEntered = true;
@@ -142,23 +143,25 @@ export class StartScreen {
   }
 
   togglePlayMenu(open) {
-    const panel=document.getElementById('start-play-options');
-    const button=document.getElementById('start-main-play');
-    const show=open??panel.classList.contains('hidden');
-    document.getElementById('start-main-menu').classList.toggle('hidden',show);
-    document.getElementById('start-new-options').classList.add('hidden');
-    panel.classList.toggle('hidden',!show);button.setAttribute('aria-expanded',String(show));
-    if(show){this.render();document.getElementById(this.game.state&&!this.game.state.finished?'start-continue':'start-new-game')?.focus();}else button.focus();
+    if(open===false){closeModal();document.getElementById('start-main-play')?.focus();return;}
+    this.render();
+    openModal({title:'Играть',narrow:true,panelClass:'play-menu-dialog',html:'<div data-play-mount></div>',onMount:back=>{
+      const panel=document.getElementById('start-play-options');
+      panel.classList.remove('hidden');back.querySelector('[data-play-mount]').appendChild(panel);
+      document.getElementById(this.game.state&&!this.game.state.finished?'start-continue':'start-new-game')?.focus();
+    }});
   }
 
   showNewGame(){
+    closeModal();
     document.getElementById('start-play-options').classList.add('hidden');
+    document.getElementById('start-main-menu').classList.add('hidden');
     document.getElementById('start-new-options').classList.remove('hidden');
     this.render();document.getElementById('start-primary')?.focus();
   }
 
   backMenu(){
-    if(!document.getElementById('start-new-options').classList.contains('hidden')){this.togglePlayMenu(true);return;}
+    if(!document.getElementById('start-new-options').classList.contains('hidden')){document.getElementById('start-new-options').classList.add('hidden');document.getElementById('start-main-menu').classList.remove('hidden');this.togglePlayMenu(true);return;}
     if(!document.getElementById('start-play-options').classList.contains('hidden')){this.togglePlayMenu(false);return;}
     this.close();
   }

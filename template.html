@@ -22,15 +22,9 @@
         <span class="brand-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
         <span class="brand-name">Signal <span class="brand-sub">Engineer</span></span>
       </button>
-      <nav class="menu-items" aria-label="Главное меню">
-        <button class="menu-btn menu-btn-learn" data-action="open-training">▶ Обучение</button>
-        <button class="menu-btn" data-action="open-help">? Как играть</button>
-        <button class="menu-btn" data-action="open-career">▤ Профессия</button>
-        <button class="menu-btn" data-action="open-pitch">О проекте</button>
-      </nav>
       <div class="menu-spacer"></div>
       <div class="menu-status">
-        <button type="button" id="game-menu-btn" class="icon-btn game-menu-btn" aria-label="Открыть главное меню" title="Главное меню (Esc)"><span aria-hidden="true">☰</span></button>
+        <button type="button" id="game-menu-btn" class="icon-btn game-menu-btn" aria-label="Игровое меню" title="Игровое меню (Esc)"><span aria-hidden="true">☰</span></button>
       </div>
       <div id="game-settings-home" class="hidden">
       <div id="game-settings-controls" class="game-settings-controls">
@@ -67,7 +61,7 @@
       <aside id="left-dock" class="dock dock-left" aria-label="Радиоприёмник SDR">
         <section class="module module-sdr">
           <div class="module-head">
-            <span class="module-dot live"></span>РАДИОЭФИР · SDR
+            <span class="sdr-head-title"><span class="module-dot live"></span>РАДИОЭФИР · SDR</span>
             <span class="module-head-right mono" id="sdr-band-label">1800 МГц</span>
           </div>
           <div class="sdr-box">
@@ -214,14 +208,13 @@
           <div class="st-live mono"><i></i>ВЛАДИВОСТОК · БУХТОВО · SIM</div>
           <div class="st-top-actions">
             <span id="start-clock" class="mono dim">00:00:00 UTC</span>
-            <button type="button" id="start-sound" class="st-icon-btn">Звук: выкл</button>
 
           </div>
         </header>
 
         <div class="start-main">
           <div class="start-hero">
-            <div class="st-eyebrow mono">SIGNAL ENGINEER <span>/</span> УЧЕБНЫЙ СИМУЛЯТОР СВЯЗИ <span>/</span> 9–11 КЛАССЫ</div>
+            <div class="st-eyebrow mono">SIGNAL ENGINEER <span>/</span> УЧЕБНЫЙ СИМУЛЯТОР СВЯЗИ</div>
             <div class="st-gametitle">Signal <span>Engineer</span></div>
             <h1 class="st-title">СВЯЗЬ<br>НЕ ДОЛЖНА<br><span>МОЛЧАТЬ.</span></h1>
             <p class="st-lead">Собери базовую станцию, проведи устойчивую связь школе и ФАПу среди приморских сопок и раскрой три ночные аварии по спектру, створу радиомоста и OTDR. <strong>Ставь БС разных форматов — 2G, 3G, 4G и 5G,</strong> а в отдельном ретро-режиме строй сети ранней телефонии.</p>
@@ -231,6 +224,7 @@
               <button type="button" id="start-pitch" class="btn st-menu-button">О проекте</button>
               <button type="button" id="start-exit" class="btn st-menu-button st-menu-exit">Выход</button>
             </nav>
+            <div id="start-play-home" class="hidden">
             <nav id="start-play-options" class="st-main-menu st-play-menu hidden" aria-label="Играть">
               <button type="button" id="start-continue" class="btn st-menu-button">Продолжить</button>
               <button type="button" id="start-new-game" class="btn st-menu-button">Новая игра</button>
@@ -238,6 +232,7 @@
               <button type="button" id="start-training" class="btn st-menu-button">Обучение</button>
               <button type="button" id="start-play-back" class="btn st-menu-button st-menu-exit">Назад</button>
             </nav>
+            </div>
             <div id="start-new-options" class="st-play-options hidden" aria-label="Новая игра">
               <div class="st-play-heading">Новая игра <button type="button" id="start-new-back" class="link-btn">Назад</button></div>
             <div class="st-actions">
@@ -283,8 +278,6 @@
 
         <footer class="start-footer mono">
           <div class="st-foot-links">
-            <button type="button" data-action="open-saves">▣ СОХРАНЕНИЯ</button>
-            <button type="button" id="start-crt" aria-pressed="false">ЛИНИИ ЭЛТ: ВЫКЛ</button>
             <button type="button" id="start-close-link" class="hidden">ВЕРНУТЬСЯ В СМЕНУ →</button>
           </div>
           <div class="st-build">SIGNAL ENGINEER · OFFLINE SINGLE-FILE <span>/</span> 08.12.2026</div>

@@ -1,7 +1,7 @@
 import {advanceThermal,thermalOutageIds} from './thermal.js';
 import {advanceWeatherDamage,powerOutageIds} from './weather-damage.js';
 import {CIVIL_PORTS,buildSeaRoute,shipsAt} from './maritime.js';
-import {flightsAt,AIRPORTS} from './aviation.js';
+import {flightsAt} from './aviation.js';
 import {isCellularFormat,syncCellularSites} from './cellular-site.js';
 import {rdsDescription} from './broadcast-site.js';
 import {tvSoundCarrier} from './tv-audio.js';
@@ -318,6 +318,19 @@ export class Game {
     });
   }
 
+  openGameMenu(){
+    openModal({title:'Меню',narrow:true,panelClass:'game-pause-menu',html:`<nav class="st-main-menu" aria-label="Игровое меню">
+      <button class="btn st-menu-button" data-game-menu="settings">Настройки</button>
+      <button class="btn st-menu-button" data-game-menu="help">Как играть</button>
+      <button class="btn st-menu-button" data-game-menu="career">Профессия</button>
+      <button class="btn st-menu-button" data-game-menu="about">О проекте</button>
+      <button class="btn st-menu-button st-menu-exit" data-game-menu="exit">Выйти в главное меню</button>
+    </nav>`,onMount:back=>{
+      const actions={settings:()=>this.startScreen.openSettings(),help:()=>showHelp(),career:()=>showCareer(),about:()=>showPitch(),exit:()=>this.showStartScreen()};
+      back.querySelectorAll('[data-game-menu]').forEach(b=>b.onclick=()=>actions[b.dataset.gameMenu]());
+    }});
+  }
+
   showStartScreen() {
     this.autoSave();
     if (this.startScreen) this.startScreen.open({ initial: false });
@@ -390,7 +403,7 @@ export class Game {
       else if (a === 'open-pitch') showPitch();
       else if (a === 'why-colors') showFact('hill');
     }));
-    document.getElementById('game-menu-btn').addEventListener('click', () => this.showStartScreen());
+    document.getElementById('game-menu-btn').addEventListener('click', () => this.openGameMenu());
     document.getElementById('brand-btn').addEventListener('click', () => this.showStartScreen());
     document.getElementById('accent-btn').addEventListener('click', () => {
       this.contrast = this.contrast === 'high' ? 'normal' : 'high';
@@ -475,7 +488,7 @@ export class Game {
         else if (e.key === 'Escape') { e.preventDefault(); this.startScreen.backMenu(); }
         return;
       }
-      if(e.key==='Escape'&&!isModalOpen()){e.preventDefault();this.showStartScreen();return;}
+      if(e.key==='Escape'&&!isModalOpen()){e.preventDefault();this.openGameMenu();return;}
       if (this.state?.city && !isModalOpen() && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const action = e.code==='Space' || e.key===' ' ? 'pause' : ['+','=','Add'].includes(e.key) ? 'faster' : ['-','−','Subtract'].includes(e.key) ? 'slower' : null;
         if(action) {
@@ -1475,8 +1488,6 @@ export class Game {
           <button type="button" class="link-btn" data-city-profile>Профиль луча →</button>
         </div>` : ''}` : `
         <div class="cat-note">Выберите стандарт и нажмите на сушу. На слое «Рельеф» видны высоты сопок. Колесо меняет масштаб, перетаскивание сдвигает карту. Сеть сохраняется автоматически.</div>`}
-      <details class="cat-note"><summary>✈ Гражданская авиация · учебные полёты ×20</summary><p>Кневичи — совместного базирования; только гражданские рейсы. Самолёты: ${st.retro?'Ту-154М, Ил-62М, Ан-24, Ан-2':'Boeing 777, Airbus A330, Boeing 737, DHC-6, Ан-2'}. Маршруты условные, не расписание и не онлайн-трекинг.</p>${AIRPORTS.map(a=>`<div>${escapeHtml(a.name)} · ${a.id}${a.x<CITY_BOUNDS.minX||a.x>CITY_BOUNDS.maxX||a.y<CITY_BOUNDS.minY||a.y>CITY_BOUNDS.maxY?' · за пределами карты':''}</div>`).join('')}<p>Самолётное рассеяние влияет на точечный замер и SDR от 30 МГц до 6 ГГц; статичная карта покрытия не пересчитывается на каждый пролёт.</p></details>
-      <details class="cat-note"><summary>⚓ Гражданские порты · движение ×20</summary>${CIVIL_PORTS.map(p=>`<div>${escapeHtml(p.name)}</div>`).join('')}<p>Учебные периодические выходы торговых и рыболовных судов. Военных баз и кораблей нет. Это не AIS и не навигационные маршруты.</p></details>
       <div class="field-label">Стандарт ${selected ? 'выбранной' : 'новой'} станции</div>
       <div class="fmt-grid city-formats">${fmts.map(id => {
         const f = formatById(id);
@@ -1484,7 +1495,7 @@ export class Game {
         return `<button ${locked ? 'disabled' : ''} title="${escapeHtml(f.note)}" class="fmt-card ${current.formatId === id ? 'active' : ''}" data-city-format="${id}"><b>${locked ? '🔒 ' : ''}${escapeHtml(f.label)}</b><small>${locked ? `Этап ${(f.retroStage||0) + 1}/12` : escapeHtml(f.role)}</small></button>`;
       }).join('')}</div>
       ${formatFor(current).omni ? `<div class="cat-note">${escapeHtml(formatFor(current).note)}<br>Смета ТД условная, отдельно от стоимости макростанции.</div>` : ''}
-      ${!st.retro && st.regionStage < 6 ? '<div class="cat-note">🔒 LTE-450 откроется после 6 из 12 этапов.</div>' : ''}
+      ${!st.retro && st.regionStage < 6 ? '<div class="cat-note">🔒 LTE-450 откроется на 6 этапе.</div>' : ''}
       ${selected && modulationOptions(selected.formatId).length ? `<label class="field-label">Цифровая модуляция · ${selected.formatId==='umts2100'?'WCDMA/HSPA':'OFDM'}<select data-city-modulation>${modulationOptions(selected.formatId).map(m=>`<option value="${m}" ${(selected.modulation||'auto')===m?'selected':''}>${m==='auto'?'Авто · адаптация по SINR':m}</option>`).join('')}</select></label><div class="cat-note">Выше порядок — выше скорость, но нужен лучший SINR. Переотражения могут ухудшать приём.</div>`:''}
       <div class="field-label">Высота опоры</div><div class="seg-row">${formatFor(current).omni ? `<button class="seg-btn ${current.mastH === 6 ? 'active' : ''}" data-city-height="6">6 м · точка доступа</button>` : ''}<button class="seg-btn ${current.mastH === 30 ? 'active' : ''}" data-city-height="30">30 м</button><button class="seg-btn ${current.mastH === 40 ? 'active' : ''}" data-city-height="40">${formatFor(current).omni ? '40 м · +$4,000' : '40 м · +$30,000'}</button></div>
       ${selected&&isCellularFormat(selected.formatId)?`<h3>Общая сотовая площадка</h3>${selected.cellularHostId?`<p class="dim">На опоре ${escapeHtml(st.stations.find(s=>s.id===selected.cellularHostId)?.name||'БС')}. Координаты и высота общие, азимут и радиооборудование отдельные.</p>`:`<label class="field-label">Дополнительное оборудование<select data-cellular-guest>${(st.retro?retroFormats(st.retroStage):regionFormats(st.regionStage)).filter(isCellularFormat).map(id=>`<option value="${id}">${escapeHtml(formatById(id).label)}</option>`).join('')}</select></label><button class="btn btn-small" data-cellular-attach>+ На эту опору · без оплаты новой вышки</button><p class="dim">Опора, питание и транспорт оплачены основной БС; добавляются радиооборудование и монтаж. Все модули входят в общий лимит станций.</p>`}`:''}
@@ -1896,7 +1907,7 @@ export class Game {
     }
     const tried = cs.tried || new Set();
     body.innerHTML = `
-      <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:7px">${c.symptoms.map(s => `<span class="mini-btn" style="cursor:default">${escapeHtml(s)}</span>`).join('')}</div>
+      <div class="case-symptoms">${c.symptoms.map(s => `<span class="case-symptom">${escapeHtml(s)}</span>`).join('')}</div>
       <div id="batt-case-line"></div>
       <div class="subhead">1 · Осмотр прибором</div>
       <div class="action-grid">${toolsHtml}</div>

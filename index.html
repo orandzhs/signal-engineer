@@ -953,6 +953,66 @@ body.crt-enabled .app { filter:url(#crt-refraction); }
 .game-menu-btn { min-width:40px; min-height:36px; font-size:22px; line-height:1; }
 .game-settings-controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 0 14px; }
 .game-settings-controls .ui-size { display:flex; align-items:center; }
+.play-menu-dialog .st-main-menu,.game-pause-menu .st-main-menu { width:100%; margin:0; }
+.play-menu-dialog .modal-body,.game-pause-menu .modal-body { padding:12px; }
+/* Menu styling follows the graphite New Game panel, not the reference game's green. */
+.st-main-menu { background:#101416; border-color:#343c45; border-radius:7px; }
+.st-main-menu .st-menu-button { background:linear-gradient(#20252a,#171b1f); border-color:#3b424a; border-radius:6px; color:#ecf0f5; letter-spacing:0; font-size:13px; }
+.st-main-menu .st-menu-button:hover:not(:disabled) { background:#2a3036; border-color:#7a8592; }
+.st-main-menu .st-menu-button:disabled { opacity:.45; cursor:default; }
+.st-main-menu .st-menu-exit { margin-top:18px; }
+/* Receiver controls stack inside narrow instrument columns without overflowing. */
+.sdr-box { min-width:0; }
+.sdr-tune-row { display:grid; grid-template-columns:30px minmax(0,1fr) 30px; gap:5px; }
+.sdr-tune-row .tune-btn { width:30px; }
+.vfo-freq { font-size:clamp(14px,1.35vw,20px); overflow-wrap:anywhere; }
+.vfo-freq small { display:block; margin-top:3px; }
+.vfo-caption { white-space:normal; line-height:1.35; }
+.sdr-actions { display:grid; grid-template-columns:1fr 1fr; gap:7px; margin-top:9px; }
+.sdr-actions > .span-control { grid-column:1/-1; display:grid; grid-template-columns:minmax(0,1fr); gap:5px; margin:0; }
+.sdr-actions > #snap-signal-btn,.sdr-actions > #mark-peak-btn { grid-column:1/-1; white-space:normal; }
+.sdr-actions input { width:100%; }
+.sdr-rx { min-width:0; padding:10px 0; }
+.sdr-rx .span-control { display:grid; grid-template-columns:1fr; gap:5px; }
+.sdr-rx select { width:100%; min-width:0; font-size:11px; }
+.sdr-rx .rx-btn { width:100%; white-space:normal; margin-top:7px; }
+.sdr-rx-sub,.sdr-verdict { line-height:1.45; overflow-wrap:anywhere; }
+.sdr-foot { flex-wrap:wrap; gap:8px; }
+.sdr-foot > .dim { flex-basis:100%; }
+.signal-card { padding:9px 8px; }
+.meter-line { flex-wrap:wrap; gap:4px; }
+/* Broadcast standards: cellular-style cards, grouped by service and signal type. */
+.broadcast-format-picker { display:grid; gap:10px; margin:14px 0; }
+.broadcast-category { background:#111518; border:1px solid #3b424a; border-radius:7px; padding:10px; min-width:0; }
+.broadcast-category > summary { font-size:13px; font-weight:700; cursor:pointer; color:var(--txt); }
+.broadcast-format-group h4 { margin:12px 0 7px; font-size:11px; color:var(--dim); text-transform:uppercase; letter-spacing:.06em; }
+.broadcast-format-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+.broadcast-format-card { display:flex; flex-direction:column; gap:5px; text-align:left; min-width:0; padding:9px; border:1px solid #3b424a; border-radius:7px; background:#15191c; color:#ecf0f5; cursor:pointer; font:inherit; overflow-wrap:anywhere; }
+.broadcast-format-card b { font-size:12px; }
+.broadcast-format-card small { font-size:10px; color:var(--dim); line-height:1.35; }
+.broadcast-format-card:hover { background:#252b30; border-color:#87929e; }
+.broadcast-format-card.active { border-color:#e8edf2; box-shadow:inset 0 0 0 1px #e8edf2; background:#30373e; }
+.broadcast-format-card:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+
+/* Instrument column: independent rows and intrinsic wrapping at any UI scale. */
+.module-sdr > .module-head { display:grid; grid-template-columns:minmax(0,1fr); gap:5px; }
+.sdr-head-title { display:flex; align-items:center; gap:8px; white-space:nowrap; font-size:clamp(10px,.9vw,12px); }
+.module-sdr #sdr-band-label { display:block; margin:0 0 0 15px; min-width:0; white-space:normal; overflow-wrap:anywhere; line-height:1.4; font-size:11px; }
+.case-symptoms { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; margin-bottom:10px; }
+.case-symptom { display:block; min-width:0; padding:8px 9px; border:1px solid #3b424a; border-radius:6px; background:#191d21; color:#ecf0f5; font-size:12px; line-height:1.5; white-space:normal; overflow-wrap:anywhere; }
+.module-sdr .sdr-bands { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+.module-sdr .sdr-band-chip { display:flex; flex-direction:column; align-items:flex-start; justify-content:center; gap:5px; min-width:0; min-height:54px; padding:8px; }
+.module-sdr .sdr-band-chip :is(.sbc-f,.sbc-g) { min-width:0; max-width:100%; white-space:normal; overflow-wrap:anywhere; line-height:1.35; }
+.module-sdr .sdr-band-chip .sbc-f { display:flex; flex-wrap:wrap; font-size:12px; }
+.module-sdr .sdr-band-chip .sbc-g { font-size:10px; }
+.module-sdr .sdr-actions > .span-control,.module-sdr .sdr-rx > .span-control { display:flex; flex-direction:column; align-items:stretch; width:100%; min-width:0; gap:5px; }
+.module-sdr .span-control :is(input,select) { display:block; box-sizing:border-box; width:100%; max-width:100%; min-width:0; min-height:34px; font-size:11px; }
+.module-sdr .sdr-rx { padding:9px; }
+.module-sdr .sdr-rx .rx-btn { display:flex; justify-content:center; flex-wrap:wrap; gap:5px; padding:8px 5px; font-size:11px; }
+.module-sdr .vfo-readout { padding:7px 3px; }
+.module-sdr .vfo-freq { font-size:clamp(13px,1.3vw,19px); letter-spacing:0; }
+.module-sdr .vfo-caption { font-size:10px; white-space:normal; overflow:visible; text-overflow:clip; }
+.fmt-card b { white-space:normal; overflow-wrap:anywhere; }
 
 </style>
 </head>
@@ -965,15 +1025,9 @@ body.crt-enabled .app { filter:url(#crt-refraction); }
         <span class="brand-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
         <span class="brand-name">Signal <span class="brand-sub">Engineer</span></span>
       </button>
-      <nav class="menu-items" aria-label="Главное меню">
-        <button class="menu-btn menu-btn-learn" data-action="open-training">▶ Обучение</button>
-        <button class="menu-btn" data-action="open-help">? Как играть</button>
-        <button class="menu-btn" data-action="open-career">▤ Профессия</button>
-        <button class="menu-btn" data-action="open-pitch">О проекте</button>
-      </nav>
       <div class="menu-spacer"></div>
       <div class="menu-status">
-        <button type="button" id="game-menu-btn" class="icon-btn game-menu-btn" aria-label="Открыть главное меню" title="Главное меню (Esc)"><span aria-hidden="true">☰</span></button>
+        <button type="button" id="game-menu-btn" class="icon-btn game-menu-btn" aria-label="Игровое меню" title="Игровое меню (Esc)"><span aria-hidden="true">☰</span></button>
       </div>
       <div id="game-settings-home" class="hidden">
       <div id="game-settings-controls" class="game-settings-controls">
@@ -1010,7 +1064,7 @@ body.crt-enabled .app { filter:url(#crt-refraction); }
       <aside id="left-dock" class="dock dock-left" aria-label="Радиоприёмник SDR">
         <section class="module module-sdr">
           <div class="module-head">
-            <span class="module-dot live"></span>РАДИОЭФИР · SDR
+            <span class="sdr-head-title"><span class="module-dot live"></span>РАДИОЭФИР · SDR</span>
             <span class="module-head-right mono" id="sdr-band-label">1800 МГц</span>
           </div>
           <div class="sdr-box">
@@ -1157,14 +1211,13 @@ body.crt-enabled .app { filter:url(#crt-refraction); }
           <div class="st-live mono"><i></i>ВЛАДИВОСТОК · БУХТОВО · SIM</div>
           <div class="st-top-actions">
             <span id="start-clock" class="mono dim">00:00:00 UTC</span>
-            <button type="button" id="start-sound" class="st-icon-btn">Звук: выкл</button>
 
           </div>
         </header>
 
         <div class="start-main">
           <div class="start-hero">
-            <div class="st-eyebrow mono">SIGNAL ENGINEER <span>/</span> УЧЕБНЫЙ СИМУЛЯТОР СВЯЗИ <span>/</span> 9–11 КЛАССЫ</div>
+            <div class="st-eyebrow mono">SIGNAL ENGINEER <span>/</span> УЧЕБНЫЙ СИМУЛЯТОР СВЯЗИ</div>
             <div class="st-gametitle">Signal <span>Engineer</span></div>
             <h1 class="st-title">СВЯЗЬ<br>НЕ ДОЛЖНА<br><span>МОЛЧАТЬ.</span></h1>
             <p class="st-lead">Собери базовую станцию, проведи устойчивую связь школе и ФАПу среди приморских сопок и раскрой три ночные аварии по спектру, створу радиомоста и OTDR. <strong>Ставь БС разных форматов — 2G, 3G, 4G и 5G,</strong> а в отдельном ретро-режиме строй сети ранней телефонии.</p>
@@ -1174,6 +1227,7 @@ body.crt-enabled .app { filter:url(#crt-refraction); }
               <button type="button" id="start-pitch" class="btn st-menu-button">О проекте</button>
               <button type="button" id="start-exit" class="btn st-menu-button st-menu-exit">Выход</button>
             </nav>
+            <div id="start-play-home" class="hidden">
             <nav id="start-play-options" class="st-main-menu st-play-menu hidden" aria-label="Играть">
               <button type="button" id="start-continue" class="btn st-menu-button">Продолжить</button>
               <button type="button" id="start-new-game" class="btn st-menu-button">Новая игра</button>
@@ -1181,6 +1235,7 @@ body.crt-enabled .app { filter:url(#crt-refraction); }
               <button type="button" id="start-training" class="btn st-menu-button">Обучение</button>
               <button type="button" id="start-play-back" class="btn st-menu-button st-menu-exit">Назад</button>
             </nav>
+            </div>
             <div id="start-new-options" class="st-play-options hidden" aria-label="Новая игра">
               <div class="st-play-heading">Новая игра <button type="button" id="start-new-back" class="link-btn">Назад</button></div>
             <div class="st-actions">
@@ -1226,8 +1281,6 @@ body.crt-enabled .app { filter:url(#crt-refraction); }
 
         <footer class="start-footer mono">
           <div class="st-foot-links">
-            <button type="button" data-action="open-saves">▣ СОХРАНЕНИЯ</button>
-            <button type="button" id="start-crt" aria-pressed="false">ЛИНИИ ЭЛТ: ВЫКЛ</button>
             <button type="button" id="start-close-link" class="hidden">ВЕРНУТЬСЯ В СМЕНУ →</button>
           </div>
           <div class="st-build">SIGNAL ENGINEER · OFFLINE SINGLE-FILE <span>/</span> 08.12.2026</div>
@@ -2450,6 +2503,8 @@ function toast(msg, kind = 'info', sub = '') {
 function isModalOpen() { return !!root().firstElementChild; }
 function doesModalPauseGame() { return !!root().querySelector('.modal-backdrop:not([data-live-panel="true"])'); }
 function closeModal() {
+  const play=document.getElementById('start-play-options'),playHome=document.getElementById('start-play-home');
+  if(play&&playHome){play.classList.add('hidden');playHome.appendChild(play);}
   const controls=document.getElementById('game-settings-controls');
   const home=document.getElementById('game-settings-home');
   if(controls&&home)home.appendChild(controls);
@@ -2820,8 +2875,6 @@ return __exports;
 // ---- broadcast-ui.js ----
 __cache["broadcast-ui.js"] = (function(){
 const __exports = {};
-const { CIVIL_PORTS: CIVIL_PORTS } = __load("maritime.js");
-const { AIRPORTS: AIRPORTS } = __load("aviation.js");
 const { canShareBroadcastSite: canShareBroadcastSite, siteFormatAllowed: siteFormatAllowed, normalizeRds: normalizeRds } = __load("broadcast-site.js");
 const { TV_AUDIO_SYSTEMS: TV_AUDIO_SYSTEMS, tvAudioSystem: tvAudioSystem } = __load("tv-audio.js");
 // SPDX-License-Identifier: AGPL-3.0-or-later
@@ -2829,12 +2882,15 @@ const { BROADCAST_FORMATS: BROADCAST_FORMATS, broadcastFormat: broadcastFormat, 
 const { toast: toast } = __load("ui.js");
 const { formatFor: formatFor } = __load("data.js");
 const { escapeHtml: esc, wrap360: wrap360 } = __load("utils.js");
+function broadcastFormatCards(selected){
+ return `<div class="broadcast-format-picker" aria-label="Стандарт передатчика">${[['tv','Телевидение'],['radio','Радио']].map(([service,label])=>`<details class="broadcast-category" open><summary>${label}</summary>${[false,true].map(digital=>`<section class="broadcast-format-group"><h4>${digital?'Цифра':'Аналог'}</h4><div class="broadcast-format-grid">${BROADCAST_FORMATS.filter(b=>b.service===service&&b.digital===digital).map(b=>`<button type="button" class="broadcast-format-card ${selected===b.id?'active':''}" data-broadcast-format="${b.id}" aria-pressed="${selected===b.id}"><b>${esc(b.label)}</b><small>${service==='tv'?'ТВ':'Радио'} · ${digital?'цифровое':'аналоговое'}</small></button>`).join('')}</div></section>`).join('')}</details>`).join('')}</div>`;
+}
 function renderBroadcastTools(game,title,body) {
  const st=game.state,s=st.stations.find(s=>s.id===st.selectedBsId),f=formatFor(s||{formatId:st.nextFormatId}),r=st.cityMeasurement;
  body.classList.add('broadcast-tools');
  title.textContent='РАДИОВЕЩАНИЕ И ТЕЛЕВИДЕНИЕ';
  body.innerHTML=`<div class="info-box">Свободное проектирование. Выберите стандарт и поставьте передатчик на суше. «Замер» показывает качество приёма. Частоты примерные, не разрешение на вещание.</div>
- <label class="field-label">Стандарт<select data-broadcast-format>${BROADCAST_FORMATS.map(b=>`<option value="${b.id}" ${f.id===b.id?'selected':''}>${b.label} · ${b.digital?'цифра':'аналог'}</option>`).join('')}</select></label>
+ ${broadcastFormatCards(f.id)}
  ${f.service==='tv'?`<label class="field-label">Диапазон ТВ<select data-broadcast-tv-band>${TV_BANDS.map(b=>`<option value="${b.id}" ${(s?tvBandFor(s.freqMHz)?.id:st.broadcastTvBand||'uhf')===b.id?'selected':''}>${b.label}</option>`).join('')}</select></label><small class="dim">Метровые и дециметровые окна — учебные; наличие стандарта не означает разрешение вещания в стране.</small>`:''}
  ${s?`<h3>${esc(s.name)}</h3><label class="field-label">Частота, МГц (${f.min}–${f.max})<input type="number" data-broadcast-frequency min="${f.min}" max="${f.max}" step="${f.freqMHz<3?.001:.01}" value="${s.freqMHz}"></label>
  ${f.service==='tv'&&!f.digital?`<label class="field-label">Звуковая система ТВ<select data-broadcast-audio>${TV_AUDIO_SYSTEMS.map(a=>`<option value="${a.id}" ${tvAudioSystem(s).id===a.id?'selected':''}>${a.label} · ${a.mode} · ${a.offset>0?'+':''}${a.offset} МГц</option>`).join('')}</select></label><small class="dim">Отдельная звуковая несущая: тест 400–1000 Гц, не стереопилот. Звук ТВ: FM, для L/L′ — AM. Кнопка ниже настроит SDR-прослушку.</small><button class="btn btn-small" data-broadcast-sound>SDR: звуковая несущая</button>`:''}
@@ -2851,12 +2907,10 @@ function renderBroadcastTools(game,title,body) {
  <div class="seg-row"><button class="btn" data-broadcast-apply>Применить</button><button class="btn" data-broadcast-tune>SDR: к передатчику</button><button class="btn" data-broadcast-new>+ Новый</button><button class="btn" data-broadcast-delete>Удалить</button></div>`:'<p>Режим размещения: нажмите на сушу.</p>'}
  ${r?.broadcast?`<div class="info-box"><b>${esc(r.broadcast.name)} · ${r.broadcast.score}%</b><p>${r.rsrp.toFixed(1)} dBm · SINR ${r.sinr.toFixed(1)} дБ</p>${r.broadcast.description}</div>`:''}
  ${r?.link?.ionosphere?`<div class="info-box"><b>КВ · ${r.link.ionosphere.state.night?'Ночь':'День'}</b><p>Путь: ${r.link.ionosphere.dominant==='ground'?'земная волна':r.link.ionosphere.layer+' · скачков '+r.link.ionosphere.hops}. Земная: ${r.link.ionosphere.groundDbm.toFixed(1)} dBm · ионосферная: ${Number.isFinite(r.link.ionosphere.skyDbm)?r.link.ionosphere.skyDbm.toFixed(1)+' dBm':'нет возврата'}.</p><p>${r.link.ionosphere.firstHopKm===null?'Частота выше MUF всех моделируемых лучей':`Начало геометрической зоны возврата: ~${Math.round(r.link.ionosphere.firstHopKm)} км`}. ${r.link.ionosphere.deadZone?'Слабые оба пути: возможная зона молчания.':''}</p><small>Виртуальные E/F-слои, поглощение D, до 3 скачков. Не прогноз ионосферы. Дальние скачки могут лежать за пределами региональной карты.</small></div>`:''}
- <details class="cat-note"><summary>✈ Гражданские аэропорты и самолёты</summary>${AIRPORTS.map(a=>`<div>${esc(a.name)} · ${a.id}${a.joint?' · совместное базирование':''}</div>`).join('')}<p>Маркеры аэропортов видны только в пределах карты Южного Приморья; северные аэропорты — за её границами. Гражданские полёты условные, ускорение ×20, не онлайн-трекинг. Самолётное рассеяние влияет на замер/SDR FM и ТВ, но не на статичную карту покрытия или КВ-ионосферу.</p></details>
- <details class="cat-note"><summary>⚓ Гражданские морские порты</summary>${CIVIL_PORTS.map(p=>`<div>${esc(p.name)}</div>`).join('')}<p>Периодические учебные выходы гражданских судов ×20; не AIS. Военные корабли/базы исключены.</p></details>
  <h3>Передатчики · ${st.stations.length}/${st.maxStations}</h3>${st.stations.map(t=>`<button class="btn btn-small" data-broadcast-select="${t.id}">${esc(t.name)} · ${formatFor(t).label} · ${t.freqMHz} МГц</button>`).join('')}
  <div class="cat-note">ДВ/СВ: условная земная волна; ночью СВ получает дополнительный запас. КВ: земная волна, E/F-возврат и зона молчания, поглощение D днём. FM/ТВ: рельеф, радиовидимость, погода и переотражения. Дальняя зона по всей доступной карте рассчитывается приближённо с шагом 2 км, без глобальных КВ-трасс и точного расчёта почвы/ионосферы. Аналоговые PAL/NTSC/SECAM здесь задают профиль ТВ, а не кодируют изображение.</div>`;
  const el=k=>body.querySelector(`[data-broadcast-${k}]`);
- el('format').onchange=e=>{const f=broadcastFormat(e.target.value);if(s&&!siteFormatAllowed(st.stations,s,f.id)){e.target.value=s.formatId;return toast('Этот стандарт несовместим с общей площадкой','warn');}st.nextFormatId=f.id;if(s){s.formatId=f.id;s.freqMHz=f.service==='tv'?(TV_BANDS.find(b=>b.id===st.broadcastTvBand)||TV_BANDS[2]).frequency:f.freqMHz;}game.recompute();game._tuneBroadcast(s);game.say(`${formatFor(s||{formatId:st.nextFormatId}).label}: параметры передатчика обновлены. Выберите точку замера для оценки приёма.`);};
+ body.querySelectorAll('[data-broadcast-format]').forEach(button=>button.onclick=()=>{const f=broadcastFormat(button.dataset.broadcastFormat);if(s&&!siteFormatAllowed(st.stations,s,f.id)){return toast('Этот стандарт несовместим с общей площадкой','warn');}st.nextFormatId=f.id;if(s){s.formatId=f.id;s.freqMHz=f.service==='tv'?(TV_BANDS.find(b=>b.id===st.broadcastTvBand)||TV_BANDS[2]).frequency:f.freqMHz;}game.recompute();game._tuneBroadcast(s);game.say(`${formatFor(s||{formatId:st.nextFormatId}).label}: параметры передатчика обновлены. Выберите точку замера для оценки приёма.`);});
  if(el('tv-band'))el('tv-band').onchange=e=>{st.broadcastTvBand=e.target.value;if(s)s.freqMHz=TV_BANDS.find(b=>b.id===e.target.value).frequency;game.recompute();game._tuneBroadcast(s);game.say(`${formatFor(s||{formatId:st.nextFormatId}).label}: параметры передатчика обновлены. Выберите точку замера для оценки приёма.`);};
  if(s){el('apply').onclick=()=>{const freq=Number(el('frequency').value),kw=Number(el('power').value),height=Number(el('height').value),azimuth=Number(el('azimuth').value),tilt=Number(el('tilt').value);if(!broadcastFrequencyAllowed(f,freq)||freq<f.min||freq>f.max||!Number.isFinite(kw)||kw<.1||kw>100||!Number.isFinite(height)||height<10||height>600||!Number.isFinite(azimuth)||azimuth<0||azimuth>360||!Number.isFinite(tilt)||tilt< -15||tilt>20)return toast('Проверьте частоту, мощность, высоту и углы: значения вне диапазона','warn'); if(el('elevation')){const e=Number(el('elevation').value);if(!Number.isFinite(e)||e<3||e>89)return toast('Угол КВ: 3–89°','warn');s.hfElevationDeg=e;}if(el('rds')){try{s.rds=normalizeRds({enabled:el('rds').checked,ps:el('ps').value,text:el('rt').value,pi:el('pi').value,pty:el('pty').value});}catch(error){return toast(error.message,'warn');}}if(el('audio'))s.tvAudioSystem=el('audio').value;s.freqMHz=freq;s.powerDbm=60+10*Math.log10(kw);s.mastH=height;s.azimuth=wrap360(azimuth);s.tilt=tilt;s.antennaPattern=el('pattern').value;game.recompute();game._tuneBroadcast(s);game.say(`${formatFor(s||{formatId:st.nextFormatId}).label}: параметры передатчика обновлены. Выберите точку замера для оценки приёма.`);};
  if(el('sound'))el('sound').onclick=()=>{s.tvAudioSystem=el('audio').value;const a=tvAudioSystem(s);game.spectrum.resetView(s.freqMHz+a.offset,.5,s.freqMHz+a.offset);game.spectrum.setBandwidth(a.mode==='AM'?.012:.15);const detector=a.mode==='AM'?'AM':'NFM';game.audio.demodulation=detector;document.getElementById('sdr-demodulation').value=detector;game.setStage('sdr');};
@@ -2878,6 +2932,7 @@ function renderBroadcastTools(game,title,body) {
  body.querySelectorAll('[data-broadcast-select]').forEach(b=>b.onclick=()=>{st.selectedBsId=b.dataset.broadcastSelect;game.renderTools();});
 }
 
+__exports.broadcastFormatCards = broadcastFormatCards;
 __exports.renderBroadcastTools = renderBroadcastTools;
 return __exports;
 });
@@ -8076,7 +8131,7 @@ class StartScreen {
     on('start-primary', () => this.startPath());
     on('start-continue', () => {if(this.game.state&&!this.game.state.finished)this.close();});
     on('start-new-game', () => this.showNewGame());
-    on('start-new-back', () => this.togglePlayMenu(true));
+    on('start-new-back', () => this.backMenu());
     on('start-load-game', () => this.game.openSaves({loadOnly:true}));
     on('start-close-link', () => this.close());
     on('start-levels', () => this.game.openMissions({ canClose: true }));
@@ -8131,6 +8186,7 @@ class StartScreen {
   }
 
   close({ silent = false } = {}) {
+    closeModal();
     if (!this.el) return;
     this.isOpen = false;
     this.hasEntered = true;
@@ -8139,23 +8195,25 @@ class StartScreen {
   }
 
   togglePlayMenu(open) {
-    const panel=document.getElementById('start-play-options');
-    const button=document.getElementById('start-main-play');
-    const show=open??panel.classList.contains('hidden');
-    document.getElementById('start-main-menu').classList.toggle('hidden',show);
-    document.getElementById('start-new-options').classList.add('hidden');
-    panel.classList.toggle('hidden',!show);button.setAttribute('aria-expanded',String(show));
-    if(show){this.render();document.getElementById(this.game.state&&!this.game.state.finished?'start-continue':'start-new-game')?.focus();}else button.focus();
+    if(open===false){closeModal();document.getElementById('start-main-play')?.focus();return;}
+    this.render();
+    openModal({title:'Играть',narrow:true,panelClass:'play-menu-dialog',html:'<div data-play-mount></div>',onMount:back=>{
+      const panel=document.getElementById('start-play-options');
+      panel.classList.remove('hidden');back.querySelector('[data-play-mount]').appendChild(panel);
+      document.getElementById(this.game.state&&!this.game.state.finished?'start-continue':'start-new-game')?.focus();
+    }});
   }
 
   showNewGame(){
+    closeModal();
     document.getElementById('start-play-options').classList.add('hidden');
+    document.getElementById('start-main-menu').classList.add('hidden');
     document.getElementById('start-new-options').classList.remove('hidden');
     this.render();document.getElementById('start-primary')?.focus();
   }
 
   backMenu(){
-    if(!document.getElementById('start-new-options').classList.contains('hidden')){this.togglePlayMenu(true);return;}
+    if(!document.getElementById('start-new-options').classList.contains('hidden')){document.getElementById('start-new-options').classList.add('hidden');document.getElementById('start-main-menu').classList.remove('hidden');this.togglePlayMenu(true);return;}
     if(!document.getElementById('start-play-options').classList.contains('hidden')){this.togglePlayMenu(false);return;}
     this.close();
   }
@@ -8466,7 +8524,7 @@ const __exports = {};
 const { advanceThermal: advanceThermal, thermalOutageIds: thermalOutageIds } = __load("thermal.js");
 const { advanceWeatherDamage: advanceWeatherDamage, powerOutageIds: powerOutageIds } = __load("weather-damage.js");
 const { CIVIL_PORTS: CIVIL_PORTS, buildSeaRoute: buildSeaRoute, shipsAt: shipsAt } = __load("maritime.js");
-const { flightsAt: flightsAt, AIRPORTS: AIRPORTS } = __load("aviation.js");
+const { flightsAt: flightsAt } = __load("aviation.js");
 const { isCellularFormat: isCellularFormat, syncCellularSites: syncCellularSites } = __load("cellular-site.js");
 const { rdsDescription: rdsDescription } = __load("broadcast-site.js");
 const { tvSoundCarrier: tvSoundCarrier } = __load("tv-audio.js");
@@ -8782,6 +8840,19 @@ class Game {
     });
   }
 
+  openGameMenu(){
+    openModal({title:'Меню',narrow:true,panelClass:'game-pause-menu',html:`<nav class="st-main-menu" aria-label="Игровое меню">
+      <button class="btn st-menu-button" data-game-menu="settings">Настройки</button>
+      <button class="btn st-menu-button" data-game-menu="help">Как играть</button>
+      <button class="btn st-menu-button" data-game-menu="career">Профессия</button>
+      <button class="btn st-menu-button" data-game-menu="about">О проекте</button>
+      <button class="btn st-menu-button st-menu-exit" data-game-menu="exit">Выйти в главное меню</button>
+    </nav>`,onMount:back=>{
+      const actions={settings:()=>this.startScreen.openSettings(),help:()=>showHelp(),career:()=>showCareer(),about:()=>showPitch(),exit:()=>this.showStartScreen()};
+      back.querySelectorAll('[data-game-menu]').forEach(b=>b.onclick=()=>actions[b.dataset.gameMenu]());
+    }});
+  }
+
   showStartScreen() {
     this.autoSave();
     if (this.startScreen) this.startScreen.open({ initial: false });
@@ -8854,7 +8925,7 @@ class Game {
       else if (a === 'open-pitch') showPitch();
       else if (a === 'why-colors') showFact('hill');
     }));
-    document.getElementById('game-menu-btn').addEventListener('click', () => this.showStartScreen());
+    document.getElementById('game-menu-btn').addEventListener('click', () => this.openGameMenu());
     document.getElementById('brand-btn').addEventListener('click', () => this.showStartScreen());
     document.getElementById('accent-btn').addEventListener('click', () => {
       this.contrast = this.contrast === 'high' ? 'normal' : 'high';
@@ -8939,7 +9010,7 @@ class Game {
         else if (e.key === 'Escape') { e.preventDefault(); this.startScreen.backMenu(); }
         return;
       }
-      if(e.key==='Escape'&&!isModalOpen()){e.preventDefault();this.showStartScreen();return;}
+      if(e.key==='Escape'&&!isModalOpen()){e.preventDefault();this.openGameMenu();return;}
       if (this.state?.city && !isModalOpen() && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const action = e.code==='Space' || e.key===' ' ? 'pause' : ['+','=','Add'].includes(e.key) ? 'faster' : ['-','−','Subtract'].includes(e.key) ? 'slower' : null;
         if(action) {
@@ -9939,8 +10010,6 @@ class Game {
           <button type="button" class="link-btn" data-city-profile>Профиль луча →</button>
         </div>` : ''}` : `
         <div class="cat-note">Выберите стандарт и нажмите на сушу. На слое «Рельеф» видны высоты сопок. Колесо меняет масштаб, перетаскивание сдвигает карту. Сеть сохраняется автоматически.</div>`}
-      <details class="cat-note"><summary>✈ Гражданская авиация · учебные полёты ×20</summary><p>Кневичи — совместного базирования; только гражданские рейсы. Самолёты: ${st.retro?'Ту-154М, Ил-62М, Ан-24, Ан-2':'Boeing 777, Airbus A330, Boeing 737, DHC-6, Ан-2'}. Маршруты условные, не расписание и не онлайн-трекинг.</p>${AIRPORTS.map(a=>`<div>${escapeHtml(a.name)} · ${a.id}${a.x<CITY_BOUNDS.minX||a.x>CITY_BOUNDS.maxX||a.y<CITY_BOUNDS.minY||a.y>CITY_BOUNDS.maxY?' · за пределами карты':''}</div>`).join('')}<p>Самолётное рассеяние влияет на точечный замер и SDR от 30 МГц до 6 ГГц; статичная карта покрытия не пересчитывается на каждый пролёт.</p></details>
-      <details class="cat-note"><summary>⚓ Гражданские порты · движение ×20</summary>${CIVIL_PORTS.map(p=>`<div>${escapeHtml(p.name)}</div>`).join('')}<p>Учебные периодические выходы торговых и рыболовных судов. Военных баз и кораблей нет. Это не AIS и не навигационные маршруты.</p></details>
       <div class="field-label">Стандарт ${selected ? 'выбранной' : 'новой'} станции</div>
       <div class="fmt-grid city-formats">${fmts.map(id => {
         const f = formatById(id);
@@ -9948,7 +10017,7 @@ class Game {
         return `<button ${locked ? 'disabled' : ''} title="${escapeHtml(f.note)}" class="fmt-card ${current.formatId === id ? 'active' : ''}" data-city-format="${id}"><b>${locked ? '🔒 ' : ''}${escapeHtml(f.label)}</b><small>${locked ? `Этап ${(f.retroStage||0) + 1}/12` : escapeHtml(f.role)}</small></button>`;
       }).join('')}</div>
       ${formatFor(current).omni ? `<div class="cat-note">${escapeHtml(formatFor(current).note)}<br>Смета ТД условная, отдельно от стоимости макростанции.</div>` : ''}
-      ${!st.retro && st.regionStage < 6 ? '<div class="cat-note">🔒 LTE-450 откроется после 6 из 12 этапов.</div>' : ''}
+      ${!st.retro && st.regionStage < 6 ? '<div class="cat-note">🔒 LTE-450 откроется на 6 этапе.</div>' : ''}
       ${selected && modulationOptions(selected.formatId).length ? `<label class="field-label">Цифровая модуляция · ${selected.formatId==='umts2100'?'WCDMA/HSPA':'OFDM'}<select data-city-modulation>${modulationOptions(selected.formatId).map(m=>`<option value="${m}" ${(selected.modulation||'auto')===m?'selected':''}>${m==='auto'?'Авто · адаптация по SINR':m}</option>`).join('')}</select></label><div class="cat-note">Выше порядок — выше скорость, но нужен лучший SINR. Переотражения могут ухудшать приём.</div>`:''}
       <div class="field-label">Высота опоры</div><div class="seg-row">${formatFor(current).omni ? `<button class="seg-btn ${current.mastH === 6 ? 'active' : ''}" data-city-height="6">6 м · точка доступа</button>` : ''}<button class="seg-btn ${current.mastH === 30 ? 'active' : ''}" data-city-height="30">30 м</button><button class="seg-btn ${current.mastH === 40 ? 'active' : ''}" data-city-height="40">${formatFor(current).omni ? '40 м · +$4,000' : '40 м · +$30,000'}</button></div>
       ${selected&&isCellularFormat(selected.formatId)?`<h3>Общая сотовая площадка</h3>${selected.cellularHostId?`<p class="dim">На опоре ${escapeHtml(st.stations.find(s=>s.id===selected.cellularHostId)?.name||'БС')}. Координаты и высота общие, азимут и радиооборудование отдельные.</p>`:`<label class="field-label">Дополнительное оборудование<select data-cellular-guest>${(st.retro?retroFormats(st.retroStage):regionFormats(st.regionStage)).filter(isCellularFormat).map(id=>`<option value="${id}">${escapeHtml(formatById(id).label)}</option>`).join('')}</select></label><button class="btn btn-small" data-cellular-attach>+ На эту опору · без оплаты новой вышки</button><p class="dim">Опора, питание и транспорт оплачены основной БС; добавляются радиооборудование и монтаж. Все модули входят в общий лимит станций.</p>`}`:''}
@@ -10360,7 +10429,7 @@ class Game {
     }
     const tried = cs.tried || new Set();
     body.innerHTML = `
-      <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:7px">${c.symptoms.map(s => `<span class="mini-btn" style="cursor:default">${escapeHtml(s)}</span>`).join('')}</div>
+      <div class="case-symptoms">${c.symptoms.map(s => `<span class="case-symptom">${escapeHtml(s)}</span>`).join('')}</div>
       <div id="batt-case-line"></div>
       <div class="subhead">1 · Осмотр прибором</div>
       <div class="action-grid">${toolsHtml}</div>

@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 test('transport is live, regular dialogs pause, and shortcut blocking remains independent',async()=>{
  const previous=globalThis.document;let child=null;
  const root={get firstElementChild(){return child;},set innerHTML(value){child=null;},appendChild(value){child=value;},querySelector(){return child&&child.dataset.livePanel!=='true'?child:null;}};
- globalThis.document={addEventListener(){},getElementById(){return root;},createElement(){return {dataset:{},addEventListener(){},querySelectorAll(){return [];}};}};
+ globalThis.document={addEventListener(){},getElementById(id){return id==='modal-root'?root:null;},createElement(){return {dataset:{},addEventListener(){},querySelectorAll(){return [];}};}};
  try{
  const {openModal,closeModal,isModalOpen,doesModalPauseGame}=await import('../src/ui.js');
  openModal({title:'Regular'});assert.ok(isModalOpen());assert.ok(doesModalPauseGame());
@@ -43,7 +43,7 @@ test('Play submenu has five reference entries, isolated mode selector and load-o
  const js=readFileSync(new URL('../src/start-screen.js',import.meta.url),'utf8');
  assert.ok(js.includes('this.game.openSaves({loadOnly:true})'));
  assert.ok(js.includes('cont.disabled=!st||!!st.finished'));
- assert.ok(js.includes("document.getElementById('start-main-menu').classList.toggle('hidden',show)"));
+ assert.ok(js.includes("panelClass:'play-menu-dialog'"));
 });
 test('in-game hamburger opens shared menu; settings controls are preserved across modal replacement',()=>{
  const html=readFileSync(new URL('../template.html',import.meta.url),'utf8');
@@ -52,8 +52,41 @@ test('in-game hamburger opens shared menu; settings controls are preserved acros
  const start=readFileSync(new URL('../src/start-screen.js',import.meta.url),'utf8');
  assert.match(html,/id="game-menu-btn"/);
  assert.match(html,/id="game-settings-home" class="hidden"/);
- assert.ok(game.includes("getElementById('game-menu-btn').addEventListener('click', () => this.showStartScreen())"));
- assert.ok(game.includes("if(e.key==='Escape'&&!isModalOpen()){e.preventDefault();this.showStartScreen();return;}"));
+ assert.ok(game.includes("getElementById('game-menu-btn').addEventListener('click', () => this.openGameMenu())"));
+ assert.ok(game.includes("if(e.key==='Escape'&&!isModalOpen()){e.preventDefault();this.openGameMenu();return;}"));
  assert.ok(ui.includes('if(controls&&home)home.appendChild(controls)'));
  assert.ok(start.includes("back.querySelector('[data-game-settings-mount]').appendChild(controls)"));
+});
+
+test('no redundant title shortcuts; in-game menu has settings, help and exit without levels',()=>{
+ const html=readFileSync(new URL('../template.html',import.meta.url),'utf8');
+ for(const id of ['start-sound','start-crt'])assert.ok(!html.includes(`id="${id}"`));
+ assert.ok(html.includes('id="start-close-link"'));assert.ok(!html.includes('class="menu-items"'));
+ const game=readFileSync(new URL('../src/game.js',import.meta.url),'utf8');
+ const menu=game.slice(game.indexOf('  openGameMenu(){'),game.indexOf('  showStartScreen()'));
+ assert.deepEqual([...menu.matchAll(/data-game-menu="([^"]+)"/g)].map(m=>m[1]),['settings','help','career','about','exit']);
+});
+test('broadcast cards cover every standard exactly once in service/analog-digital groups',async()=>{
+ const {BROADCAST_FORMATS}=await import('../src/broadcast.js');
+ const source=readFileSync(new URL('../src/broadcast-ui.js',import.meta.url),'utf8');
+ const fn=source.slice(source.indexOf('export function broadcastFormatCards'),source.indexOf('export function renderBroadcastTools')).replace('export ','');
+ const render=new Function('BROADCAST_FORMATS','esc',fn+';return broadcastFormatCards;')(BROADCAST_FORMATS,s=>s);
+ for(const format of BROADCAST_FORMATS){
+  const html=render(format.id);
+  const ids=[...html.matchAll(/data-broadcast-format="([^"]+)"/g)].map(m=>m[1]);
+  assert.deepEqual([...ids].sort(),BROADCAST_FORMATS.map(b=>b.id).sort());
+  assert.equal((html.match(/aria-pressed="true"/g)||[]).length,1);
+  assert.equal((html.match(/<h4>Аналог<\/h4>/g)||[]).length,2);
+  assert.equal((html.match(/<h4>Цифра<\/h4>/g)||[]).length,2);
+  assert.match(html,/<summary>Телевидение<\/summary>/);assert.match(html,/<summary>Радио<\/summary>/);
+ }
+});
+test('title age label and traffic info blocks removed, receiver controls remain available',()=>{
+ const html=readFileSync(new URL('../template.html',import.meta.url),'utf8');
+ assert.ok(!html.includes('9–11 КЛАССЫ'));
+ const game=readFileSync(new URL('../src/game.js',import.meta.url),'utf8');
+ assert.ok(!game.includes('Гражданская авиация · учебные полёты'));
+ assert.ok(!game.includes('Гражданские порты · движение'));
+ assert.ok(game.includes('flightsAt('));assert.ok(game.includes('shipsAt('));
+ for(const id of ['sdr-bandwidth','sdr-span','sdr-demodulation','sdr-audio-btn','tune-left','tune-right'])assert.ok(html.includes(`id="${id}"`));
 });
