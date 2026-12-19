@@ -1083,9 +1083,9 @@ body.crt-enabled .app { filter:url(#crt-refraction); }
 }
 .start-screen .start-waterfall {
   opacity:.95;
-  filter:contrast(1.65) brightness(1.2);
-  -webkit-mask-image:linear-gradient(to bottom,#000 0%,rgba(0,0,0,.65) 25%,transparent 56%);
-  mask-image:linear-gradient(to bottom,#000 0%,rgba(0,0,0,.65) 25%,transparent 56%);
+  filter:contrast(1.15) brightness(1.35);
+  -webkit-mask-image:linear-gradient(to bottom,#000 0%,#000 25%,rgba(0,0,0,.7) 40%,transparent 58%);
+  mask-image:linear-gradient(to bottom,#000 0%,#000 25%,rgba(0,0,0,.7) 40%,transparent 58%);
 }
 .start-screen .start-foreground {
   filter:brightness(.78) saturate(.8) blur(1.2px);
