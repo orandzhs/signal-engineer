@@ -20,7 +20,7 @@ view.panBy(25, -30);
 p = view.toScreen(2, 2);
 assert.ok(Math.abs(p.x - before.x - 25) < 1e-9 && Math.abs(p.y - before.y + 30) < 1e-9);
 view.showCity();
-assert.equal(view.zoom, 0.025);
+assert.ok(view.zoom > 0 && view.zoom < 0.015);
 const outside = view.toScreen(-5, -5);
 assert.equal(view.pick(outside.x, outside.y, {}).type, 'city');
 view.resetView();

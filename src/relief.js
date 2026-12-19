@@ -1,7 +1,9 @@
+import {CONTEXT_DEM,contextElevationGrid} from './context-elevation.js';
+import {cityCoord} from './region-geography.js';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Regional relief uses exactly the height samples used by the radio model.
 import { DEM } from './city-elevation-data.js';
-import { CITY_BOUNDS } from './city.js';
+import { DEM_BOUNDS } from './city.js';
 import { clamp } from './utils.js';
 
 // Northwest illumination; exaggeration affects shading, never the RF path.
@@ -76,11 +78,30 @@ export class ReliefLayer {
   constructor(terrain) {
     this.elev = terrain.elev;
     this.shade = hillshade(this.elev);
+    const {nx,ny}=CONTEXT_DEM,g=contextElevationGrid();
+    this.contextShade=document.createElement('canvas');this.contextShade.width=nx;this.contextShade.height=ny;
+    const ctx=this.contextShade.getContext('2d'),img=ctx.createImageData(nx,ny);
+    for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+      const k=j*nx+i,h=g[k];
+      const dx=(g[j*nx+Math.min(nx-1,i+1)]-g[j*nx+Math.max(0,i-1)])/13550;
+      const dy=(g[Math.min(ny-1,j+1)*nx+i]-g[Math.max(0,j-1)*nx+i])/18517;
+      const light=(.66+2*dx+1.8*dy)/Math.sqrt(1+dx*dx+dy*dy);
+      const tone=clamp(35+1.7*Math.sqrt(h)+90*(light-.66),25,140);
+      img.data.set([tone-5,tone+4,tone+1,255],k*4);
+    }
+    ctx.putImageData(img,0,0);
+  }
+
+  drawContext(ctx){
+    const {west,north,nx,ny,stepDeg}=CONTEXT_DEM;
+    const nw=cityCoord(west-stepDeg/2,north+stepDeg/2),se=cityCoord(west+(nx-.5)*stepDeg,north-(ny-.5)*stepDeg);
+    ctx.save();ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+    ctx.drawImage(this.contextShade,nw.x,nw.y,se.x-nw.x,se.y-nw.y);ctx.restore();
   }
 
   // The caller has already applied the map transform and shore clip.
   draw(ctx, view, detail) {
-    const { minX, minY } = CITY_BOUNDS, { nx, ny, step } = DEM;
+    const { minX, minY } = DEM_BOUNDS, { nx, ny, step } = DEM;
     const { w, h } = view.viewport, s = view.box.s;
     ctx.save();
     ctx.translate(minX, minY);
@@ -116,7 +137,7 @@ export class ReliefLayer {
     ctx.font = '600 11px monospace'; ctx.textAlign = 'left';
     ctx.fillStyle = '#d2dee4'; ctx.strokeStyle = '#192226'; ctx.lineWidth = 3;
     for (const peak of peaks) {
-      const p = view.toScreen(CITY_BOUNDS.minX + peak.x * DEM.step, CITY_BOUNDS.minY + peak.y * DEM.step);
+      const p = view.toScreen(DEM_BOUNDS.minX + peak.x * DEM.step, DEM_BOUNDS.minY + peak.y * DEM.step);
       if (p.x < 16 || p.y < (w < 860 ? 106 : 76) || p.x > w - 66 || p.y > h - 66) continue;
       if (occupied.some(q => Math.abs(q.x - p.x) < 150 && Math.abs(q.y - p.y) < 90)) continue;
       const text = `▲ ${peak.h} м`;

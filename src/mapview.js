@@ -1,3 +1,5 @@
+import {CONTEXT_RF} from './context-rf.js';
+import {CONTEXT_BOUNDS,REGION_CONTEXT,PRIMORYE_GEOMETRY,polygonsOf,isPrimorye,contextRegionAt} from './region-geography.js';
 import {CIVIL_PORTS} from './maritime.js';
 import {AIRPORTS} from './aviation.js';
 import {CONNECTIONS,terminalModel} from './infrastructure.js';
@@ -141,8 +143,10 @@ export class MapView {
   }
 
   showCity() {
-    this.zoom = 0.025;
-    this.center = { x: 8, y: -16 };
+    this.center = {x:(CONTEXT_BOUNDS.minX+CONTEXT_BOUNDS.maxX)/2,y:(CONTEXT_BOUNDS.minY+CONTEXT_BOUNDS.maxY)/2};
+    const v=this.viewport||{w:1000,h:600};
+    const unit=Math.min((v.w-28)/WORLD.w,(v.h-56)/WORLD.h);
+    this.zoom=.92*Math.min((v.w-28)/(CONTEXT_BOUNDS.maxX-CONTEXT_BOUNDS.minX),(v.h-90)/(CONTEXT_BOUNDS.maxY-CONTEXT_BOUNDS.minY))/unit;
     if (this.viewport) this.layout(this.viewport.w, this.viewport.h);
   }
 
@@ -169,7 +173,8 @@ export class MapView {
       }
       return path;
     };
-    this.cityLandPath = pathFor(CITY_LAND.flat(), true);
+    this.cityLandPath = pathFor(polygonsOf(PRIMORYE_GEOMETRY).flat(), true);
+    this.contextPaths=REGION_CONTEXT.filter(r=>r.id!=='Primorsky Krai').map(r=>({...r,path:pathFor(polygonsOf(r.geometry).flat(),true)}));
     this.cityRoadPath = pathFor([...CITY_ROADS, ...(this.extraStreets || [])]);
     this.regionRoadPath = pathFor(REGION_ROADS);
   }
@@ -188,7 +193,15 @@ export class MapView {
       bg.scale(this.cityBase.width / w, this.cityBase.height / h);
       bg.fillStyle = '#101c27'; bg.fillRect(0, 0, w, h);
       bg.translate(x, y); bg.scale(s, s);
+      for(const region of this.contextPaths){
+        bg.fillStyle='#343332';bg.fill(region.path,'evenodd');
+        bg.save();bg.clip(region.path,'evenodd');this.relief.drawContext(bg);bg.restore();
+        bg.strokeStyle='#817363';bg.lineWidth=1/s;bg.setLineDash([5/s,4/s]);bg.stroke(region.path);
+      }
+      bg.setLineDash([]);
+      bg.fillStyle='#424943';bg.fill(this.cityLandPath,'evenodd');
       bg.save(); bg.clip(this.cityLandPath, 'evenodd');
+      this.relief.drawContext(bg);
       this.relief.draw(bg, this, detail);
       bg.restore();
       bg.strokeStyle = '#718688'; bg.lineWidth = 1 / s; bg.stroke(this.cityLandPath);
@@ -203,6 +216,12 @@ export class MapView {
     ctx.drawImage(this.cityBase, 0, 0, w, h);
     if (!detail && state.evalRes?.stations.length) this._drawCityHeat(ctx, state.mapEval||state.evalRes, state.overlay);
     ctx.save();
+    const regionLabels=[['КИТАЙ',130.2,45.6],['КНДР',130.1,42.05],['ХАБАРОВСКИЙ КРАЙ',136,48.7],['САХАЛИН',142.45,47],['ПРИМОРСКИЙ КРАЙ',135.9,46.1]];
+    if(this.zoom<.12)for(const [name,lon,lat] of regionLabels){
+      const p=this.cityPoint(lon,lat);ctx.font='bold 12px sans-serif';ctx.textAlign='center';
+      ctx.strokeStyle='#282828';ctx.lineWidth=3;ctx.fillStyle='#bdae93';
+      ctx.strokeText(name,p.x,p.y);ctx.fillText(name,p.x,p.y);
+    }
     const labels = [
       ['УССУРИЙСК', 131.951, 43.797], ['НАХОДКА', 132.893, 42.823], ['ХАСАН', 130.638, 42.431],
       ['ВЛАДИВОСТОК', 131.885, 43.115], ['ПЕРВАЯ РЕЧКА', 131.91, 43.13],
@@ -218,6 +237,11 @@ export class MapView {
       ['АРТЁМ', 132.189, 43.355], ['БОЛЬШОЙ КАМЕНЬ', 132.354, 43.112],
       ['ФОКИНО', 132.41, 42.973], ['СЛАВЯНКА', 131.385, 42.862],
       ['ТРУДОВОЕ', 132.083, 43.303], ['ТАВРИЧАНКА', 131.865, 43.326],
+      ['ДАЛЬНЕРЕЧЕНСК',133.737,45.931],['ЛЕСОЗАВОДСК',133.418,45.478],
+      ['ДАЛЬНЕГОРСК',135.616,44.557],['ТЕРНЕЙ',136.609,45.05],
+      ['ПЛАСТУН',136.293,44.76],['ЛУЧЕГОРСК',134.727,46.476],['СВЕТЛАЯ',138.326,46.543],
+      ['КАВАЛЕРОВО',135.056,44.274],['АРСЕНЬЕВ',133.269,44.162],
+
     ];
     const occupied = state.stations.map(bs => this.toScreen(bs.x, bs.y));
     const selected = state.stations.find(s => s.id === state.selectedBsId);
@@ -225,7 +249,7 @@ export class MapView {
     if (state.measurePoint) occupied.push(this.toScreen(state.measurePoint.x, state.measurePoint.y));
     ctx.textAlign = 'center'; ctx.lineJoin = 'round';
     for (let i = 0; i < labels.length; i++) {
-      if (this.zoom < 0.06 && i >= 4) break;
+      if (this.zoom < 0.06 && i >= 4 && !['ДАЛЬНЕРЕЧЕНСК','ЛЕСОЗАВОДСК','ДАЛЬНЕГОРСК','ТЕРНЕЙ','ЛУЧЕГОРСК','СВЕТЛАЯ'].includes(labels[i][0])) continue;
       const [label, lon, lat] = labels[i];
       const p = this.cityPoint(lon, lat);
       if (p.x < -100 || p.x > w + 100 || p.y < -20 || p.y > h + 20) continue;
@@ -257,8 +281,18 @@ export class MapView {
     }
     ctx.save();
     ctx.translate(this.box.x, this.box.y); ctx.scale(this.box.s, this.box.s);
-    ctx.clip(this.cityLandPath, 'evenodd');
     ctx.imageSmoothingEnabled = true;
+    if(ev.contextGrid){
+      if(!this.contextHeat)this.contextHeat=document.createElement('canvas');
+      if(this.contextHeatKey!==`${ev.stamp}:${overlay}`){
+        this.contextHeatKey=`${ev.stamp}:${overlay}`;
+        this.contextHeat.width=CONTEXT_RF.nx;this.contextHeat.height=CONTEXT_RF.ny;
+        const cc=this.contextHeat.getContext('2d'),im=cc.createImageData(CONTEXT_RF.nx,CONTEXT_RF.ny);
+        for(const idx of ev.contextIndices){const col=regionalHeatColor(ev.contextGrid[idx],overlay);if(col)im.data.set(col,idx*4);}
+        cc.putImageData(im,0,0);
+      }
+      ctx.drawImage(this.contextHeat,CONTEXT_RF.minX,CONTEXT_RF.minY,CONTEXT_RF.nx*CONTEXT_RF.step,CONTEXT_RF.ny*CONTEXT_RF.step);
+    }
     ctx.drawImage(this.cityHeat, CITY_BOUNDS.minX, CITY_BOUNDS.minY, CITY_NX * CITY_STEP, CITY_NY * CITY_STEP);
     ctx.restore();
   }
@@ -347,7 +381,7 @@ export class MapView {
     }
 
     // Telephone lines are wired connections, not radio coverage.
-    if (state.retro && state.telephoneLines) {
+    if ((state.retro||state.fullSandbox) && state.telephoneLines) {
       const origin = this.toScreen(CORE.x, CORE.y);
       ctx.save(); ctx.strokeStyle = '#e7bb72'; ctx.lineWidth = 2; ctx.setLineDash([5, 3]);
       for (const id of state.telephoneLines) {
@@ -620,7 +654,7 @@ export class MapView {
     if(state.mapBand && state.mapBand!=='all')state={...state,stations:state.stations.filter(s=>String(formatFor(s).freqMHz)===String(state.mapBand))};
     const { w, h } = this.viewport;
     ctx.save();
-    if (state.retro) {
+    if (state.retro||state.fullSandbox) {
       this.phoneGeometry ??= new WeakMap();
       for (const r of [...(state.telephoneRoutes || []), ...(state.phoneDraft ? [{points:state.phoneDraft,draft:true}] : [])]) {
         let cached = this.phoneGeometry.get(r.points);
@@ -644,16 +678,50 @@ export class MapView {
         const a=all.find(n=>n.id===l.from),b=all.find(n=>n.id===l.to);
         const pts=l.type==='fiber'?l.points:a&&b?[a,b]:[];
         const status=state.infrastructureStatus?.links.find(x=>x.id===l.id)?.status;
-        ctx.beginPath();pts.forEach((pt,j)=>{const p=this.toScreen(pt.x,pt.y);if(j)ctx.lineTo(p.x,p.y);else ctx.moveTo(p.x,p.y);});
-        ctx.strokeStyle=l===state.infraDraft?'#fff':status?.ok?(l.type==='fiber'?'#c094ef':'#77cef0'):'#e78f85';ctx.lineWidth=2;ctx.setLineDash(l.type==='rrl'?[7,4]:[]);ctx.stroke();ctx.setLineDash([]);
+        const draft=l===state.infraDraft;
+        ctx.save();
+        if(l.type==='fiber'){
+          this.fiberGeometry??=new WeakMap();
+          let geometry=this.fiberGeometry.get(pts);
+          if(!geometry||geometry.n!==pts.length||geometry.last!==pts.at(-1)){
+            geometry={n:pts.length,last:pts.at(-1),...routeStats(pts)};this.fiberGeometry.set(pts,geometry);
+          }
+          ctx.lineWidth=draft?3:3.2;ctx.setLineDash(draft?[7,4]:[]);
+          for(const section of geometry.sections){
+            const u=this.toScreen(section.a.x,section.a.y),v=this.toScreen(section.b.x,section.b.y);
+            ctx.strokeStyle=status&&!status.ok?'#fb4934':section.water?'#71d6ee':'#edc77d';
+            ctx.beginPath();ctx.moveTo(u.x,u.y);ctx.lineTo(v.x,v.y);ctx.stroke();
+          }
+          ctx.setLineDash([]);
+          for(const point of pts){const p=this.toScreen(point.x,point.y);ctx.fillStyle='#edc77d';ctx.strokeStyle='#282828';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(p.x,p.y,draft?4:3,0,Math.PI*2);ctx.fill();ctx.stroke();}
+          const last=pts.at(-1);
+          if(last){const p=this.toScreen(last.x,last.y);drawPill(ctx,p.x,p.y-18,`${draft?'Проект оптики':'Оптика'} · ${geometry.km.toFixed(2)} км${geometry.waterKm>.01?` · вода ${geometry.waterKm.toFixed(2)} км`:''}`,'#edc77d');}
+          if(draft&&last&&b){
+            const hover=this.hover;
+            const cursor=hover&&Number.isFinite(hover.wx)?{x:hover.wx,y:hover.wy}:null;
+            const start=this.toScreen(last.x,last.y),end=this.toScreen(b.x,b.y),preview=cursor?this.toScreen(cursor.x,cursor.y):end;
+            ctx.strokeStyle='#fabd2f';ctx.lineWidth=2;ctx.setLineDash([5,4]);
+            ctx.beginPath();ctx.moveTo(start.x,start.y);ctx.lineTo(preview.x,preview.y);ctx.stroke();
+            if(cursor){ctx.strokeStyle='rgba(237,199,125,.5)';ctx.beginPath();ctx.moveTo(preview.x,preview.y);ctx.lineTo(end.x,end.y);ctx.stroke();}
+            ctx.setLineDash([]);ctx.strokeStyle='#fabd2f';ctx.lineWidth=2;
+            ctx.beginPath();ctx.arc(end.x,end.y,11,0,Math.PI*2);ctx.stroke();
+            drawPill(ctx,end.x,end.y-24,`✓ ${b.name||b.id} · завершить`,'#fabd2f');
+            const total=geometry.km+(cursor?Math.hypot(cursor.x-last.x,cursor.y-last.y)+Math.hypot(b.x-cursor.x,b.y-cursor.y):Math.hypot(b.x-last.x,b.y-last.y));
+            drawPill(ctx,preview.x,preview.y+22,`До узла · всего ≈ ${total.toFixed(2)} км`,'#fabd2f');
+          }
+        }else{
+          ctx.beginPath();pts.forEach((pt,j)=>{const p=this.toScreen(pt.x,pt.y);if(j)ctx.lineTo(p.x,p.y);else ctx.moveTo(p.x,p.y);});
+          ctx.strokeStyle=status?.ok?'#77cef0':'#e78f85';ctx.lineWidth=2;ctx.setLineDash([7,4]);ctx.stroke();
+        }
+        ctx.restore();
       }
-      for(const t of [...infrastructure.houses,...(state.retro?infrastructure.terminals:[])]) {
+      for(const t of [...infrastructure.houses,...((state.retro||state.fullSandbox)?infrastructure.terminals:[])]) {
         const p=this.toScreen(t.x,t.y);if(p.x<0||p.x>w||p.y<0||p.y>h)continue;
         ctx.fillStyle=t.model?'#f3cf82':'#bda0e2';ctx.fillRect(p.x-4,p.y-4,8,8);
         if(this.zoom>=1.5){ctx.font='10px sans-serif';ctx.fillText(t.model?`${terminalModel(t.model)?.name||t.model} · ${CONNECTIONS[t.connection]||t.connection}`:t.name,p.x+7,p.y+3);}
       }
       const core=this.toScreen(REGION_PHONE_ENDPOINTS[0].x,REGION_PHONE_ENDPOINTS[0].y);
-      if(infrastructure.links.length){ctx.fillStyle='#b4e3cf';ctx.fillRect(core.x-6,core.y-6,12,12);}
+      if(infrastructure.links.length||state.infraDraft){ctx.fillStyle='#b4e3cf';ctx.fillRect(core.x-6,core.y-6,12,12);}
     }
     const selected = state.stations.find(s => s.id === state.selectedBsId);
     if (selected && formatFor(selected).omni && !formatFor(selected).broadcast) {
@@ -745,7 +813,7 @@ export class MapView {
     ctx.beginPath(); ctx.moveTo(15, y - 9); ctx.lineTo(12, y - 2); ctx.lineTo(18, y - 2); ctx.fill();
     ctx.fillText(km < 1 ? `${1000 * km} м` : `${km} км`, 42 + len, y - 3);
     const terrain = state.overlay === 'terrain' || !state.stations.length;
-    const label = terrain ? (this.relief.interval ? `Горизонтали · ${this.relief.interval} м` : 'Высоты · SRTM') : state.overlay === 'quality' ? 'SINR · дБ' : 'Запас · дБ';
+    const label = terrain ? (this.relief.interval ? `Горизонтали · ${this.relief.interval} м` : 'Рельеф · SRTM / ETOPO') : state.overlay === 'quality' ? 'SINR · дБ' : 'Запас · дБ';
     const width = terrain ? ctx.measureText(label).width + 18 : 174;
     if (w > len + width + 110) {
       const x = w - width - 8;
@@ -760,7 +828,7 @@ export class MapView {
       }
     }
     ctx.font = '10px sans-serif'; ctx.fillStyle = '#c1ccc8'; ctx.strokeStyle = '#142026'; ctx.lineWidth = 2;
-    const credit = '© OpenStreetMap · ODbL  /  Natural Earth  /  NASA SRTM';
+    const credit = w>700?'© OpenStreetMap · ODbL / Natural Earth / SRTM · 125 м / ETOPO · 10′':'© OSM · ODbL / Natural Earth / SRTM / ETOPO';
     ctx.strokeText(credit, 10, h - 6, w - 20); ctx.fillText(credit, 10, h - 6, w - 20);
     ctx.restore();
   }
@@ -812,12 +880,14 @@ export class MapView {
     };
     if (state.city && hit.type === 'ground') {
       const { wx: x, wy: y } = hit;
-      if (x < CITY_BOUNDS.minX || x > CITY_BOUNDS.maxX || y < CITY_BOUNDS.minY || y > CITY_BOUNDS.maxY) {
-        return { title: 'За пределами региона', lines: ['Вернитесь к карте Южного Приморья.'] };
+      if(!isPrimorye(x,y)){
+        const region=contextRegionAt(x,y);
+        return {title:region?.name||'За пределами Приморского края',lines:['Строительство БС разрешено только в Приморском крае.','Эта территория доступна для просмотра и замеров.']};
       }
       const geo = cityGeo(x, y);
       const water = t.isWater(x, y);
       const lines = [`${geo.lat.toFixed(4)}° с. ш. · ${geo.lon.toFixed(4)}° в. д.`];
+      lines.push(`Рельеф: ${t.elevationSource(x,y)}${t.hasDetailedElevation(x,y)?'':' · обобщённые реальные высоты'}`);
       if (state.stations.length) {
         const r = t.measureAt(state.stations, { x, y }, state.env);
         if (r.link && r.rsrp > -140) {
@@ -827,7 +897,7 @@ export class MapView {
         } else lines.push('Нет устойчивого сигнала');
       }
       lines.push(state.mapTool === 'measure' ? 'Клик — замерить сигнал' : water ? 'Опору можно поставить только на суше.' : 'Клик — поставить станцию');
-      return { title: water ? 'Акватория · 0 м' : `Высота · ${Math.round(t.height(x, y))} м над уровнем моря`, lines };
+      return { title: water ? 'Акватория · 0 м' : !t.hasElevation(x,y)?'Приморский край · нет данных высот':`Высота · ${Math.round(t.height(x, y))} м над уровнем моря`, lines };
     }
     if (state.city && hit.type === 'station') {
       const bs = hit.station;

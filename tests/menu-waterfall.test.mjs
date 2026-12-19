@@ -10,3 +10,10 @@ test('menu waterfall seeds history and streams from one continuous local clock',
  assert.ok(!source.includes('fill ? row * 0.'));
  assert.ok(!source.includes('this.rowIndex++ % 30'));
 });
+
+test('backdrop uses higher resolution samples and high-quality scaling',()=>{
+ const source=readFileSync(new URL('../src/start-screen.js',import.meta.url),'utf8');
+ assert.ok(source.includes('this.bw = 768; this.bh = 240;'));
+ assert.ok(source.includes("ctx.imageSmoothingQuality = 'high'"));
+ assert.ok(source.includes('c.w * sampleScale'));
+});

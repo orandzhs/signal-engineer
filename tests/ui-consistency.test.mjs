@@ -19,7 +19,7 @@ test('CRT refraction is optional and restrained; regional controls share trainin
  const game=readFileSync(new URL('../src/game.js',import.meta.url),'utf8');
  assert.match(css,/body\.crt-enabled \.app\s*\{ filter:url\(#crt-refraction\)/);
  assert.match(html,/<feDisplacementMap[^>]*scale="7"/);
- assert.match(css,/--control-bg:#191c20/);
+ assert.match(css,/--control-bg:#282828/);
  assert.ok(game.includes('const blocked = doesModalPauseGame() || st.finished || startOpen || document.hidden;'));
  assert.ok(game.includes('paused:paused||isModalOpen()'));
 });

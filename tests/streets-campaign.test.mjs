@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { REGION_STAGES, REGION_MAX_STATIONS, regionFunding, regionGoalDone } from '../src/city.js';
+import { cityCoord, REGION_STAGES, REGION_MAX_STATIONS, regionFunding, regionGoalDone } from '../src/city.js';
 import { STREET_TOWNS, normalizeStreets, streetQuery } from '../src/streets.js';
 assert.equal(REGION_STAGES.length,12);
 assert.deepEqual(REGION_STAGES.filter(s=>s.type==='coverage').map(s=>s.coverage),[1,5,10,15,20,25,30,35,40]);
@@ -29,7 +29,7 @@ console.log('Campaign percentage boundaries, rollout budget and OSM normalizatio
 // flags must not silently complete the new 40% campaign.
 globalThis.document = {addEventListener(){}};
 const { Game } = await import('../src/game.js');
-let saved = {stage:11,complete:true,stations:Array.from({length:60},(_,i)=>({x:i,y:0,mastH:30,formatId:'lte800'}))};
+let saved = {stage:11,complete:true,stations:Array.from({length:60},(_,i)=>({...cityCoord(131.951+i*.0001,43.797),mastH:30,formatId:'lte800'}))};
 globalThis.localStorage = {getItem(){return JSON.stringify(saved);}};
 const game = {state:{retro:false,stations:[]},terrain:{isWater(){return false;}},makeStation(x,y,opts){return {id:`s${this.state.stations.length}`,x,y,...opts};}};
 Game.prototype._loadCityStations.call(game);

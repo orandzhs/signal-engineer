@@ -364,7 +364,7 @@ export class SpectrumEngine {
     // Independent clock per view: mini + large canvases no longer steal dt from each other.
     const dt = v.lastT ? clamp(now - v.lastT, 0, 0.1) : 1 / 60;
     v.lastT = now;
-    const accent = '#e8edf2';
+    const accent = opts.accent || '#fe8019';
     const left = large ? 42 : 30, right = large ? 14 : 8, top = large ? (w < 680 ? 74 : 44) : 10;
     const fftH = Math.round((h - top) * (large ? 0.46 : 0.80));
     const splitY = top + fftH + (large ? 18 : 13);

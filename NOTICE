@@ -162,3 +162,25 @@ https://victoria-online.ru/org/ports/rus/zarubino.htm
 Civil role of Zarubino:
 http://pma.ru/filialyi/filial-fgbu-administratsiya-morskih-portov-primorskogo-kraya-i-vostochnoy-arktiki-v-morskom-portu-zarubino/obschaya-informatsiya/
 No third-party text, imagery, vessel tracks or schedules are reproduced.
+
+Expanded Primorye administrative outline and neighbouring Russian regions:
+GIS-Lab / OpenStreetMap, distributed by codeforgermany/click_that_hood,
+public/data/russia.geojson (blob de86e5bdcb051d47079fe353122e70d2912c44fe).
+Metadata identifies GIS-Lab/OpenStreetMap as the source. © OpenStreetMap
+contributors, ODbL 1.0; derived clipped/simplified geometry is in
+src/region-context-data.js. These generalized boundaries are not cadastral.
+China and DPRK context: Natural Earth 1:50m Admin 0 Countries, public domain,
+https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_50m_admin_0_countries.geojson
+(blob 9d99f26dc470fcdbd08b062c813005acbdf73ccb).
+Reproduction: tools/pack-region-context.py with the two local GeoJSON inputs.
+
+Context elevation: real ETOPO land elevations at 10 arc-minute spacing,
+distributed by PyVista / vtk-data as
+Data/EarthModels/ETOPO_10min_Ice_only-land.vtp, Git blob
+ ebbdb119d83acb106654096e813cbfa522a4679c
+https://github.com/pyvista/vtk-data/blob/master/Data/EarthModels/ETOPO_10min_Ice_only-land.vtp
+ETOPO global relief is produced by NOAA / NGDC (now NCEI); US government
+relief data are public domain. The cropped numeric grid is packed in
+src/context-elevation-data.js. Reproduction: tools/pack-context-elevation.py.
+This is real but generalized relief, approximately 13–19 km sample spacing
+at this latitude, not new high-resolution SRTM or a site survey.
