@@ -5,8 +5,8 @@ let winterHumidity=0,summerHumidity=0,winterWet=0,summerWet=0;
 const seen=new Set();
 for(let year=2000;year<2020;year++)for(let month=0;month<12;month++)for(let day=1;day<=28;day++) {
  const t=new Date(year,month,day,6).getTime(),w=weatherAt(t);seen.add(w.kind);
- assert.deepEqual(w,weatherAt(t));assert.deepEqual(w,weatherAt(t+3600000));
- assert.ok(w.humidity>=35&&w.humidity<=99);assert.ok(w.windMs>=0&&w.windMs<=32);
+ assert.deepEqual(w,weatherAt(t));if(!w.severeEvent&&!weatherAt(t+3600000).severeEvent&&!w.solarHeat?.active&&!weatherAt(t+3600000).solarHeat?.active)assert.deepEqual(w,weatherAt(t+3600000));
+ assert.ok(w.humidity>=35&&w.humidity<=99);assert.ok(w.windMs>=0&&w.windMs<=(w.severeEvent?60:32));
  assert.ok(w.precipitation>=0&&w.precipitation<=35);
  if(month===0){winterHumidity+=w.humidity;winterWet+=w.precipitation>0;assert.ok(!['rain','monsoon','storm'].includes(w.kind));}
  if(month===6){summerHumidity+=w.humidity;summerWet+=w.precipitation>0;assert.ok(!['snow','blizzard','wetsnow'].includes(w.kind));}

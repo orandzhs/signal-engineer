@@ -15,12 +15,19 @@ export const STREET_TOWNS = [
   {id:'posyet',name:'Посьет',lon:130.807,lat:42.654,radius:4},
   {id:'khasan',name:'Хасан',lon:130.638,lat:42.431,radius:4},
 ];
-export const STREET_ENDPOINTS = ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+export const STREET_ENDPOINTS = ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'];
 const VERSION=1, DB='efir_osm_streets_v1';
 export function streetQuery(town) {
   const dx=town.radius/81.3,dy=town.radius/111.1;
   const box=[town.lat-dy,town.lon-dx,town.lat+dy,town.lon+dx].map(v=>v.toFixed(6)).join(',');
   return `[out:json][timeout:45];way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service)(_link)?$"](${box});out geom;`;
+}
+// Overpass/proxies may return HTML/XML even with HTTP 200. Never show raw server pages.
+export async function parseStreetResponse(response){
+ if(!response.ok)throw new Error(`Сервер OSM: HTTP ${response.status}`);
+ const text=(await response.text()).replace(/^\uFEFF/,'').trim();
+ if(!text.startsWith('{'))throw new Error('Сервер OSM вернул не JSON (возможны перегрузка или блокировка). Попробуйте позже или через другую сеть.');
+ try{return JSON.parse(text);}catch{throw new Error('Ответ OSM повреждён или обрезан. Повторите загрузку позже.');}
 }
 // Keep only finite, in-window WGS84 polylines; never render API HTML or tags.
 export function normalizeStreets(data,town) {
@@ -75,15 +82,14 @@ export async function downloadTownStreets(town,signal) {
     const timeout=setTimeout(()=>timer.abort(),60000);
     try {
       const response=await fetch(endpoint,{method:'POST',body:new URLSearchParams({data:streetQuery(town)}),signal:timer.signal,credentials:'omit',referrerPolicy:'no-referrer'});
-      if(!response.ok) throw new Error(`Сервер OSM: HTTP ${response.status}`);
-      const lines=normalizeStreets(await response.json(),town);
+      const lines=normalizeStreets(await parseStreetResponse(response),town);
       const record={id:town.id,version:VERSION,capturedAt:new Date().toISOString(),lines};
       // Do not claim offline availability until the transaction has committed.
       await cacheAction('readwrite',store=>store.put(record));
       return record;
     } catch(error) {
       if(signal?.aborted) throw new DOMException('Загрузка отменена','AbortError');
-      last=error;
+      last=error instanceof TypeError?new Error('Нет доступа к серверам OSM. Проверьте интернет, блокировщик запросов или попробуйте другую сеть.'):error.name==='AbortError'?new Error('Сервер OSM не ответил за 60 секунд. Повторите позже.'):error;
     } finally {
       clearTimeout(timeout);signal?.removeEventListener('abort',onAbort);
     }

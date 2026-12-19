@@ -876,3 +876,203 @@ body.crt-enabled::after { content:""; position:fixed; inset:0; z-index:10000; po
 .field-label > select:focus-visible, .field-label > input:focus-visible { outline: 2px solid #b7cbd9; outline-offset: 2px; }
 
 .span-control select { max-width:210px; min-height:30px; background:#11151a; color:#edf0f3; border:1px solid #626974; color-scheme:dark; }
+
+/* Regional extensions use the same graphite controls/cards as training. */
+:root { --control-bg:#191c20; --control-border:#4b5059; }
+:is(.field-label,.span-control,.infra-form,.save-row,.band-filter) :is(input:not([type=checkbox]):not([type=range]),select),
+[data-city-modulation] {
+  box-sizing:border-box; min-height:34px; min-width:0; max-width:100%;
+  border:1px solid var(--control-border); border-radius:6px; padding:6px 8px;
+  background:var(--control-bg); color:#ecf0f5; color-scheme:dark; font:inherit;
+}
+:is(.field-label,.span-control,.infra-form,.save-row,.band-filter) select option { background:#191c20; color:#ecf0f5; }
+:is(.broadcast-tools,.infrastructure-panel) input[type=checkbox] { accent-color:#c4cbd3; width:16px; height:16px; vertical-align:middle; }
+.field-label > :is(select,input) { flex:1 1 120px; }
+.broadcast-tools .field-label, .field-label:has([data-cellular-guest]), .field-label:has([data-city-modulation]) {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:6px; margin:12px 0;
+}
+.broadcast-tools .field-label > :is(input,select),[data-cellular-guest],[data-city-modulation] { width:100%; }
+.broadcast-tools h3 { margin:18px 0 10px; padding-top:12px; border-top:1px solid var(--line); font-size:13px; color:var(--txt); }
+.broadcast-tools :is(small.dim,p.dim) { display:block; font-size:12px; line-height:1.5; margin:8px 0 12px; }
+.broadcast-tools .btn { max-width:100%; white-space:normal; }
+.broadcast-tools .seg-row { display:grid; grid-template-columns:1fr 1fr; gap:7px; }
+[data-cellular-attach], [data-infrastructure] { white-space:normal; line-height:1.4; }
+.city-toolbar { gap:6px; padding:8px; background:#15181c; border-bottom:1px solid var(--line); align-content:start; }
+.city-toolbar .tool-group { border:1px solid #3b3f45; border-radius:7px; background:#1a1c20; gap:3px; padding:3px; }
+.city-toolbar > [data-infrastructure] { border:1px solid #4b5059; background:linear-gradient(#25272b,#1a1b1e); border-radius:7px; }
+.city-toolbar .band-filter { gap:7px; max-width:100%; }
+.city-toolbar .band-filter label { display:flex; align-items:center; gap:6px; }
+.city-toolbar .band-filter [data-band-summary] { color:var(--dim); white-space:normal; }
+.city-toolbar .broadcast-legend { flex-basis:100%; color:var(--dim); font-size:10px; }
+.infrastructure-panel { background:#111316; }
+.infrastructure-panel .modal-body { display:flex; flex-direction:column; gap:12px; padding:14px; font-size:13px; }
+.infra-section { margin:0; border:1px solid #3b3f45; border-radius:7px; background:#17191d; padding:0 12px 12px; }
+.infra-section > summary { cursor:pointer; padding:12px 0; color:#ecf0f5; font-size:13px; font-weight:700; }
+.infra-section:not([open]) { padding-bottom:0; }
+.infra-section > p { font-size:12px; line-height:1.55; margin:6px 0 12px; }
+.infrastructure-panel .infra-form { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; align-items:end; margin:12px 0; }
+.infrastructure-panel .infra-form label { min-width:0; font-size:12px; color:var(--dim); }
+.infrastructure-panel .infra-form :is(select,input[type=number]) { width:100%; font-size:12px; }
+.infrastructure-panel .save-row { display:flex; flex-wrap:wrap; gap:9px 12px; align-items:center; border:1px solid var(--line); border-radius:6px; background:#121417; padding:10px; margin:8px 0; }
+.infrastructure-panel .save-row > :is(b,small) { flex:1 1 100%; overflow-wrap:anywhere; }
+.infrastructure-panel .save-row label { display:grid; gap:5px; flex:1 1 180px; font-size:12px; }
+.infrastructure-panel .save-row select { width:100%; }
+.infrastructure-panel .modal-sub::before { content:'● '; color:var(--ok); }
+@media(max-width:600px) {
+ .infrastructure-panel .infra-form { grid-template-columns:1fr; }
+ .infrastructure-panel .modal-body { padding:10px; }
+ .city-toolbar .band-filter { flex-basis:100%; }
+}
+/* Subtle optical barrel displacement; all interaction stays in the same rendered tree. */
+body.crt-enabled .app { filter:url(#crt-refraction); }
+
+/* Four-entry title menu: arrangement only, retaining the console's visual language. */
+.st-main-menu { display:flex; flex-direction:column; gap:7px; width:min(100%,360px); margin:24px 0 18px; padding:10px; border:1px solid #454a51; border-radius:7px; background:#0f1113; box-shadow:inset 0 1px 0 rgba(255,255,255,.04); }
+.st-main-menu .st-menu-button { width:100%; min-height:44px; border-radius:3px; border-color:#42474b; background:linear-gradient(#303531,#1b1f1d); color:#ecf0ec; font-size:14px; font-weight:700; letter-spacing:.055em; }
+.st-main-menu .st-menu-button:hover:not(:disabled) { background:linear-gradient(#414840,#272d28); border-color:#899387; }
+.st-main-menu .st-menu-button:focus-visible { outline:2px solid #e8edf2; outline-offset:2px; }
+.st-main-menu .st-menu-exit { margin-top:22px; }
+.st-play-options { width:100%; border:1px solid var(--line); border-radius:7px; background:#111416; padding:14px; margin-bottom:14px; }
+.st-play-heading { display:flex; justify-content:space-between; align-items:center; font-size:13px; font-weight:700; }
+.st-play-options .st-actions { margin-top:12px; }
+.st-play-options .st-progress { margin-top:14px; }
+.game-menu-btn { min-width:40px; min-height:36px; font-size:22px; line-height:1; }
+.game-settings-controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 0 14px; }
+.game-settings-controls .ui-size { display:flex; align-items:center; }
+.play-menu-dialog .st-main-menu,.game-pause-menu .st-main-menu { width:100%; margin:0; }
+.play-menu-dialog .modal-body,.game-pause-menu .modal-body { padding:12px; }
+/* Menu styling follows the graphite New Game panel, not the reference game's green. */
+.st-main-menu { background:#101416; border-color:#343c45; border-radius:7px; }
+.st-main-menu .st-menu-button { background:linear-gradient(#20252a,#171b1f); border-color:#3b424a; border-radius:6px; color:#ecf0f5; letter-spacing:0; font-size:13px; }
+.st-main-menu .st-menu-button:hover:not(:disabled) { background:#2a3036; border-color:#7a8592; }
+.st-main-menu .st-menu-button:disabled { opacity:.45; cursor:default; }
+.st-main-menu .st-menu-exit { margin-top:18px; }
+/* Receiver controls stack inside narrow instrument columns without overflowing. */
+.sdr-box { min-width:0; }
+.sdr-tune-row { display:grid; grid-template-columns:30px minmax(0,1fr) 30px; gap:5px; }
+.sdr-tune-row .tune-btn { width:30px; }
+.vfo-freq { font-size:clamp(14px,1.35vw,20px); overflow-wrap:anywhere; }
+.vfo-freq small { display:block; margin-top:3px; }
+.vfo-caption { white-space:normal; line-height:1.35; }
+.sdr-actions { display:grid; grid-template-columns:1fr 1fr; gap:7px; margin-top:9px; }
+.sdr-actions > .span-control { grid-column:1/-1; display:grid; grid-template-columns:minmax(0,1fr); gap:5px; margin:0; }
+.sdr-actions > #snap-signal-btn,.sdr-actions > #mark-peak-btn { grid-column:1/-1; white-space:normal; }
+.sdr-actions input { width:100%; }
+.sdr-rx { min-width:0; padding:10px 0; }
+.sdr-rx .span-control { display:grid; grid-template-columns:1fr; gap:5px; }
+.sdr-rx select { width:100%; min-width:0; font-size:11px; }
+.sdr-rx .rx-btn { width:100%; white-space:normal; margin-top:7px; }
+.sdr-rx-sub,.sdr-verdict { line-height:1.45; overflow-wrap:anywhere; }
+.sdr-foot { flex-wrap:wrap; gap:8px; }
+.sdr-foot > .dim { flex-basis:100%; }
+.signal-card { padding:9px 8px; }
+.meter-line { flex-wrap:wrap; gap:4px; }
+/* Broadcast standards: cellular-style cards, grouped by service and signal type. */
+.broadcast-format-picker { display:grid; gap:10px; margin:14px 0; }
+.broadcast-category { background:#111518; border:1px solid #3b424a; border-radius:7px; padding:10px; min-width:0; }
+.broadcast-category > summary { font-size:13px; font-weight:700; cursor:pointer; color:var(--txt); }
+.broadcast-format-group h4 { margin:12px 0 7px; font-size:11px; color:var(--dim); text-transform:uppercase; letter-spacing:.06em; }
+.broadcast-format-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+.broadcast-format-card { display:flex; flex-direction:column; gap:5px; text-align:left; min-width:0; padding:9px; border:1px solid #3b424a; border-radius:7px; background:#15191c; color:#ecf0f5; cursor:pointer; font:inherit; overflow-wrap:anywhere; }
+.broadcast-format-card b { font-size:12px; }
+.broadcast-format-card small { font-size:10px; color:var(--dim); line-height:1.35; }
+.broadcast-format-card:hover { background:#252b30; border-color:#87929e; }
+.broadcast-format-card.active { border-color:#e8edf2; box-shadow:inset 0 0 0 1px #e8edf2; background:#30373e; }
+.broadcast-format-card:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+
+/* Instrument column: independent rows and intrinsic wrapping at any UI scale. */
+.module-sdr > .module-head { display:grid; grid-template-columns:minmax(0,1fr); gap:5px; }
+.sdr-head-title { display:flex; align-items:center; gap:8px; white-space:nowrap; font-size:clamp(10px,.9vw,12px); }
+.module-sdr #sdr-band-label { display:block; margin:0 0 0 15px; min-width:0; white-space:normal; overflow-wrap:anywhere; line-height:1.4; font-size:11px; }
+.case-symptoms { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; margin-bottom:10px; }
+.case-symptom { display:block; min-width:0; padding:8px 9px; border:1px solid #3b424a; border-radius:6px; background:#191d21; color:#ecf0f5; font-size:12px; line-height:1.5; white-space:normal; overflow-wrap:anywhere; }
+.module-sdr .sdr-bands { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+.module-sdr .sdr-band-chip { display:flex; flex-direction:column; align-items:flex-start; justify-content:center; gap:5px; min-width:0; min-height:54px; padding:8px; }
+.module-sdr .sdr-band-chip :is(.sbc-f,.sbc-g) { min-width:0; max-width:100%; white-space:normal; overflow-wrap:anywhere; line-height:1.35; }
+.module-sdr .sdr-band-chip .sbc-f { display:flex; flex-wrap:wrap; font-size:12px; }
+.module-sdr .sdr-band-chip .sbc-g { font-size:10px; }
+.module-sdr .sdr-actions > .span-control,.module-sdr .sdr-rx > .span-control { display:flex; flex-direction:column; align-items:stretch; width:100%; min-width:0; gap:5px; }
+.module-sdr .span-control :is(input,select) { display:block; box-sizing:border-box; width:100%; max-width:100%; min-width:0; min-height:34px; font-size:11px; }
+.module-sdr .sdr-rx { padding:9px; }
+.module-sdr .sdr-rx .rx-btn { display:flex; justify-content:center; flex-wrap:wrap; gap:5px; padding:8px 5px; font-size:11px; }
+.module-sdr .vfo-readout { padding:7px 3px; }
+.module-sdr .vfo-freq { font-size:clamp(13px,1.3vw,19px); letter-spacing:0; }
+.module-sdr .vfo-caption { font-size:10px; white-space:normal; overflow:visible; text-overflow:clip; }
+.fmt-card b { white-space:normal; overflow-wrap:anywhere; }
+
+/* Compact Play dialog, clear clock/workspace boundary and centered coverage totals. */
+.modal.play-menu-dialog { width:min(360px,calc(100vw - 24px)); max-width:360px; }
+#game-clock { position:relative; z-index:29; isolation:isolate; }
+#weather-label { flex:1 1 300px; min-width:0; overflow-wrap:anywhere; line-height:1.45; }
+.workspace { position:relative; isolation:isolate; overflow:hidden; }
+.center-stage > .hud-top,.center-stage > .stage-tabs { flex-shrink:0; }
+.hud-goal { flex:1 1 240px; }
+.hud-goal > div { min-width:0; }
+.hud-title { overflow-wrap:anywhere; }
+.city-toolbar .band-filter { align-items:center; }
+.city-toolbar .band-filter [data-band-summary] { display:flex; align-items:center; justify-content:center; align-self:stretch; text-align:center; min-height:34px; padding:4px 8px; line-height:1.4; flex:1 1 110px; }
+@media(max-width:760px) { .city-toolbar .band-filter [data-band-summary] { flex-basis:100%; } }
+/* New Game modes are a single, predictable vertical list. */
+#start-new-options .st-subactions { display:flex; flex-direction:column; align-items:stretch; gap:8px; }
+#start-new-options .st-subactions .btn { flex:0 0 auto; width:100%; min-height:42px; white-space:normal; text-align:center; }
+/* Toolbars size to their controls instead of stretching every group to the tallest. */
+.canvas-toolbar.city-toolbar { align-items:center; }
+.city-toolbar .tool-group { align-items:center; align-self:center; }
+.city-toolbar > [data-infrastructure] { align-self:center; min-height:36px; }
+.city-toolbar .band-filter { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; padding:5px 8px; }
+.city-toolbar .band-filter label { justify-content:center; flex-wrap:wrap; }
+.city-toolbar .band-filter [data-band-summary] { min-height:0; padding:2px 4px; align-self:center; }
+.city-toolbar .tool-btn { align-self:center; min-height:34px; }
+#legend-module .legend-list > div { display:flex; align-items:flex-start; gap:7px; min-width:0; line-height:1.45; overflow-wrap:anywhere; }
+#legend-module .lg { flex:0 0 12px; margin:3px 0 0; }
+#legend-module .mini-btn { width:100%; white-space:normal; text-align:left; line-height:1.4; }
+.modal.game-pause-menu { width:min(360px,calc(100vw - 24px)); max-width:360px; }
+.st-menu-title { width:min(100%,360px); margin:12px 0 6px; color:#f0f3f6; font-size:28px; font-weight:800; letter-spacing:-.04em; }
+.st-menu-title span { color:#aab8c5; }
+.infrastructure-panel .infra-help { margin:6px 0 12px; color:var(--dim); font-size:12px; line-height:1.5; }
+.infrastructure-panel .infra-help > summary { cursor:pointer; padding:5px 0; }
+.infrastructure-panel .infra-help p { margin:8px 0; }
+
+/* Map controls use content-sized rows, never the height of the filter/legend. */
+.canvas-toolbar.city-toolbar {
+  display:flex; flex-flow:row wrap; align-items:center; align-content:flex-start;
+  height:auto; min-height:0; bottom:auto; gap:6px; padding:6px;
+}
+.canvas-toolbar.city-toolbar > .tool-group {
+  display:inline-flex; flex:0 1 auto; flex-wrap:wrap; align-items:center;
+  align-self:center; height:auto; min-height:0; max-width:100%; padding:3px;
+}
+.canvas-toolbar.city-toolbar .tool-btn {
+  display:inline-flex; align-items:center; justify-content:center;
+  flex:0 0 auto; height:32px; min-height:32px; max-height:32px;
+  padding:5px 8px; line-height:20px; align-self:center;
+}
+.canvas-toolbar.city-toolbar > .band-filter {
+  display:flex; flex-flow:row wrap; gap:4px 8px; flex-basis:auto; padding:3px 7px;
+}
+.canvas-toolbar.city-toolbar .band-filter label {
+  display:inline-flex; flex:0 1 auto; justify-content:flex-start; gap:6px;
+}
+.canvas-toolbar.city-toolbar .band-filter select { height:32px; min-height:32px; padding:3px 6px; }
+.canvas-toolbar.city-toolbar .band-filter [data-band-summary] {
+  display:inline; flex:0 0 auto; min-height:0; padding:0; line-height:20px; text-align:left;
+}
+.canvas-toolbar.city-toolbar .broadcast-legend { flex:1 1 100%; line-height:1.5; }
+@media(max-width:600px) {
+  .canvas-toolbar.city-toolbar { gap:4px; padding:4px; }
+  .canvas-toolbar.city-toolbar .tool-btn { padding-inline:5px; font-size:11px; }
+  .canvas-toolbar.city-toolbar > .band-filter { flex:1 1 100%; }
+}
+
+/* Photo and keyed foreground share exactly the same crop at every aspect ratio. */
+.start-landscape, .start-foreground {
+  position:absolute; inset:0; width:100%; height:100%; object-fit:cover;
+  object-position:center; pointer-events:none;
+}
+.start-landscape { z-index:0; filter:brightness(.66) saturate(.75); }
+.start-screen .start-waterfall { z-index:0; opacity:.65; }
+.start-foreground { z-index:1; filter:brightness(.66) saturate(.75); }
+.start-screen::before {
+  z-index:1; opacity:1; background:linear-gradient(90deg,rgba(5,9,12,.62),rgba(5,9,12,.12) 75%),linear-gradient(0deg,rgba(5,9,12,.4),transparent 65%);
+  mask-image:none;
+}

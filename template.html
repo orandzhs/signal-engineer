@@ -14,20 +14,20 @@
   <link rel="stylesheet" href="./src/styles.css">
 </head>
 <body>
+  <svg class="crt-filter-defs" width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute;pointer-events:none"><defs><filter id="crt-refraction" x="-1%" y="-1%" width="102%" height="102%" color-interpolation-filters="sRGB"><feImage href="data:image/png;base64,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" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="barrel"/><feDisplacementMap in="SourceGraphic" in2="barrel" scale="7" xChannelSelector="R" yChannelSelector="G"/></filter></defs></svg>
+
   <div id="app" class="app" data-accent="white" data-mobile-dock="center">
     <header id="menubar" class="menubar">
       <button class="brand" id="brand-btn" title="Стартовый экран и монитор диапазонов">
         <span class="brand-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
         <span class="brand-name">Signal <span class="brand-sub">Engineer</span></span>
       </button>
-      <nav class="menu-items" aria-label="Главное меню">
-        <button class="menu-btn menu-btn-learn" data-action="open-training">▶ Обучение</button>
-        <button class="menu-btn" data-action="open-help">? Как играть</button>
-        <button class="menu-btn" data-action="open-career">▤ Профессия</button>
-        <button class="menu-btn" data-action="open-pitch">О проекте</button>
-      </nav>
       <div class="menu-spacer"></div>
       <div class="menu-status">
+        <button type="button" id="game-menu-btn" class="icon-btn game-menu-btn" aria-label="Игровое меню" title="Игровое меню (Esc)"><span aria-hidden="true">☰</span></button>
+      </div>
+      <div id="game-settings-home" class="hidden">
+      <div id="game-settings-controls" class="game-settings-controls">
         <button class="icon-btn" data-action="open-saves" aria-label="Сохранения" title="Сохранить / загрузить игру">▣</button>
         <button id="accent-btn" class="pill pill-theme" title="Монохромная тема / высокий контраст">Монохром</button>
         <div class="ui-size" role="group" aria-label="Масштаб интерфейса">
@@ -38,6 +38,7 @@
 
         <button id="audio-btn" class="icon-btn" title="Звуки пульта (M) · прослушка эфира включается отдельно у SDR">Звук: выкл</button>
         <button id="restart-btn" class="icon-btn" title="Начать текущий уровень заново">↺</button>
+      </div>
       </div>
     </header>
 
@@ -60,7 +61,7 @@
       <aside id="left-dock" class="dock dock-left" aria-label="Радиоприёмник SDR">
         <section class="module module-sdr">
           <div class="module-head">
-            <span class="module-dot live"></span>РАДИОЭФИР · SDR
+            <span class="sdr-head-title"><span class="module-dot live"></span>РАДИОЭФИР · SDR</span>
             <span class="module-head-right mono" id="sdr-band-label">1800 МГц</span>
           </div>
           <div class="sdr-box">
@@ -195,7 +196,9 @@
 
     <!-- Title screen: neutral monochrome engineering console, static backdrop + framed monitor -->
     <section id="start-screen" class="start-screen hidden" aria-label="Signal Engineer — стартовый экран и монитор диапазонов">
+      <img class="start-landscape" src="./src/assets/menu-landscape.jpg" alt="" aria-hidden="true">
       <canvas id="start-waterfall" class="start-waterfall" aria-hidden="true"></canvas>
+      <img class="start-foreground" src="./src/assets/menu-foreground.png" alt="" aria-hidden="true">
       <div class="start-scroll">
         <header class="start-topbar">
           <div class="st-brand">
@@ -204,37 +207,42 @@
             </span>
             <div><b>SIGNAL <span>ENGINEER</span></b><small>ПРИМОРЬЕ // SIGNAL ENGINEER · ПУЛЬТ ИНЖЕНЕРА СВЯЗИ</small></div>
           </div>
-          <div class="st-live mono"><i></i>ВЛАДИВОСТОК · БУХТОВО · SIM</div>
           <div class="st-top-actions">
             <span id="start-clock" class="mono dim">00:00:00 UTC</span>
-            <button type="button" id="start-sound" class="st-icon-btn">Звук: выкл</button>
-            <button type="button" id="start-settings-btn" class="st-icon-btn st-gear" aria-label="Настройки приёмника" title="Настройки приёмника">
-              <svg viewBox="0 0 16 16" width="15" height="15" fill="none"><path d="M6.4 1.8h3.2l.5 1.7 1.3.7 1.7-.5 1.6 2.8-1.2 1.3v1.5l1.2 1.3-1.6 2.8-1.7-.5-1.3.7-.5 1.7H6.4l-.5-1.7-1.3-.7-1.7.5-1.6-2.8 1.2-1.3V7.8L1.3 6.5l1.6-2.8 1.7.5 1.3-.7.5-1.7Z" stroke="currentColor" stroke-width="1"/><circle cx="8" cy="8.5" r="2.2" stroke="currentColor" stroke-width="1"/></svg>
-            </button>
+
           </div>
         </header>
 
         <div class="start-main">
           <div class="start-hero">
-            <div class="st-eyebrow mono">SIGNAL ENGINEER <span>/</span> УЧЕБНЫЙ СИМУЛЯТОР СВЯЗИ <span>/</span> 9–11 КЛАССЫ</div>
-            <div class="st-gametitle">Signal <span>Engineer</span></div>
-            <h1 class="st-title">СВЯЗЬ<br>НЕ ДОЛЖНА<br><span>МОЛЧАТЬ.</span></h1>
-            <p class="st-lead">Собери базовую станцию, проведи устойчивую связь школе и ФАПу среди приморских сопок и раскрой три ночные аварии по спектру, створу радиомоста и OTDR. <strong>Ставь БС разных форматов — 2G, 3G, 4G и 5G,</strong> а в отдельном ретро-режиме строй сети ранней телефонии.</p>
+            <div class="st-menu-title">Signal <span>Engineer</span></div>
+            <nav id="start-main-menu" class="st-main-menu" aria-label="Главное меню">
+              <button type="button" id="start-main-play" class="btn st-menu-button" aria-expanded="false" aria-controls="start-play-options">Играть</button>
+              <button type="button" id="start-settings-btn" class="btn st-menu-button">Настройки</button>
+              <button type="button" id="start-pitch" class="btn st-menu-button">О проекте</button>
+              <button type="button" id="start-exit" class="btn st-menu-button st-menu-exit">Выход</button>
+            </nav>
+            <div id="start-play-home" class="hidden">
+            <nav id="start-play-options" class="st-main-menu st-play-menu hidden" aria-label="Играть">
+              <button type="button" id="start-continue" class="btn st-menu-button">Продолжить</button>
+              <button type="button" id="start-new-game" class="btn st-menu-button">Новая игра</button>
+              <button type="button" id="start-load-game" class="btn st-menu-button">Загрузить</button>
+              <button type="button" id="start-training" class="btn st-menu-button">Обучение</button>
+              <button type="button" id="start-play-back" class="btn st-menu-button st-menu-exit">Назад</button>
+            </nav>
+            </div>
+            <div id="start-new-options" class="st-play-options hidden" aria-label="Новая игра">
+              <div class="st-play-heading">Новая игра <button type="button" id="start-new-back" class="link-btn">Назад</button></div>
             <div class="st-actions">
               <button type="button" id="start-primary" class="btn btn-accent btn-big">▶ Начать · Уровень 1</button>
-              <button type="button" id="start-continue" class="btn btn-ghost btn-big">▣ В пульт</button>
             </div>
             <div class="st-subactions">
-              <button type="button" id="start-training" class="btn btn-primary btn-small">▶ Обучение · 9–11 классы</button>
-              <button type="button" id="start-levels" class="btn btn-ghost btn-small">▦ Уровни</button>
               <button type="button" id="start-city" class="btn btn-primary btn-small">🗺 Южное Приморье</button>
               <button type="button" id="start-broadcast" class="btn btn-ghost btn-small">📻 Радиовещание и ТВ</button>
               <button type="button" id="start-retro" class="btn btn-ghost btn-small">☎ Ретро-режим</button>
-              <button type="button" id="start-career" class="btn btn-ghost btn-small">▤ Профессия</button>
-              <button type="button" id="start-help" class="btn btn-ghost btn-small">? Как играть</button>
             </div>
-            <div class="st-keyhint mono"><kbd>ENTER</kbd> В ПУЛЬТ <kbd>ESC</kbd> <span id="start-esc-hint">ЗАКРЫТЬ ОКНО</span></div>
-            <div id="start-progress" class="st-progress" aria-label="Прогресс обучения"></div>
+
+            </div>
           </div>
 
           <section class="st-analyzer" aria-label="Монитор сотовых частот">
@@ -263,9 +271,6 @@
 
         <footer class="start-footer mono">
           <div class="st-foot-links">
-            <button type="button" data-action="open-saves">▣ СОХРАНЕНИЯ</button>
-            <button type="button" id="start-pitch">О ПРОЕКТЕ</button>
-            <button type="button" id="start-crt" aria-pressed="false">ЛИНИИ ЭЛТ: ВЫКЛ</button>
             <button type="button" id="start-close-link" class="hidden">ВЕРНУТЬСЯ В СМЕНУ →</button>
           </div>
           <div class="st-build">SIGNAL ENGINEER · OFFLINE SINGLE-FILE <span>/</span> 08.12.2026</div>
