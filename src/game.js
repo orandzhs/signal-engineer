@@ -10,7 +10,7 @@ import {signalAudioProfile,SIGNAL_AUDIO_TEXT} from './signal-audio.js';
 import { BROADCAST_IDS, broadcastNight, TV_BANDS, broadcastFrequencyAllowed } from './broadcast.js';
 import { renderBroadcastTools } from './broadcast-ui.js';
 import { initInfrastructure, transportStatus, placeTerminalRow } from './infrastructure.js';
-import { openInfrastructure } from './infrastructure-ui.js';
+import { openInfrastructure,updateInfrastructureLive } from './infrastructure-ui.js';
 import { modulationOptions } from './radio-effects.js';
 import {autoSlot,makeSnapshot,validSnapshot,restoreState,readSaves,writeSave} from './saves.js';
 import { weatherAt, weatherText, WEATHER_NAMES } from './weather.js';
@@ -32,7 +32,7 @@ import { drawProfileView, drawOtdrView } from './profileview.js';
 import { SpectrumEngine } from './spectrum.js';
 import { RadioAudio, rxProfileOf } from './audio.js';
 import { clamp, escapeHtml, fmtTime, fmtKm, wrap360, bearingDeg, storage, downloadBlob } from './utils.js';
-import { toast, openModal, closeModal, isModalOpen, showMissions, showHelp, showCareer, showPitch, showFact, showWhy, showDebrief } from './ui.js';
+import { toast, openModal, closeModal, isModalOpen, doesModalPauseGame, showMissions, showHelp, showCareer, showPitch, showFact, showWhy, showDebrief } from './ui.js';
 import { categoryTabsHtml, renderCategoryBody, bindCategoryControls, renderMapStationCard, positionMapStationCard, stationStatusPill, formatPickerHtml, sectorRoseSvg } from './antenna-ui.js';
 import { StartScreen } from './start-screen.js';
 import { showTraining } from './academy.js';
@@ -390,6 +390,7 @@ export class Game {
       else if (a === 'open-pitch') showPitch();
       else if (a === 'why-colors') showFact('hill');
     }));
+    document.getElementById('game-menu-btn').addEventListener('click', () => this.showStartScreen());
     document.getElementById('brand-btn').addEventListener('click', () => this.showStartScreen());
     document.getElementById('accent-btn').addEventListener('click', () => {
       this.contrast = this.contrast === 'high' ? 'normal' : 'high';
@@ -416,6 +417,7 @@ export class Game {
       this.updateMeters();
     });
     document.getElementById('restart-btn').addEventListener('click', () => {
+      closeModal();
       this.state.broadcast?this.openBroadcast():this.state.retro ? this.openRetro() : this.state.city ? this.openCity() : this.startMission(this.state.missionId);
       toast('Смена начата заново', 'ok');
     });
@@ -464,29 +466,21 @@ export class Game {
     window.addEventListener('pagehide',()=>{this._saveGameClock();this.autoSave();});
     document.addEventListener('visibilitychange',()=>{this.lastFrame=0;this._saveGameClock();if(document.hidden)this.autoSave();});
     document.addEventListener('keydown', e => {
+      if(e.defaultPrevented)return;
       if (e.target && (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable)) return;
       if (this.startScreen && this.startScreen.isOpen) {
         if (isModalOpen()) return;
-        if (e.key === 'Enter') { e.preventDefault(); this.startScreen.startPath(); }
-        else if (e.key === 'Escape') { e.preventDefault(); this.startScreen.close(); }
+        if(e.key!=='Escape'&&e.target?.closest?.('button,a,summary'))return;
+        if (e.key === 'Enter') { e.preventDefault(); this.startScreen.togglePlayMenu(true); }
+        else if (e.key === 'Escape') { e.preventDefault(); this.startScreen.backMenu(); }
         return;
       }
-      if(e.key==='Escape' && this.state?.city && (this.state.infraPlacement||this.state.infraDraft) && !isModalOpen()){this.state.infraPlacement=null;this.state.infraDraft=null;this.renderToolbar();return;}
+      if(e.key==='Escape'&&!isModalOpen()){e.preventDefault();this.showStartScreen();return;}
       if (this.state?.city && !isModalOpen() && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const action = e.code==='Space' || e.key===' ' ? 'pause' : ['+','=','Add'].includes(e.key) ? 'faster' : ['-','−','Subtract'].includes(e.key) ? 'slower' : null;
         if(action) {
           e.preventDefault();if(!e.repeat)this._clockAction(action);return;
         }
-      }
-      if (e.key === 'Escape' && !isModalOpen() && this.state?.mapTool === 'phone') {
-        e.preventDefault(); this.setMapTool('place'); this.renderTools(); return;
-      }
-      if (e.key === 'Escape' && !isModalOpen() && this.state && this.state.mapTool === 'repeater') {
-        e.preventDefault();
-        this.setMapTool('place');
-        this.renderTools();
-        toast('Режим переноса репитера выключен — клик снова ставит БС', 'info');
-        return;
       }
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault();
@@ -550,22 +544,22 @@ export class Game {
     finally {this._restoring=false;}
   }
 
-  openSaves() {
+  openSaves({loadOnly=false}={}) {
     const saves=readSaves(),manual=['slot-1','slot-2','slot-3'];
     const slots=[...manual,...Object.keys(saves).filter(k=>k.startsWith('auto-')).sort()];
-    openModal({title:'Сохранения',sub:'Локально в этом браузере · автосохранение каждые 3 минуты игры',
+    openModal({title:loadOnly?'Загрузить игру':'Сохранения',sub:'Локально в этом браузере · автосохранение каждые 3 минуты игры',
       html:`<p class="dim">Сохраняются текущая смена, сеть, дата, погода и камера. Ручные слоты не перезаписываются автоматически. Очистка данных сайта удалит сохранения.</p>${slots.map(slot=>{
         const s=saves[slot],valid=validSnapshot(s),st=s?.state;
         const name=manual.includes(slot)?`Слот ${slot.at(-1)}`:'Авто · '+(st?.city?(st.broadcast?'Радио / ТВ':st.retro?'Ретро':'Владивосток'):st?.missionId||'смена');
-        return `<section class="save-row"><b>${escapeHtml(name)}</b><small class="dim">${valid?escapeHtml(new Date(s.savedAt).toLocaleString())+' · '+(st.city?(st.broadcast?'Радио / ТВ':st.retro?'Ретро':'Владивосток'):escapeHtml(st.missionId))+' · БС: '+st.stations.length:'Пусто или несовместимо'}</small><div>${manual.includes(slot)?`<button class="btn btn-small" data-session-save="${slot}">${valid?'Перезаписать':'Сохранить'}</button>`:''} <button class="btn btn-small" data-session-load="${slot}" ${!valid?'disabled':''}>Загрузить</button></div></section>`;
+        return `<section class="save-row"><b>${escapeHtml(name)}</b><small class="dim">${valid?escapeHtml(new Date(s.savedAt).toLocaleString())+' · '+(st.city?(st.broadcast?'Радио / ТВ':st.retro?'Ретро':'Владивосток'):escapeHtml(st.missionId))+' · БС: '+st.stations.length:'Пусто или несовместимо'}</small><div>${!loadOnly&&manual.includes(slot)?`<button class="btn btn-small" data-session-save="${slot}">${valid?'Перезаписать':'Сохранить'}</button>`:''} <button class="btn btn-small" data-session-load="${slot}" ${!valid?'disabled':''}>Загрузить</button></div></section>`;
       }).join('')}`,
       onMount:root=>{
         root.querySelectorAll('[data-session-save]').forEach(b=>b.onclick=()=>{
           const slot=b.dataset.sessionSave;
-          if(validSnapshot(saves[slot]))openModal({title:'Перезаписать слот?',html:'Предыдущее ручное сохранение будет заменено.',actions:[{label:'Отмена',onClick:()=>this.openSaves()},{label:'Перезаписать',onClick:()=>{this.saveSession(slot);this.openSaves();}}]});
+          if(validSnapshot(saves[slot]))openModal({title:'Перезаписать слот?',html:'Предыдущее ручное сохранение будет заменено.',actions:[{label:'Отмена',onClick:()=>this.openSaves({loadOnly})},{label:'Перезаписать',onClick:()=>{this.saveSession(slot);this.openSaves();}}]});
           else {this.saveSession(slot);this.openSaves();}
         });
-        root.querySelectorAll('[data-session-load]').forEach(b=>b.onclick=()=>openModal({title:'Загрузить сохранение?',html:'Текущая игра будет заменена. Активная игра сначала попадёт в автосохранение.',actions:[{label:'Отмена',onClick:()=>this.openSaves()},{label:'Загрузить',onClick:()=>this.loadSession(b.dataset.sessionLoad)}]}));
+        root.querySelectorAll('[data-session-load]').forEach(b=>b.onclick=()=>openModal({title:'Загрузить сохранение?',html:'Текущая игра будет заменена. Активная игра сначала попадёт в автосохранение.',actions:[{label:'Отмена',onClick:()=>this.openSaves({loadOnly})},{label:'Загрузить',onClick:()=>this.loadSession(b.dataset.sessionLoad)}]}));
       }});
   }
 
@@ -1426,6 +1420,7 @@ export class Game {
   _renderCityTools(title, body) {
     const st = this.state;
     if(st.broadcast){renderBroadcastTools(this,title,body);return;}
+    body.classList.remove('broadcast-tools');
     const selected = st.stations.find(s => s.id === st.selectedBsId);
     const current = selected || { formatId: st.nextFormatId, mastH: st.cityNextHeight || 30 };
     const cost = cityCost(current);
@@ -3440,7 +3435,7 @@ export class Game {
     const st = this.state;
     if (!st) return;
     const startOpen = !!(this.startScreen && this.startScreen.isOpen);
-    const blocked = isModalOpen() || st.finished || startOpen || document.hidden;
+    const blocked = doesModalPauseGame() || st.finished || startOpen || document.hidden;
     const paused = blocked || !!(st.city && st.clock?.paused);
     const gameHours = st.city ? advanceClock(st.clock,dt,blocked) : 0;
     if(!paused)st.airActivitySeconds=(st.airActivitySeconds||0)+dt;
@@ -3531,6 +3526,7 @@ export class Game {
     if (this.meterTimer >= 0.12) {
       this.meterTimer = 0;
       if(st.city&&st.measurePoint&&!paused)refreshCityMeasurement(this);
+      updateInfrastructureLive(this);
       this.updateMeters();
       const m = this.spectrum.measure;
       const info = this.spectrum.inspectVfo();
@@ -3539,7 +3535,7 @@ export class Game {
       this.audio.update({
         powerDbm: m.powerDbm, snrDb: m.snrDb, squelch: -99,
         offTuneHz: rxSig ? (this.spectrum.vfoMHz - rxSig.fcMHz) * 1e6 : m.offTuneHz,
-        jammed: m.jammed, paused, signal: rxSig, receiverBandwidthHz:this.spectrum.bwMHz*1e6,
+        jammed: m.jammed, paused:paused||isModalOpen(), signal: rxSig, receiverBandwidthHz:this.spectrum.bwMHz*1e6,
         noiseDbm: sc.noiseDbm != null ? sc.noiseDbm : -105,
       });
     }

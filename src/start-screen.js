@@ -1,3 +1,4 @@
+import {autoSlot} from './saves.js';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
 // Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
@@ -72,8 +73,14 @@ export class StartScreen {
 
   _bind() {
     const on = (id, fn) => { const b = document.getElementById(id); if (b) b.addEventListener('click', fn); };
+    on('start-main-play', () => this.togglePlayMenu());
+    on('start-play-back', () => this.togglePlayMenu(false));
+    on('start-exit', () => this.confirmExit());
     on('start-primary', () => this.startPath());
-    on('start-continue', () => this.close());
+    on('start-continue', () => {if(this.game.state&&!this.game.state.finished)this.close();});
+    on('start-new-game', () => this.showNewGame());
+    on('start-new-back', () => this.togglePlayMenu(true));
+    on('start-load-game', () => this.game.openSaves({loadOnly:true}));
     on('start-close-link', () => this.close());
     on('start-levels', () => this.game.openMissions({ canClose: true }));
     on('start-retro', () => this.game.openRetro());
@@ -114,6 +121,10 @@ export class StartScreen {
     if (!this.el) return;
     closeModal();
     this.isOpen = true;
+    document.getElementById('start-main-menu')?.classList.remove('hidden');
+    document.getElementById('start-new-options')?.classList.add('hidden');
+    document.getElementById('start-play-options')?.classList.add('hidden');
+    document.getElementById('start-main-play')?.setAttribute('aria-expanded','false');
     this.el.classList.remove('hidden');
     this.el.dataset.initial = initial && !this.hasEntered ? '1' : '0';
     this.bgDirty = true;
@@ -128,6 +139,42 @@ export class StartScreen {
     this.hasEntered = true;
     this.el.classList.add('hidden');
     if (!silent) this.game.audio.blip('ok');
+  }
+
+  togglePlayMenu(open) {
+    const panel=document.getElementById('start-play-options');
+    const button=document.getElementById('start-main-play');
+    const show=open??panel.classList.contains('hidden');
+    document.getElementById('start-main-menu').classList.toggle('hidden',show);
+    document.getElementById('start-new-options').classList.add('hidden');
+    panel.classList.toggle('hidden',!show);button.setAttribute('aria-expanded',String(show));
+    if(show){this.render();document.getElementById(this.game.state&&!this.game.state.finished?'start-continue':'start-new-game')?.focus();}else button.focus();
+  }
+
+  showNewGame(){
+    document.getElementById('start-play-options').classList.add('hidden');
+    document.getElementById('start-new-options').classList.remove('hidden');
+    this.render();document.getElementById('start-primary')?.focus();
+  }
+
+  backMenu(){
+    if(!document.getElementById('start-new-options').classList.contains('hidden')){this.togglePlayMenu(true);return;}
+    if(!document.getElementById('start-play-options').classList.contains('hidden')){this.togglePlayMenu(false);return;}
+    this.close();
+  }
+
+  confirmExit() {
+    openModal({title:'Выйти из игры?',narrow:true,html:'<p>Сохраним текущую игру перед выходом. Если браузер не разрешит закрыть вкладку автоматически, её можно закрыть вручную.</p>',actions:[
+      {label:'Отмена',onClick:()=>closeModal()},
+      {label:'Сохранить и выйти',kind:'btn-accent',onClick:()=>{
+        if(this.game.state&&!this.game.saveSession(autoSlot(this.game.state)))return;
+        this.game._saveGameClock();
+        window.close();
+        // Most browsers prohibit scripts from closing tabs opened by the user.
+        closeModal();
+        toast('Теперь вкладку можно закрыть вручную','info',this.game.state?'Текущая игра сохранена.':'');
+      }}
+    ]});
   }
 
   nextMissionId() {
@@ -162,12 +209,7 @@ export class StartScreen {
     }
     const st = g.state;
     const cont = document.getElementById('start-continue');
-    if (cont && st) {
-      const rec = prog[st.missionId];
-      cont.innerHTML = st.finished
-        ? `↺ Повторить: ${escapeHtml(st.mission.title)}`
-        : `▣ В пульт: ${escapeHtml(st.mission.title)}${rec && rec.stars ? ` · ${'★'.repeat(rec.stars)}` : ''}`;
-    }
+    if(cont){cont.textContent='Продолжить';cont.disabled=!st||!!st.finished;cont.title=cont.disabled?'Нет незавершённой игры':`Вернуться: ${st.mission.title}`;}
     for (const id of ['start-city', 'start-retro','start-broadcast']) { const b = document.getElementById(id); if (b) { b.classList.toggle('locked', !unlocked); b.setAttribute('aria-disabled', String(!unlocked)); b.title = unlocked ? 'Обучение завершено' : `Завершите обучение: ${done}/3 уровней`; const label = id==='start-broadcast'?'📻 Радиовещание и ТВ':id === 'start-city' ? '🗺 Южное Приморье' : '☎ Ретро-режим'; b.textContent = unlocked ? label : `${label} · после обучения ${done}/3`; } }
     const closeLink = document.getElementById('start-close-link');
     if (closeLink) closeLink.classList.toggle('hidden', !this.hasEntered);
@@ -237,8 +279,9 @@ export class StartScreen {
     const g = this.game;
     const render = () => {
       openModal({
-        title: 'Настройки приёмника', sub: 'Стартовый монитор и читаемость интерфейса', narrow: true,
+        title: 'Настройки', sub: 'Игровой пульт и стартовый экран', narrow: true,
         html: `
+          <div class="subhead">Управление пультом</div><div data-game-settings-mount></div>
           <div class="st-set-row"><div><b>Линии сканирования ЭЛТ</b><small>Статичные строки поверх меню и игрового пульта</small></div><button type="button" class="seg-btn ${this.crt ? 'active' : ''}" data-set="crt" style="min-width:92px">${this.crt ? 'Вкл' : 'Выкл'}</button></div>
           <div class="st-set-row"><div><b>Движение фона</b><small>По умолчанию фон статичный — меньше зрительного шума</small></div><button type="button" class="seg-btn ${this.liveBg ? 'active' : ''}" data-set="liveBg" style="min-width:92px">${this.liveBg ? 'Живой' : 'Статика'}</button></div>
           <div class="st-set-row"><div><b>Сглаживание текстуры фона</b><small>Мягче вертикальные несущие на фоне</small></div><button type="button" class="seg-btn ${this.denoise ? 'active' : ''}" data-set="denoise" style="min-width:92px">${this.denoise ? 'Вкл' : 'Выкл'}</button></div>
@@ -248,6 +291,8 @@ export class StartScreen {
           <div class="info-box" style="margin:10px 0 0">Подавление шума здесь меняет только визуальное сглаживание фона. Честность показаний SNR/SINR в задачах не меняется.</div>`,
         actions: [{ label: 'Готово', kind: 'btn-accent', onClick: () => closeModal() }],
         onMount: back => {
+          const controls=document.getElementById('game-settings-controls');
+          if(controls)back.querySelector('[data-game-settings-mount]').appendChild(controls);
           back.querySelectorAll('[data-set]').forEach(b => b.addEventListener('click', async () => {
             const k = b.dataset.set;
             if (k === 'crt') { this.crt = !this.crt; storage.set('efir_crt', this.crt); }

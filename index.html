@@ -891,9 +891,74 @@ body.crt-enabled::after { content:""; position:fixed; inset:0; z-index:10000; po
 
 .span-control select { max-width:210px; min-height:30px; background:#11151a; color:#edf0f3; border:1px solid #626974; color-scheme:dark; }
 
+/* Regional extensions use the same graphite controls/cards as training. */
+:root { --control-bg:#191c20; --control-border:#4b5059; }
+:is(.field-label,.span-control,.infra-form,.save-row,.band-filter) :is(input:not([type=checkbox]):not([type=range]),select),
+[data-city-modulation] {
+  box-sizing:border-box; min-height:34px; min-width:0; max-width:100%;
+  border:1px solid var(--control-border); border-radius:6px; padding:6px 8px;
+  background:var(--control-bg); color:#ecf0f5; color-scheme:dark; font:inherit;
+}
+:is(.field-label,.span-control,.infra-form,.save-row,.band-filter) select option { background:#191c20; color:#ecf0f5; }
+:is(.broadcast-tools,.infrastructure-panel) input[type=checkbox] { accent-color:#c4cbd3; width:16px; height:16px; vertical-align:middle; }
+.field-label > :is(select,input) { flex:1 1 120px; }
+.broadcast-tools .field-label, .field-label:has([data-cellular-guest]), .field-label:has([data-city-modulation]) {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:6px; margin:12px 0;
+}
+.broadcast-tools .field-label > :is(input,select),[data-cellular-guest],[data-city-modulation] { width:100%; }
+.broadcast-tools h3 { margin:18px 0 10px; padding-top:12px; border-top:1px solid var(--line); font-size:13px; color:var(--txt); }
+.broadcast-tools :is(small.dim,p.dim) { display:block; font-size:12px; line-height:1.5; margin:8px 0 12px; }
+.broadcast-tools .btn { max-width:100%; white-space:normal; }
+.broadcast-tools .seg-row { display:grid; grid-template-columns:1fr 1fr; gap:7px; }
+[data-cellular-attach], [data-infrastructure] { white-space:normal; line-height:1.4; }
+.city-toolbar { gap:6px; padding:8px; background:#15181c; border-bottom:1px solid var(--line); align-content:start; }
+.city-toolbar .tool-group { border:1px solid #3b3f45; border-radius:7px; background:#1a1c20; gap:3px; padding:3px; }
+.city-toolbar > [data-infrastructure] { border:1px solid #4b5059; background:linear-gradient(#25272b,#1a1b1e); border-radius:7px; }
+.city-toolbar .band-filter { gap:7px; max-width:100%; }
+.city-toolbar .band-filter label { display:flex; align-items:center; gap:6px; }
+.city-toolbar .band-filter [data-band-summary] { color:var(--dim); white-space:normal; }
+.city-toolbar .broadcast-legend { flex-basis:100%; color:var(--dim); font-size:10px; }
+.infrastructure-panel { background:#111316; }
+.infrastructure-panel .modal-body { display:flex; flex-direction:column; gap:12px; padding:14px; font-size:13px; }
+.infra-section { margin:0; border:1px solid #3b3f45; border-radius:7px; background:#17191d; padding:0 12px 12px; }
+.infra-section > summary { cursor:pointer; padding:12px 0; color:#ecf0f5; font-size:13px; font-weight:700; }
+.infra-section:not([open]) { padding-bottom:0; }
+.infra-section > p { font-size:12px; line-height:1.55; margin:6px 0 12px; }
+.infrastructure-panel .infra-form { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; align-items:end; margin:12px 0; }
+.infrastructure-panel .infra-form label { min-width:0; font-size:12px; color:var(--dim); }
+.infrastructure-panel .infra-form :is(select,input[type=number]) { width:100%; font-size:12px; }
+.infrastructure-panel .save-row { display:flex; flex-wrap:wrap; gap:9px 12px; align-items:center; border:1px solid var(--line); border-radius:6px; background:#121417; padding:10px; margin:8px 0; }
+.infrastructure-panel .save-row > :is(b,small) { flex:1 1 100%; overflow-wrap:anywhere; }
+.infrastructure-panel .save-row label { display:grid; gap:5px; flex:1 1 180px; font-size:12px; }
+.infrastructure-panel .save-row select { width:100%; }
+.infrastructure-panel .modal-sub::before { content:'● '; color:var(--ok); }
+@media(max-width:600px) {
+ .infrastructure-panel .infra-form { grid-template-columns:1fr; }
+ .infrastructure-panel .modal-body { padding:10px; }
+ .city-toolbar .band-filter { flex-basis:100%; }
+}
+/* Subtle optical barrel displacement; all interaction stays in the same rendered tree. */
+body.crt-enabled .app { filter:url(#crt-refraction); }
+
+/* Four-entry title menu: arrangement only, retaining the console's visual language. */
+.st-main-menu { display:flex; flex-direction:column; gap:7px; width:min(100%,360px); margin:24px 0 18px; padding:10px; border:1px solid #454a51; border-radius:7px; background:#0f1113; box-shadow:inset 0 1px 0 rgba(255,255,255,.04); }
+.st-main-menu .st-menu-button { width:100%; min-height:44px; border-radius:3px; border-color:#42474b; background:linear-gradient(#303531,#1b1f1d); color:#ecf0ec; font-size:14px; font-weight:700; letter-spacing:.055em; }
+.st-main-menu .st-menu-button:hover:not(:disabled) { background:linear-gradient(#414840,#272d28); border-color:#899387; }
+.st-main-menu .st-menu-button:focus-visible { outline:2px solid #e8edf2; outline-offset:2px; }
+.st-main-menu .st-menu-exit { margin-top:22px; }
+.st-play-options { width:100%; border:1px solid var(--line); border-radius:7px; background:#111416; padding:14px; margin-bottom:14px; }
+.st-play-heading { display:flex; justify-content:space-between; align-items:center; font-size:13px; font-weight:700; }
+.st-play-options .st-actions { margin-top:12px; }
+.st-play-options .st-progress { margin-top:14px; }
+.game-menu-btn { min-width:40px; min-height:36px; font-size:22px; line-height:1; }
+.game-settings-controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 0 14px; }
+.game-settings-controls .ui-size { display:flex; align-items:center; }
+
 </style>
 </head>
 <body>
+  <svg class="crt-filter-defs" width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute;pointer-events:none"><defs><filter id="crt-refraction" x="-1%" y="-1%" width="102%" height="102%" color-interpolation-filters="sRGB"><feImage href="data:image/png;base64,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" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="barrel"/><feDisplacementMap in="SourceGraphic" in2="barrel" scale="7" xChannelSelector="R" yChannelSelector="G"/></filter></defs></svg>
+
   <div id="app" class="app" data-accent="white" data-mobile-dock="center">
     <header id="menubar" class="menubar">
       <button class="brand" id="brand-btn" title="Стартовый экран и монитор диапазонов">
@@ -908,6 +973,10 @@ body.crt-enabled::after { content:""; position:fixed; inset:0; z-index:10000; po
       </nav>
       <div class="menu-spacer"></div>
       <div class="menu-status">
+        <button type="button" id="game-menu-btn" class="icon-btn game-menu-btn" aria-label="Открыть главное меню" title="Главное меню (Esc)"><span aria-hidden="true">☰</span></button>
+      </div>
+      <div id="game-settings-home" class="hidden">
+      <div id="game-settings-controls" class="game-settings-controls">
         <button class="icon-btn" data-action="open-saves" aria-label="Сохранения" title="Сохранить / загрузить игру">▣</button>
         <button id="accent-btn" class="pill pill-theme" title="Монохромная тема / высокий контраст">Монохром</button>
         <div class="ui-size" role="group" aria-label="Масштаб интерфейса">
@@ -918,6 +987,7 @@ body.crt-enabled::after { content:""; position:fixed; inset:0; z-index:10000; po
 
         <button id="audio-btn" class="icon-btn" title="Звуки пульта (M) · прослушка эфира включается отдельно у SDR">Звук: выкл</button>
         <button id="restart-btn" class="icon-btn" title="Начать текущий уровень заново">↺</button>
+      </div>
       </div>
     </header>
 
@@ -1088,9 +1158,7 @@ body.crt-enabled::after { content:""; position:fixed; inset:0; z-index:10000; po
           <div class="st-top-actions">
             <span id="start-clock" class="mono dim">00:00:00 UTC</span>
             <button type="button" id="start-sound" class="st-icon-btn">Звук: выкл</button>
-            <button type="button" id="start-settings-btn" class="st-icon-btn st-gear" aria-label="Настройки приёмника" title="Настройки приёмника">
-              <svg viewBox="0 0 16 16" width="15" height="15" fill="none"><path d="M6.4 1.8h3.2l.5 1.7 1.3.7 1.7-.5 1.6 2.8-1.2 1.3v1.5l1.2 1.3-1.6 2.8-1.7-.5-1.3.7-.5 1.7H6.4l-.5-1.7-1.3-.7-1.7.5-1.6-2.8 1.2-1.3V7.8L1.3 6.5l1.6-2.8 1.7.5 1.3-.7.5-1.7Z" stroke="currentColor" stroke-width="1"/><circle cx="8" cy="8.5" r="2.2" stroke="currentColor" stroke-width="1"/></svg>
-            </button>
+
           </div>
         </header>
 
@@ -1100,12 +1168,25 @@ body.crt-enabled::after { content:""; position:fixed; inset:0; z-index:10000; po
             <div class="st-gametitle">Signal <span>Engineer</span></div>
             <h1 class="st-title">СВЯЗЬ<br>НЕ ДОЛЖНА<br><span>МОЛЧАТЬ.</span></h1>
             <p class="st-lead">Собери базовую станцию, проведи устойчивую связь школе и ФАПу среди приморских сопок и раскрой три ночные аварии по спектру, створу радиомоста и OTDR. <strong>Ставь БС разных форматов — 2G, 3G, 4G и 5G,</strong> а в отдельном ретро-режиме строй сети ранней телефонии.</p>
+            <nav id="start-main-menu" class="st-main-menu" aria-label="Главное меню">
+              <button type="button" id="start-main-play" class="btn st-menu-button" aria-expanded="false" aria-controls="start-play-options">Играть</button>
+              <button type="button" id="start-settings-btn" class="btn st-menu-button">Настройки</button>
+              <button type="button" id="start-pitch" class="btn st-menu-button">О проекте</button>
+              <button type="button" id="start-exit" class="btn st-menu-button st-menu-exit">Выход</button>
+            </nav>
+            <nav id="start-play-options" class="st-main-menu st-play-menu hidden" aria-label="Играть">
+              <button type="button" id="start-continue" class="btn st-menu-button">Продолжить</button>
+              <button type="button" id="start-new-game" class="btn st-menu-button">Новая игра</button>
+              <button type="button" id="start-load-game" class="btn st-menu-button">Загрузить</button>
+              <button type="button" id="start-training" class="btn st-menu-button">Обучение</button>
+              <button type="button" id="start-play-back" class="btn st-menu-button st-menu-exit">Назад</button>
+            </nav>
+            <div id="start-new-options" class="st-play-options hidden" aria-label="Новая игра">
+              <div class="st-play-heading">Новая игра <button type="button" id="start-new-back" class="link-btn">Назад</button></div>
             <div class="st-actions">
               <button type="button" id="start-primary" class="btn btn-accent btn-big">▶ Начать · Уровень 1</button>
-              <button type="button" id="start-continue" class="btn btn-ghost btn-big">▣ В пульт</button>
             </div>
             <div class="st-subactions">
-              <button type="button" id="start-training" class="btn btn-primary btn-small">▶ Обучение · 9–11 классы</button>
               <button type="button" id="start-levels" class="btn btn-ghost btn-small">▦ Уровни</button>
               <button type="button" id="start-city" class="btn btn-primary btn-small">🗺 Южное Приморье</button>
               <button type="button" id="start-broadcast" class="btn btn-ghost btn-small">📻 Радиовещание и ТВ</button>
@@ -1113,8 +1194,10 @@ body.crt-enabled::after { content:""; position:fixed; inset:0; z-index:10000; po
               <button type="button" id="start-career" class="btn btn-ghost btn-small">▤ Профессия</button>
               <button type="button" id="start-help" class="btn btn-ghost btn-small">? Как играть</button>
             </div>
-            <div class="st-keyhint mono"><kbd>ENTER</kbd> В ПУЛЬТ <kbd>ESC</kbd> <span id="start-esc-hint">ЗАКРЫТЬ ОКНО</span></div>
+
             <div id="start-progress" class="st-progress" aria-label="Прогресс обучения"></div>
+            </div>
+            <div class="st-keyhint mono"><kbd>ENTER</kbd> ИГРАТЬ <kbd>ESC</kbd> <span id="start-esc-hint">ВЕРНУТЬСЯ В ПУЛЬТ</span></div>
           </div>
 
           <section class="st-analyzer" aria-label="Монитор сотовых частот">
@@ -1144,7 +1227,6 @@ body.crt-enabled::after { content:""; position:fixed; inset:0; z-index:10000; po
         <footer class="start-footer mono">
           <div class="st-foot-links">
             <button type="button" data-action="open-saves">▣ СОХРАНЕНИЯ</button>
-            <button type="button" id="start-pitch">О ПРОЕКТЕ</button>
             <button type="button" id="start-crt" aria-pressed="false">ЛИНИИ ЭЛТ: ВЫКЛ</button>
             <button type="button" id="start-close-link" class="hidden">ВЕРНУТЬСЯ В СМЕНУ →</button>
           </div>
@@ -1509,13 +1591,13 @@ const __exports = {};
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Analog TV mono sound systems. MHz offsets from picture carrier.
 const TV_AUDIO_SYSTEMS=[
- {id:'dk',label:'D/K',offset:6.5,mode:'NFM'},
- {id:'bg',label:'B/G',offset:5.5,mode:'NFM'},
- {id:'i',label:'I',offset:6,mode:'NFM'},
+ {id:'dk',label:'D/K',offset:6.5,mode:'FM'},
+ {id:'bg',label:'B/G',offset:5.5,mode:'FM'},
+ {id:'i',label:'I',offset:6,mode:'FM'},
  {id:'l',label:'L',offset:6.5,mode:'AM'},
  {id:'lp',label:'L′',offset:-6.5,mode:'AM'},
- {id:'m',label:'M',offset:4.5,mode:'NFM'},
- {id:'n',label:'N',offset:4.5,mode:'NFM'}
+ {id:'m',label:'M',offset:4.5,mode:'FM'},
+ {id:'n',label:'N',offset:4.5,mode:'FM'}
 ];
 function tvAudioSystem(station) {
  const fallback=station?.formatId==='bc-ntsc'?'m':station?.formatId==='bc-secam'?'dk':'bg';
@@ -1530,7 +1612,7 @@ function tvSoundCarrier(picture,station) {
  const system=tvAudioSystem(station);
  return {...picture,id:`${picture.id}-sound`,kind:'nmt',audioKind:'tv-sound',
   fcMHz:picture.fcMHz+system.offset,bwMHz:system.mode==='AM'?.012:.15,levelDbm:picture.levelDbm-10,
-  tvAudioSystem:system.id,demodulation:system.mode,
+  tvAudioSystem:system.id,demodulation:system.mode==='AM'?'AM':'NFM',
   tag:`ТВ звук ${system.label} · ${system.mode}`,
   label:`${station.name||'ТВ'} · звук ${system.label} · ${system.mode} · тест 400–1000 Гц (не стереопилот)`};
 }
@@ -2164,10 +2246,10 @@ const HELP_STEPS = [
 ];
 
 const PITCH = {
-  title: 'Signal Engineer — концепция для жюри',
+  title: 'Signal Engineer — концепция проекта',
   subtitle: 'Учебный симулятор связи · Приморье',
   concept: 'Браузерная 2D-игра для старшеклассников, в которую можно втянуться за 10 секунд у стенда без инструкции. Школьник не читает лекцию о телекоме: он <b>собирает вышку</b>, <b>ставит станции между сопками</b> и видит, как над домами загораются «палочки», а затем <b>расследует три реальные аварии</b>.',
-  hook: 'Визуальный крючок — спокойный инженерный пульт <b>SDR</b> в монохромной гамме (<b>графит, чёрный и белый</b>), где цвет работает только как функциональный статус (приглушённый зелёный — норма, янтарь — граница/архив, кирпичный — сбой). После разбора хакатона интерфейс намеренно очищен от неона, розовых подсветок, бегущих бликов и пульсаций: водопад заполнен на 100%, ровно 4 секунды истории и контраст от шумовой дорожки, а фон стартового экрана по умолчанию статичен. Сложные ручки не мешают новичку: крупный интерфейс <b>A− / 100–130% / A+</b>, переключатель высокого контраста, карточки действий и одна главная кнопка, а под капотом — честная модель рельефа, бюджета линии, помех и многодиапазонной сети (2G–5G). Чипы SDR <b>900 / 1800 / 2100 / 2600 / 3500</b> переключают обзор между гребёнкой узких каналов GSM, блоками 3G/4G и широкой несущей NR, список «Сигналы в полосе» наводит VFO кликом, а кнопка <b>«Прослушка»</b> при каждом запуске остаётся <b>на мьюте</b> и по явному клику включает мягкий учебный синтез тембра под VFO (OFDM, WCDMA, пачки TDMA ~217 Гц у GSM, тон маяка, шум и тихий звон репитера).',
+  hook: 'Визуальный крючок — спокойный инженерный пульт <b>SDR</b> в монохромной гамме (<b>графит, чёрный и белый</b>), где цвет работает только как функциональный статус (приглушённый зелёный — норма, янтарь — граница/архив, кирпичный — сбой). Для снижения визуальной нагрузки интерфейс намеренно очищен от неона, розовых подсветок, бегущих бликов и пульсаций: водопад заполнен на 100%, ровно 4 секунды истории и контраст от шумовой дорожки, а фон стартового экрана по умолчанию статичен. Сложные ручки не мешают новичку: крупный интерфейс <b>A− / 100–130% / A+</b>, переключатель высокого контраста, карточки действий и одна главная кнопка, а под капотом — честная модель рельефа, бюджета линии, помех и многодиапазонной сети (2G–5G). Чипы SDR <b>900 / 1800 / 2100 / 2600 / 3500</b> переключают обзор между гребёнкой узких каналов GSM, блоками 3G/4G и широкой несущей NR, список «Сигналы в полосе» наводит VFO кликом, а кнопка <b>«Прослушка»</b> при каждом запуске остаётся <b>на мьюте</b> и по явному клику включает мягкий учебный синтез тембра под VFO (OFDM, WCDMA, пачки TDMA ~217 Гц у GSM, тон маяка, шум и тихий звон репитера).',
   loop: [
     '<b>Вызов:</b> короткое сообщение наставника («В Бухтово пропала связь» / «Палочки есть, интернета нет»).',
     '<b>Действие одним кликом:</b> поставить деталь в пунктирный слот, ткнуть в площадку на сопке, навести приёмник на чужой пик или выбрать бригаду.',
@@ -2193,11 +2275,11 @@ const PITCH = {
   ],
   distribution: [
     '<b>QR на перемене и классном часе:</b> короткая ссылка + QR для уроков физики («волны»), информатики и профориентации. Работает в браузере без установки; единый HTML-файл запускается даже офлайн со школьного ПК.',
-    '<b>Стендовый формат «на 2 минуты»:</b> index.html#sandbox сразу открывает конструктор — двигаешь трафик до 200%, переносишь репитер кликом к школе или дачам и сравниваешь «Покрытие» с «Качеством SINR»; организатор раскладывает готовые задачи через JSON. Подходит для дней открытых дверей колледжей Приморья, фестивалей «Профессионалитет» и профориентационных стендов.',
+    '<b>Стендовый формат «на 2 минуты»:</b> index.html#sandbox сразу открывает конструктор — двигаешь трафик до 200%, переносишь репитер кликом к школе или дачам и сравниваешь «Покрытие» с «Качеством SINR»; преподаватель подготавливает готовые задачи через JSON. Подходит для дней открытых дверей колледжей Приморья, фестивалей «Профессионалитет» и профориентационных стендов.',
     '<b>Челлендж другу в VK / Telegram:</b> кнопка «Скачать карточку» / «Скопировать вызов» отправляет ранг, процент покрытия и вопрос-крючок: «У меня SINR чистый, а у тебя полные палочки без интернета — найдёшь почему?»',
     '<b>Короткие видео (VK Клипы / Shorts, 15–20 с):</b> «Почему 4 палочки, а видео не грузит?» → водопад с чужим репитером → приглашение найти помеху в игре.',
-    '<b>Мостик в СПО:</b> финал каждого уровня связывает действие с профилем группы 11.02.00 / 11.02.15 и приглашением на день открытых дверей или экскурсию на узел связи (конкретные колледжи и даты подставляются организатором).',
-    '<b>Жизнь после хакатона:</b> уровни описаны данными — легко добавить Уссурийск, Находку, Артём или турнир классов «покрой посёлок дешевле и чище».',
+    '<b>Мостик в СПО:</b> финал каждого уровня связывает действие с профилем группы 11.02.00 / 11.02.15 и приглашением на день открытых дверей или экскурсию на узел связи (конкретные колледжи и даты задаются преподавателем).',
+    '<b>Дальнейшее развитие:</b> уровни описаны данными — легко добавить Уссурийск, Находку, Артём или турнир классов «покрой посёлок дешевле и чище».',
   ],
   metrics: ['Доля начавших, дошедших до первого «включил вышку» за 3 минуты', 'Завершение 3 уровней и повтор ради лучшего бюджета/качества', 'Отправки карточки результата другу / переходы по короткой ссылке', 'Открытия экрана «▤ Профессия» и переходы на день открытых дверей', 'Один вопрос до/после: «Полные палочки = интернет работает?»'],
 };
@@ -2366,16 +2448,23 @@ function toast(msg, kind = 'info', sub = '') {
 }
 
 function isModalOpen() { return !!root().firstElementChild; }
-function closeModal() { root().innerHTML = ''; }
+function doesModalPauseGame() { return !!root().querySelector('.modal-backdrop:not([data-live-panel="true"])'); }
+function closeModal() {
+  const controls=document.getElementById('game-settings-controls');
+  const home=document.getElementById('game-settings-home');
+  if(controls&&home)home.appendChild(controls);
+  root().innerHTML = '';
+}
 
-function openModal({ title = '', sub = '', html = '', banner = '', wide = false, narrow = false, actions = [], dismissible = true, onMount = null }) {
+function openModal({ title = '', sub = '', html = '', banner = '', wide = false, narrow = false, actions = [], dismissible = true, pausesGame = true, panelClass = '', onMount = null }) {
   const r = root();
-  r.innerHTML = '';
+  closeModal();
   const back = document.createElement('div');
   back.className = 'modal-backdrop';
+  if(!pausesGame)back.dataset.livePanel='true';
   const head = title ? `<div class="modal-head"><div><div class="modal-title">${title}</div>${sub ? `<div class="modal-sub">${sub}</div>` : ''}</div>${dismissible ? '<button class="modal-close" data-close="1" aria-label="Закрыть">✕</button>' : ''}</div>` : '';
   const foot = actions.length ? `<div class="modal-foot"><div class="spacer"></div>${actions.map((a, i) => `<button class="btn ${a.kind || ''}" data-act="${i}" ${a.disabled ? 'disabled' : ''}>${a.label}</button>`).join('')}</div>` : '';
-  back.innerHTML = `<div class="modal ${wide ? 'wide' : ''} ${narrow ? 'narrow' : ''}" role="dialog" aria-modal="true">${banner}${head}<div class="modal-body">${html}</div>${foot}</div>`;
+  back.innerHTML = `<div class="modal ${wide ? 'wide' : ''} ${narrow ? 'narrow' : ''} ${panelClass}" role="dialog" aria-modal="true">${banner}${head}<div class="modal-body">${html}</div>${foot}</div>`;
   r.appendChild(back);
   if (dismissible) {
     back.addEventListener('pointerdown', e => { if (e.target === back) closeModal(); });
@@ -2713,6 +2802,7 @@ function showDebrief(data) {
 
 __exports.toast = toast;
 __exports.isModalOpen = isModalOpen;
+__exports.doesModalPauseGame = doesModalPauseGame;
 __exports.closeModal = closeModal;
 __exports.openModal = openModal;
 __exports.showMissions = showMissions;
@@ -2741,12 +2831,13 @@ const { formatFor: formatFor } = __load("data.js");
 const { escapeHtml: esc, wrap360: wrap360 } = __load("utils.js");
 function renderBroadcastTools(game,title,body) {
  const st=game.state,s=st.stations.find(s=>s.id===st.selectedBsId),f=formatFor(s||{formatId:st.nextFormatId}),r=st.cityMeasurement;
+ body.classList.add('broadcast-tools');
  title.textContent='РАДИОВЕЩАНИЕ И ТЕЛЕВИДЕНИЕ';
  body.innerHTML=`<div class="info-box">Свободное проектирование. Выберите стандарт и поставьте передатчик на суше. «Замер» показывает качество приёма. Частоты примерные, не разрешение на вещание.</div>
  <label class="field-label">Стандарт<select data-broadcast-format>${BROADCAST_FORMATS.map(b=>`<option value="${b.id}" ${f.id===b.id?'selected':''}>${b.label} · ${b.digital?'цифра':'аналог'}</option>`).join('')}</select></label>
  ${f.service==='tv'?`<label class="field-label">Диапазон ТВ<select data-broadcast-tv-band>${TV_BANDS.map(b=>`<option value="${b.id}" ${(s?tvBandFor(s.freqMHz)?.id:st.broadcastTvBand||'uhf')===b.id?'selected':''}>${b.label}</option>`).join('')}</select></label><small class="dim">Метровые и дециметровые окна — учебные; наличие стандарта не означает разрешение вещания в стране.</small>`:''}
  ${s?`<h3>${esc(s.name)}</h3><label class="field-label">Частота, МГц (${f.min}–${f.max})<input type="number" data-broadcast-frequency min="${f.min}" max="${f.max}" step="${f.freqMHz<3?.001:.01}" value="${s.freqMHz}"></label>
- ${f.service==='tv'&&!f.digital?`<label class="field-label">Звуковая система ТВ<select data-broadcast-audio>${TV_AUDIO_SYSTEMS.map(a=>`<option value="${a.id}" ${tvAudioSystem(s).id===a.id?'selected':''}>${a.label} · ${a.mode} · ${a.offset>0?'+':''}${a.offset} МГц</option>`).join('')}</select></label><small class="dim">Отдельная звуковая несущая: тест 400–1000 Гц, не стереопилот. Выберите соответствующий AM/NFM в SDR.</small><button class="btn btn-small" data-broadcast-sound>SDR: звуковая несущая</button>`:''}
+ ${f.service==='tv'&&!f.digital?`<label class="field-label">Звуковая система ТВ<select data-broadcast-audio>${TV_AUDIO_SYSTEMS.map(a=>`<option value="${a.id}" ${tvAudioSystem(s).id===a.id?'selected':''}>${a.label} · ${a.mode} · ${a.offset>0?'+':''}${a.offset} МГц</option>`).join('')}</select></label><small class="dim">Отдельная звуковая несущая: тест 400–1000 Гц, не стереопилот. Звук ТВ: FM, для L/L′ — AM. Кнопка ниже настроит SDR-прослушку.</small><button class="btn btn-small" data-broadcast-sound>SDR: звуковая несущая</button>`:''}
  ${f.id==='bc-fm'?`<h3>RDS · учебные данные</h3><label><input type="checkbox" data-broadcast-rds ${s.rds?.enabled?'checked':''}> Включить RDS</label><label class="field-label">PS · до 8 символов<input data-broadcast-ps maxlength="8" value="${esc(s.rds?.ps||'FM RADIO')}"></label><label class="field-label">RadioText · до 64 символов<input data-broadcast-rt maxlength="64" value="${esc(s.rds?.text||'')}"></label><label class="field-label">PI · 4 HEX<input data-broadcast-pi maxlength="4" value="${esc(s.rds?.pi||'1234')}"></label><label class="field-label">PTY · 0–31<input type="number" data-broadcast-pty min="0" max="31" step="1" value="${s.rds?.pty||0}"></label><small class="dim">Имитация отображения данных, не RF-кодер RDS 57 кГц.</small>`:''}
  <h3>Общая площадка</h3><p class="dim">${s.siteHostId?`На площадке ${esc(st.stations.find(t=>t.id===s.siteHostId)?.name||s.siteHostId)}; координаты и высота задаются основным передатчиком.`:'Основной передатчик площадки.'} FM/DAB/ТВ можно добавлять на FM/DAB/ТВ и КВ/СВ; обратное размещение КВ/СВ запрещено. ДВ — отдельно.</p>
  ${!s.siteHostId&&BROADCAST_FORMATS.some(b=>canShareBroadcastSite(s.formatId,b.id))?`<label class="field-label">Добавить передатчик на эту площадку<select data-broadcast-guest>${BROADCAST_FORMATS.filter(b=>canShareBroadcastSite(s.formatId,b.id)).map(b=>`<option value="${b.id}">${b.label}</option>`).join('')}</select></label><button class="btn" data-broadcast-attach>+ На эту площадку</button>`:''}
@@ -2768,7 +2859,7 @@ function renderBroadcastTools(game,title,body) {
  el('format').onchange=e=>{const f=broadcastFormat(e.target.value);if(s&&!siteFormatAllowed(st.stations,s,f.id)){e.target.value=s.formatId;return toast('Этот стандарт несовместим с общей площадкой','warn');}st.nextFormatId=f.id;if(s){s.formatId=f.id;s.freqMHz=f.service==='tv'?(TV_BANDS.find(b=>b.id===st.broadcastTvBand)||TV_BANDS[2]).frequency:f.freqMHz;}game.recompute();game._tuneBroadcast(s);game.say(`${formatFor(s||{formatId:st.nextFormatId}).label}: параметры передатчика обновлены. Выберите точку замера для оценки приёма.`);};
  if(el('tv-band'))el('tv-band').onchange=e=>{st.broadcastTvBand=e.target.value;if(s)s.freqMHz=TV_BANDS.find(b=>b.id===e.target.value).frequency;game.recompute();game._tuneBroadcast(s);game.say(`${formatFor(s||{formatId:st.nextFormatId}).label}: параметры передатчика обновлены. Выберите точку замера для оценки приёма.`);};
  if(s){el('apply').onclick=()=>{const freq=Number(el('frequency').value),kw=Number(el('power').value),height=Number(el('height').value),azimuth=Number(el('azimuth').value),tilt=Number(el('tilt').value);if(!broadcastFrequencyAllowed(f,freq)||freq<f.min||freq>f.max||!Number.isFinite(kw)||kw<.1||kw>100||!Number.isFinite(height)||height<10||height>600||!Number.isFinite(azimuth)||azimuth<0||azimuth>360||!Number.isFinite(tilt)||tilt< -15||tilt>20)return toast('Проверьте частоту, мощность, высоту и углы: значения вне диапазона','warn'); if(el('elevation')){const e=Number(el('elevation').value);if(!Number.isFinite(e)||e<3||e>89)return toast('Угол КВ: 3–89°','warn');s.hfElevationDeg=e;}if(el('rds')){try{s.rds=normalizeRds({enabled:el('rds').checked,ps:el('ps').value,text:el('rt').value,pi:el('pi').value,pty:el('pty').value});}catch(error){return toast(error.message,'warn');}}if(el('audio'))s.tvAudioSystem=el('audio').value;s.freqMHz=freq;s.powerDbm=60+10*Math.log10(kw);s.mastH=height;s.azimuth=wrap360(azimuth);s.tilt=tilt;s.antennaPattern=el('pattern').value;game.recompute();game._tuneBroadcast(s);game.say(`${formatFor(s||{formatId:st.nextFormatId}).label}: параметры передатчика обновлены. Выберите точку замера для оценки приёма.`);};
- if(el('sound'))el('sound').onclick=()=>{s.tvAudioSystem=el('audio').value;const a=tvAudioSystem(s);game.spectrum.resetView(s.freqMHz+a.offset,.5,s.freqMHz+a.offset);game.spectrum.setBandwidth(a.mode==='AM'?.012:.15);game.audio.demodulation=a.mode;document.getElementById('sdr-demodulation').value=a.mode;game.setStage('sdr');};
+ if(el('sound'))el('sound').onclick=()=>{s.tvAudioSystem=el('audio').value;const a=tvAudioSystem(s);game.spectrum.resetView(s.freqMHz+a.offset,.5,s.freqMHz+a.offset);game.spectrum.setBandwidth(a.mode==='AM'?.012:.15);const detector=a.mode==='AM'?'AM':'NFM';game.audio.demodulation=detector;document.getElementById('sdr-demodulation').value=detector;game.setStage('sdr');};
  if(el('attach'))el('attach').onclick=()=>{
  if(st.stations.length>=st.maxStations)return toast('Достигнут лимит передатчиков','warn');
  const id=el('guest').value;if(!canShareBroadcastSite(s.formatId,id))return;
@@ -4267,14 +4358,14 @@ function openInfrastructure(game) {
  const redraw=()=>{game.recompute();openInfrastructure(game);};
  const options=all.map(n=>`<option value="${esc(n.id)}">${esc(n.name)}</option>`).join('');
  const targets=(t)=>t.connection==='copper'?(st.telephoneRoutes||[]).map(r=>({id:r.id,name:r.id})):st.stations;
- openModal({title:'Терминалы и транспорт',wide:true,sub:'Учебные профили оборудования · подключения проверяются моделью',html:`
+ openModal({title:'Терминалы и транспорт',wide:true,pausesGame:false,panelClass:'infrastructure-panel',sub:'Управление сетью · симуляция продолжается',html:`
  ${st.retro?`<h3>Телеграфы и таксофоны</h3><div class="infra-form"><label>Модель<select data-terminal-model>${TERMINALS.map(m=>`<option value="${m.id}" ${st.retroStage<m.stage?'disabled':''}>${esc(m.name)}${st.retroStage<m.stage?` · этап ${m.stage+1}`:''}</option>`).join('')}</select></label><label>Подключение<select data-terminal-connection></select></label><label>В ряд (25 м)<input data-terminal-count type="number" value="1" min="1" max="12"></label><button class="btn" data-terminal-place>Разместить на карте</button></div>
  <p class="dim">УТЭК — после 6 этапов; ИСТ — после следующего этапа. Телеграф — медная линия. Выберите подключение, затем точку на суше. Медная линия должна проходить в пределах 150 м.</p>
  ${i.terminals.map(t=>{const status=terminalStatus(t,st,game.terrain,transport),m=terminalModel(t.model);return `<section class="save-row"><b>${esc(m?.name||t.model)} · ${status.ok?'✓ Работает':'✕ Нет связи'}</b><small>${esc(status.reason)}</small><label>Подключение <select data-terminal-edit="${t.id}">${(m?.connections||[]).map(c=>`<option value="${c}" ${t.connection===c?'selected':''}>${CONNECTIONS[c]}</option>`).join('')}</select></label><label>Узел / линия<select data-terminal-target="${t.id}"><option value="auto">Автовыбор</option>${targets(t).map(n=>`<option value="${esc(n.id)}" ${t.target===n.id?'selected':''}>${esc(n.name||n.id)}</option>`).join('')}</select></label><div><button class="btn btn-small" data-infra-focus="${t.id}">Показать</button><button class="btn btn-small" data-terminal-delete="${t.id}">Удалить</button></div></section>`;}).join('')}`:''}
  <h3>Погода, электролинии и ремонт</h3><p class="dim">Воздушные линии подвержены гололёду, тайфунам и смерчам. Подземная прокладка защищает от этого вида аварии. Обрывы сохраняются после потепления, ремонт — учебный, без стоимости и времени. АКБ/генераторы региональных БС пока не моделируются.</p><p class="dim">Май–сентябрь: в каждом 14-дневном интервале шанс опасного события 45% (тайфун или смерч). Зона ветра отмечена на карте; вероятность — игровое правило, не климатическая статистика.</p>
- ${all.filter(n=>st.stations.some(s=>s.id===n.id)&&!n.cellularHostId&&!n.siteHostId).map(n=>`<section class="save-row"><b>${esc(n.name)} · ${st.weatherDamage?.power?.[n.id]?'⚠ '+esc(st.weatherDamage.power[n.id].reason):'Питание исправно'}</b><label>Питающая линия<select data-power-type="${n.id}"><option value="overhead" ${n.powerLineType!=='underground'?'selected':''}>Воздушная</option><option value="underground" ${n.powerLineType==='underground'?'selected':''}>Подземная</option></select></label>${st.weatherDamage?.power?.[n.id]?`<button class="btn btn-small" data-weather-repair="power" data-asset="${n.id}">Восстановить питание</button>`:''}</section>`).join('')}
+ ${all.filter(n=>st.stations.some(s=>s.id===n.id)&&!n.cellularHostId&&!n.siteHostId).map(n=>`<section class="save-row"><b data-live-power="${n.id}">${esc(n.name)} · ${st.weatherDamage?.power?.[n.id]?'⚠ '+esc(st.weatherDamage.power[n.id].reason):'Питание исправно'}</b><label>Питающая линия<select data-power-type="${n.id}"><option value="overhead" ${n.powerLineType!=='underground'?'selected':''}>Воздушная</option><option value="underground" ${n.powerLineType==='underground'?'selected':''}>Подземная</option></select></label><button class="btn btn-small" data-weather-repair="power" data-asset="${n.id}" ${st.weatherDamage?.power?.[n.id]?'':'disabled'}>Восстановить питание</button></section>`).join('')}
  <h3>Температура радиооборудования</h3><p class="dim">Летом: 65% выбора солнечного нагрева на сухой день, поверхность до 30–56 °C. Термозащита отключает отдельные модули и автоматически возвращает их после охлаждения. Защита от солнца/охлаждение пока бесплатны.</p>
- ${st.stations.map(s=>`<section class="save-row"><b>${esc(s.name)} · ${st.thermal?.[s.id]?.tempC?.toFixed(1)??'—'} °C ${st.thermal?.[s.id]?.tripped?'⚠ Термозащита':'· норма'}</b><label>Охлаждение<select data-cooling="${s.id}"><option value="passive" ${!s.cooling||s.cooling==='passive'?'selected':''}>Пассивное</option><option value="shade" ${s.cooling==='shade'?'selected':''}>Солнцезащитный кожух</option><option value="active" ${s.cooling==='active'?'selected':''}>Активное охлаждение</option></select></label></section>`).join('')}
+ ${st.stations.map(s=>`<section class="save-row"><b data-live-thermal="${s.id}">${esc(s.name)} · ${st.thermal?.[s.id]?.tempC?.toFixed(1)??'—'} °C ${st.thermal?.[s.id]?.tripped?'⚠ Термозащита':'· норма'}</b><label>Охлаждение<select data-cooling="${s.id}"><option value="passive" ${!s.cooling||s.cooling==='passive'?'selected':''}>Пассивное</option><option value="shade" ${s.cooling==='shade'?'selected':''}>Солнцезащитный кожух</option><option value="active" ${s.cooling==='active'?'selected':''}>Активное охлаждение</option></select></label></section>`).join('')}
  <h3>РРЛ и оптика</h3><label><input type="checkbox" data-transport-enforce ${i.enforce?'checked':''}> БС работают только при наличии пути к узлу связи</label><p class="dim">Без этой опции сохраняется прежнее условное подключение БС. РРЛ проверяет рельеф и запас; оптика соединяет узлы по нарисованной трассе. Цены и пропускная способность общей сети не рассчитываются.</p>
  <button class="btn btn-small" data-house-place>+ Абонентский дом на карте</button>
  <div class="infra-form"><label>Откуда<select data-link-from>${options}</select></label><label>Куда<select data-link-to>${options}</select></label><label>Тип<select data-link-type><option value="fiber">Оптика по точкам</option><option value="rrl">РРЛ</option></select></label>
@@ -4282,12 +4373,16 @@ function openInfrastructure(game) {
  <label>Прокладка оптики<select data-link-deployment><option value="overhead">Воздушная · риск гололёда/ветра</option><option value="underground">Подземная · защита от гололёда/ветра</option></select></label>
  <label>РРЛ, ГГц<select data-link-ghz>${media?'<option>2.5</option>':''}<option>6</option><option>11</option><option>18</option></select></label><label>Полоса, МГц<select data-link-width><option>7</option><option>14</option><option selected>28</option><option>56</option></select></label><label>Антенна, м<select data-link-dish><option>0.3</option><option selected>0.6</option><option>1.2</option></select></label><label>Мощность, dBm<input data-link-power type="number" min="5" max="30" value="20"></label><button class="btn" data-link-add>Создать соединение</button></div>
  ${st.infraDraft?`<div class="info-box">Проект оптики: ${st.infraDraft.points.length} точек. Добавляйте изгибы на карте. Конец будет привязан к выбранному узлу.<div><button class="btn" data-link-finish>Завершить</button><button class="btn" data-link-undo>Убрать точку</button><button class="btn" data-infra-cancel>Отменить</button><button class="btn" data-infra-continue>К карте</button></div></div>`:''}
- ${transport.links.map(l=>`<section class="save-row"><b>${l.type==='fiber'?'Оптика':'РРЛ'} · ${esc(l.from)} → ${esc(l.to)} · ${l.status.ok?'✓':'✕'}</b><small>${esc(l.status.reason)}${l.type==='rrl'?` · ${l.ghz} ГГц / ${l.width} МГц / ${l.dish} м · запас ${l.status.margin?.toFixed(1)||'—'} дБ ${['fm-video','fm-radio'].includes(l.waveform)?` · ${l.waveform==='fm-radio'?'ЧМ-аудио':'ЧМ-видео'} (не IP-транспорт)`:` · ~${l.status.capacity||0} Мбит/с`}`:` · ${routeStats(l.points).km.toFixed(2)} км`}</small>${l.type==='rrl'?`<button class="btn btn-small" data-link-edit="${l.id}">Настроить РРЛ</button>${media?`<button class="btn btn-small" data-link-monitor="${l.id}">SDR / прослушать ${l.service==='mmds'?'MMDS':'РРЛ'}</button>`:''}`:''}<button class="btn btn-small" data-link-delete="${l.id}">Удалить</button></section>`).join('')}
+ ${transport.links.map(l=>`<section class="save-row"><b>${l.type==='fiber'?'Оптика':'РРЛ'} · ${esc(l.from)} → ${esc(l.to)} · ${l.status.ok?'✓':'✕'}</b><small data-live-link="${l.id}">${esc(l.status.reason)}${l.type==='rrl'?` · ${l.ghz} ГГц / ${l.width} МГц / ${l.dish} м · запас ${l.status.margin?.toFixed(1)||'—'} дБ ${['fm-video','fm-radio'].includes(l.waveform)?` · ${l.waveform==='fm-radio'?'ЧМ-аудио':'ЧМ-видео'} (не IP-транспорт)`:` · ~${l.status.capacity||0} Мбит/с`}`:` · ${routeStats(l.points).km.toFixed(2)} км`}</small>${l.type==='rrl'?`<button class="btn btn-small" data-link-edit="${l.id}">Настроить РРЛ</button>${media?`<button class="btn btn-small" data-link-monitor="${l.id}">SDR / прослушать ${l.service==='mmds'?'MMDS':'РРЛ'}</button>`:''}`:''}<button class="btn btn-small" data-link-delete="${l.id}">Удалить</button></section>`).join('')}
  ${st.monitoredRelayId?'<button class="btn" data-link-monitor-stop>Вернуться к абонентскому приёму</button>':''}
  <p class="dim">ЧМ-видео — звуковая имитация демодулированного видеосигнала 625/50. РРЛ/MMDS прослушивается на приёмном конце линии, не в точке замера. Учебный MMDS — отдельный канал, не полноценная многоканальная система; не все реальные MMDS использовали ЧМ-видео. ЧМ-видеолиния не даёт IP-подключения БС.</p>
- ${i.links.filter(l=>l.type==='fiber').map(l=>`<section class="save-row">Оптика ${esc(l.id)} · ${l.deployment==='underground'?'подземная':'воздушная'}<select data-fiber-type="${l.id}"><option value="overhead" ${l.deployment!=='underground'?'selected':''}>Воздушная</option><option value="underground" ${l.deployment==='underground'?'selected':''}>Подземная</option></select>${st.weatherDamage?.fiber?.[l.id]?`<button class="btn btn-small" data-weather-repair="fiber" data-asset="${l.id}">Устранить обрыв</button>`:''}</section>`).join('')}
+ ${i.links.filter(l=>l.type==='fiber').map(l=>`<section class="save-row">Оптика ${esc(l.id)} · ${l.deployment==='underground'?'подземная':'воздушная'}<select data-fiber-type="${l.id}"><option value="overhead" ${l.deployment!=='underground'?'selected':''}>Воздушная</option><option value="underground" ${l.deployment==='underground'?'selected':''}>Подземная</option></select><button class="btn btn-small" data-weather-repair="fiber" data-asset="${l.id}" ${st.weatherDamage?.fiber?.[l.id]?'':'disabled'}>Устранить обрыв</button></section>`).join('')}
  <h3>Абонентские дома</h3>${i.houses.map(h=>`<div class="save-row">${esc(h.name)} · ${transport.reached.has(h.id)?'✓ Подключён к узлу':'Нет пути к узлу'}<button class="btn btn-small" data-house-delete="${h.id}">Удалить</button></div>`).join('')}
  <button class="btn" data-infra-cancel>Отменить размещение / проект</button>`,onMount:r=>{
+ const content=r.querySelector('.modal-body');
+ const headings=[...content.querySelectorAll(':scope > h3')];
+ headings.forEach(heading=>{const section=document.createElement('details');section.className='infra-section';section.open=true;const summary=document.createElement('summary');summary.textContent=heading.textContent;heading.before(section);section.append(summary);let node=heading.nextSibling;while(node&&!(node.nodeType===1&&node.tagName==='H3')){const next=node.nextSibling;section.append(node);node=next;}heading.remove();});
+ updateInfrastructureLive(game);
  const get=key=>r.querySelector(`[data-${key}]`),on=(key,fn)=>{const b=get(key);if(b)b.onclick=fn;};
  if(st.retro){const update=()=>{get('terminal-connection').innerHTML=terminalModel(get('terminal-model').value).connections.map(c=>`<option value="${c}">${CONNECTIONS[c]}</option>`).join('');};update();get('terminal-model').onchange=update;
  on('terminal-place',()=>{st.infraPlacement={kind:'terminal',model:get('terminal-model').value,connection:get('terminal-connection').value,count:Number(get('terminal-count').value)};game.setStage('map');closeModal();game.say('Нажмите на сушу: поставить ряд терминалов. Для отмены откройте «Терминалы / транспорт».');});}
@@ -4320,7 +4415,21 @@ function openInfrastructure(game) {
  }});
 }
 
+// Patch live readouts only: never replace forms or discard unfinished edits.
+function updateInfrastructureLive(game){
+ const panel=document.querySelector('.infrastructure-panel');if(!panel)return;
+ const now=performance.now();if(panel._liveUpdatedAt!=null&&now-panel._liveUpdatedAt<750)return;panel._liveUpdatedAt=now;
+ const st=game.state;if(!st)return;
+ const subtitle=panel.querySelector('.modal-sub');if(subtitle)subtitle.textContent=st.clock?.paused?'Управление сетью · ручная пауза включена':'Управление сетью · симуляция продолжается';
+ const status=transportStatus(st,game.terrain);
+ panel.querySelectorAll('[data-live-link]').forEach(el=>{const link=status.links.find(l=>l.id===el.dataset.liveLink);if(link)el.textContent=link.status.reason+(link.type==='rrl'?` · ${link.ghz} ГГц / ${link.width} МГц`: ` · ${routeStats(link.points).km.toFixed(2)} км`);});
+ panel.querySelectorAll('[data-live-thermal]').forEach(el=>{const s=st.stations.find(s=>s.id===el.dataset.liveThermal);if(!s)return;const unit=st.thermal?.[s.id];el.textContent=`${s.name} · ${unit?.tempC?.toFixed(1)??'—'} °C · ${unit?.tripped?'Термозащита':'норма'}`;});
+ panel.querySelectorAll('[data-live-power]').forEach(el=>{const s=st.stations.find(s=>s.id===el.dataset.livePower);if(!s)return;el.textContent=`${s.name} · ${st.weatherDamage?.power?.[s.id]?.reason||'Питание исправно'}`;});
+ panel.querySelectorAll('[data-weather-repair]').forEach(b=>{b.disabled=!st.weatherDamage?.[b.dataset.weatherRepair]?.[b.dataset.asset];});
+}
+
 __exports.openInfrastructure = openInfrastructure;
+__exports.updateInfrastructureLive = updateInfrastructureLive;
 return __exports;
 });
 
@@ -7887,6 +7996,7 @@ return __exports;
 // ---- start-screen.js ----
 __cache["start-screen.js"] = (function(){
 const __exports = {};
+const { autoSlot: autoSlot } = __load("saves.js");
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
 // Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
@@ -7960,8 +8070,14 @@ class StartScreen {
 
   _bind() {
     const on = (id, fn) => { const b = document.getElementById(id); if (b) b.addEventListener('click', fn); };
+    on('start-main-play', () => this.togglePlayMenu());
+    on('start-play-back', () => this.togglePlayMenu(false));
+    on('start-exit', () => this.confirmExit());
     on('start-primary', () => this.startPath());
-    on('start-continue', () => this.close());
+    on('start-continue', () => {if(this.game.state&&!this.game.state.finished)this.close();});
+    on('start-new-game', () => this.showNewGame());
+    on('start-new-back', () => this.togglePlayMenu(true));
+    on('start-load-game', () => this.game.openSaves({loadOnly:true}));
     on('start-close-link', () => this.close());
     on('start-levels', () => this.game.openMissions({ canClose: true }));
     on('start-retro', () => this.game.openRetro());
@@ -8002,6 +8118,10 @@ class StartScreen {
     if (!this.el) return;
     closeModal();
     this.isOpen = true;
+    document.getElementById('start-main-menu')?.classList.remove('hidden');
+    document.getElementById('start-new-options')?.classList.add('hidden');
+    document.getElementById('start-play-options')?.classList.add('hidden');
+    document.getElementById('start-main-play')?.setAttribute('aria-expanded','false');
     this.el.classList.remove('hidden');
     this.el.dataset.initial = initial && !this.hasEntered ? '1' : '0';
     this.bgDirty = true;
@@ -8016,6 +8136,42 @@ class StartScreen {
     this.hasEntered = true;
     this.el.classList.add('hidden');
     if (!silent) this.game.audio.blip('ok');
+  }
+
+  togglePlayMenu(open) {
+    const panel=document.getElementById('start-play-options');
+    const button=document.getElementById('start-main-play');
+    const show=open??panel.classList.contains('hidden');
+    document.getElementById('start-main-menu').classList.toggle('hidden',show);
+    document.getElementById('start-new-options').classList.add('hidden');
+    panel.classList.toggle('hidden',!show);button.setAttribute('aria-expanded',String(show));
+    if(show){this.render();document.getElementById(this.game.state&&!this.game.state.finished?'start-continue':'start-new-game')?.focus();}else button.focus();
+  }
+
+  showNewGame(){
+    document.getElementById('start-play-options').classList.add('hidden');
+    document.getElementById('start-new-options').classList.remove('hidden');
+    this.render();document.getElementById('start-primary')?.focus();
+  }
+
+  backMenu(){
+    if(!document.getElementById('start-new-options').classList.contains('hidden')){this.togglePlayMenu(true);return;}
+    if(!document.getElementById('start-play-options').classList.contains('hidden')){this.togglePlayMenu(false);return;}
+    this.close();
+  }
+
+  confirmExit() {
+    openModal({title:'Выйти из игры?',narrow:true,html:'<p>Сохраним текущую игру перед выходом. Если браузер не разрешит закрыть вкладку автоматически, её можно закрыть вручную.</p>',actions:[
+      {label:'Отмена',onClick:()=>closeModal()},
+      {label:'Сохранить и выйти',kind:'btn-accent',onClick:()=>{
+        if(this.game.state&&!this.game.saveSession(autoSlot(this.game.state)))return;
+        this.game._saveGameClock();
+        window.close();
+        // Most browsers prohibit scripts from closing tabs opened by the user.
+        closeModal();
+        toast('Теперь вкладку можно закрыть вручную','info',this.game.state?'Текущая игра сохранена.':'');
+      }}
+    ]});
   }
 
   nextMissionId() {
@@ -8050,12 +8206,7 @@ class StartScreen {
     }
     const st = g.state;
     const cont = document.getElementById('start-continue');
-    if (cont && st) {
-      const rec = prog[st.missionId];
-      cont.innerHTML = st.finished
-        ? `↺ Повторить: ${escapeHtml(st.mission.title)}`
-        : `▣ В пульт: ${escapeHtml(st.mission.title)}${rec && rec.stars ? ` · ${'★'.repeat(rec.stars)}` : ''}`;
-    }
+    if(cont){cont.textContent='Продолжить';cont.disabled=!st||!!st.finished;cont.title=cont.disabled?'Нет незавершённой игры':`Вернуться: ${st.mission.title}`;}
     for (const id of ['start-city', 'start-retro','start-broadcast']) { const b = document.getElementById(id); if (b) { b.classList.toggle('locked', !unlocked); b.setAttribute('aria-disabled', String(!unlocked)); b.title = unlocked ? 'Обучение завершено' : `Завершите обучение: ${done}/3 уровней`; const label = id==='start-broadcast'?'📻 Радиовещание и ТВ':id === 'start-city' ? '🗺 Южное Приморье' : '☎ Ретро-режим'; b.textContent = unlocked ? label : `${label} · после обучения ${done}/3`; } }
     const closeLink = document.getElementById('start-close-link');
     if (closeLink) closeLink.classList.toggle('hidden', !this.hasEntered);
@@ -8125,8 +8276,9 @@ class StartScreen {
     const g = this.game;
     const render = () => {
       openModal({
-        title: 'Настройки приёмника', sub: 'Стартовый монитор и читаемость интерфейса', narrow: true,
+        title: 'Настройки', sub: 'Игровой пульт и стартовый экран', narrow: true,
         html: `
+          <div class="subhead">Управление пультом</div><div data-game-settings-mount></div>
           <div class="st-set-row"><div><b>Линии сканирования ЭЛТ</b><small>Статичные строки поверх меню и игрового пульта</small></div><button type="button" class="seg-btn ${this.crt ? 'active' : ''}" data-set="crt" style="min-width:92px">${this.crt ? 'Вкл' : 'Выкл'}</button></div>
           <div class="st-set-row"><div><b>Движение фона</b><small>По умолчанию фон статичный — меньше зрительного шума</small></div><button type="button" class="seg-btn ${this.liveBg ? 'active' : ''}" data-set="liveBg" style="min-width:92px">${this.liveBg ? 'Живой' : 'Статика'}</button></div>
           <div class="st-set-row"><div><b>Сглаживание текстуры фона</b><small>Мягче вертикальные несущие на фоне</small></div><button type="button" class="seg-btn ${this.denoise ? 'active' : ''}" data-set="denoise" style="min-width:92px">${this.denoise ? 'Вкл' : 'Выкл'}</button></div>
@@ -8136,6 +8288,8 @@ class StartScreen {
           <div class="info-box" style="margin:10px 0 0">Подавление шума здесь меняет только визуальное сглаживание фона. Честность показаний SNR/SINR в задачах не меняется.</div>`,
         actions: [{ label: 'Готово', kind: 'btn-accent', onClick: () => closeModal() }],
         onMount: back => {
+          const controls=document.getElementById('game-settings-controls');
+          if(controls)back.querySelector('[data-game-settings-mount]').appendChild(controls);
           back.querySelectorAll('[data-set]').forEach(b => b.addEventListener('click', async () => {
             const k = b.dataset.set;
             if (k === 'crt') { this.crt = !this.crt; storage.set('efir_crt', this.crt); }
@@ -8321,7 +8475,7 @@ const { signalAudioProfile: signalAudioProfile, SIGNAL_AUDIO_TEXT: SIGNAL_AUDIO_
 const { BROADCAST_IDS: BROADCAST_IDS, broadcastNight: broadcastNight, TV_BANDS: TV_BANDS, broadcastFrequencyAllowed: broadcastFrequencyAllowed } = __load("broadcast.js");
 const { renderBroadcastTools: renderBroadcastTools } = __load("broadcast-ui.js");
 const { initInfrastructure: initInfrastructure, transportStatus: transportStatus, placeTerminalRow: placeTerminalRow } = __load("infrastructure.js");
-const { openInfrastructure: openInfrastructure } = __load("infrastructure-ui.js");
+const { openInfrastructure: openInfrastructure, updateInfrastructureLive: updateInfrastructureLive } = __load("infrastructure-ui.js");
 const { modulationOptions: modulationOptions } = __load("radio-effects.js");
 const { autoSlot: autoSlot, makeSnapshot: makeSnapshot, validSnapshot: validSnapshot, restoreState: restoreState, readSaves: readSaves, writeSave: writeSave } = __load("saves.js");
 const { weatherAt: weatherAt, weatherText: weatherText, WEATHER_NAMES: WEATHER_NAMES } = __load("weather.js");
@@ -8343,7 +8497,7 @@ const { drawProfileView: drawProfileView, drawOtdrView: drawOtdrView } = __load(
 const { SpectrumEngine: SpectrumEngine } = __load("spectrum.js");
 const { RadioAudio: RadioAudio, rxProfileOf: rxProfileOf } = __load("audio.js");
 const { clamp: clamp, escapeHtml: escapeHtml, fmtTime: fmtTime, fmtKm: fmtKm, wrap360: wrap360, bearingDeg: bearingDeg, storage: storage, downloadBlob: downloadBlob } = __load("utils.js");
-const { toast: toast, openModal: openModal, closeModal: closeModal, isModalOpen: isModalOpen, showMissions: showMissions, showHelp: showHelp, showCareer: showCareer, showPitch: showPitch, showFact: showFact, showWhy: showWhy, showDebrief: showDebrief } = __load("ui.js");
+const { toast: toast, openModal: openModal, closeModal: closeModal, isModalOpen: isModalOpen, doesModalPauseGame: doesModalPauseGame, showMissions: showMissions, showHelp: showHelp, showCareer: showCareer, showPitch: showPitch, showFact: showFact, showWhy: showWhy, showDebrief: showDebrief } = __load("ui.js");
 const { categoryTabsHtml: categoryTabsHtml, renderCategoryBody: renderCategoryBody, bindCategoryControls: bindCategoryControls, renderMapStationCard: renderMapStationCard, positionMapStationCard: positionMapStationCard, stationStatusPill: stationStatusPill, formatPickerHtml: formatPickerHtml, sectorRoseSvg: sectorRoseSvg } = __load("antenna-ui.js");
 const { StartScreen: StartScreen } = __load("start-screen.js");
 const { showTraining: showTraining } = __load("academy.js");
@@ -8700,6 +8854,7 @@ class Game {
       else if (a === 'open-pitch') showPitch();
       else if (a === 'why-colors') showFact('hill');
     }));
+    document.getElementById('game-menu-btn').addEventListener('click', () => this.showStartScreen());
     document.getElementById('brand-btn').addEventListener('click', () => this.showStartScreen());
     document.getElementById('accent-btn').addEventListener('click', () => {
       this.contrast = this.contrast === 'high' ? 'normal' : 'high';
@@ -8726,6 +8881,7 @@ class Game {
       this.updateMeters();
     });
     document.getElementById('restart-btn').addEventListener('click', () => {
+      closeModal();
       this.state.broadcast?this.openBroadcast():this.state.retro ? this.openRetro() : this.state.city ? this.openCity() : this.startMission(this.state.missionId);
       toast('Смена начата заново', 'ok');
     });
@@ -8774,29 +8930,21 @@ class Game {
     window.addEventListener('pagehide',()=>{this._saveGameClock();this.autoSave();});
     document.addEventListener('visibilitychange',()=>{this.lastFrame=0;this._saveGameClock();if(document.hidden)this.autoSave();});
     document.addEventListener('keydown', e => {
+      if(e.defaultPrevented)return;
       if (e.target && (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable)) return;
       if (this.startScreen && this.startScreen.isOpen) {
         if (isModalOpen()) return;
-        if (e.key === 'Enter') { e.preventDefault(); this.startScreen.startPath(); }
-        else if (e.key === 'Escape') { e.preventDefault(); this.startScreen.close(); }
+        if(e.key!=='Escape'&&e.target?.closest?.('button,a,summary'))return;
+        if (e.key === 'Enter') { e.preventDefault(); this.startScreen.togglePlayMenu(true); }
+        else if (e.key === 'Escape') { e.preventDefault(); this.startScreen.backMenu(); }
         return;
       }
-      if(e.key==='Escape' && this.state?.city && (this.state.infraPlacement||this.state.infraDraft) && !isModalOpen()){this.state.infraPlacement=null;this.state.infraDraft=null;this.renderToolbar();return;}
+      if(e.key==='Escape'&&!isModalOpen()){e.preventDefault();this.showStartScreen();return;}
       if (this.state?.city && !isModalOpen() && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const action = e.code==='Space' || e.key===' ' ? 'pause' : ['+','=','Add'].includes(e.key) ? 'faster' : ['-','−','Subtract'].includes(e.key) ? 'slower' : null;
         if(action) {
           e.preventDefault();if(!e.repeat)this._clockAction(action);return;
         }
-      }
-      if (e.key === 'Escape' && !isModalOpen() && this.state?.mapTool === 'phone') {
-        e.preventDefault(); this.setMapTool('place'); this.renderTools(); return;
-      }
-      if (e.key === 'Escape' && !isModalOpen() && this.state && this.state.mapTool === 'repeater') {
-        e.preventDefault();
-        this.setMapTool('place');
-        this.renderTools();
-        toast('Режим переноса репитера выключен — клик снова ставит БС', 'info');
-        return;
       }
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault();
@@ -8860,22 +9008,22 @@ class Game {
     finally {this._restoring=false;}
   }
 
-  openSaves() {
+  openSaves({loadOnly=false}={}) {
     const saves=readSaves(),manual=['slot-1','slot-2','slot-3'];
     const slots=[...manual,...Object.keys(saves).filter(k=>k.startsWith('auto-')).sort()];
-    openModal({title:'Сохранения',sub:'Локально в этом браузере · автосохранение каждые 3 минуты игры',
+    openModal({title:loadOnly?'Загрузить игру':'Сохранения',sub:'Локально в этом браузере · автосохранение каждые 3 минуты игры',
       html:`<p class="dim">Сохраняются текущая смена, сеть, дата, погода и камера. Ручные слоты не перезаписываются автоматически. Очистка данных сайта удалит сохранения.</p>${slots.map(slot=>{
         const s=saves[slot],valid=validSnapshot(s),st=s?.state;
         const name=manual.includes(slot)?`Слот ${slot.at(-1)}`:'Авто · '+(st?.city?(st.broadcast?'Радио / ТВ':st.retro?'Ретро':'Владивосток'):st?.missionId||'смена');
-        return `<section class="save-row"><b>${escapeHtml(name)}</b><small class="dim">${valid?escapeHtml(new Date(s.savedAt).toLocaleString())+' · '+(st.city?(st.broadcast?'Радио / ТВ':st.retro?'Ретро':'Владивосток'):escapeHtml(st.missionId))+' · БС: '+st.stations.length:'Пусто или несовместимо'}</small><div>${manual.includes(slot)?`<button class="btn btn-small" data-session-save="${slot}">${valid?'Перезаписать':'Сохранить'}</button>`:''} <button class="btn btn-small" data-session-load="${slot}" ${!valid?'disabled':''}>Загрузить</button></div></section>`;
+        return `<section class="save-row"><b>${escapeHtml(name)}</b><small class="dim">${valid?escapeHtml(new Date(s.savedAt).toLocaleString())+' · '+(st.city?(st.broadcast?'Радио / ТВ':st.retro?'Ретро':'Владивосток'):escapeHtml(st.missionId))+' · БС: '+st.stations.length:'Пусто или несовместимо'}</small><div>${!loadOnly&&manual.includes(slot)?`<button class="btn btn-small" data-session-save="${slot}">${valid?'Перезаписать':'Сохранить'}</button>`:''} <button class="btn btn-small" data-session-load="${slot}" ${!valid?'disabled':''}>Загрузить</button></div></section>`;
       }).join('')}`,
       onMount:root=>{
         root.querySelectorAll('[data-session-save]').forEach(b=>b.onclick=()=>{
           const slot=b.dataset.sessionSave;
-          if(validSnapshot(saves[slot]))openModal({title:'Перезаписать слот?',html:'Предыдущее ручное сохранение будет заменено.',actions:[{label:'Отмена',onClick:()=>this.openSaves()},{label:'Перезаписать',onClick:()=>{this.saveSession(slot);this.openSaves();}}]});
+          if(validSnapshot(saves[slot]))openModal({title:'Перезаписать слот?',html:'Предыдущее ручное сохранение будет заменено.',actions:[{label:'Отмена',onClick:()=>this.openSaves({loadOnly})},{label:'Перезаписать',onClick:()=>{this.saveSession(slot);this.openSaves();}}]});
           else {this.saveSession(slot);this.openSaves();}
         });
-        root.querySelectorAll('[data-session-load]').forEach(b=>b.onclick=()=>openModal({title:'Загрузить сохранение?',html:'Текущая игра будет заменена. Активная игра сначала попадёт в автосохранение.',actions:[{label:'Отмена',onClick:()=>this.openSaves()},{label:'Загрузить',onClick:()=>this.loadSession(b.dataset.sessionLoad)}]}));
+        root.querySelectorAll('[data-session-load]').forEach(b=>b.onclick=()=>openModal({title:'Загрузить сохранение?',html:'Текущая игра будет заменена. Активная игра сначала попадёт в автосохранение.',actions:[{label:'Отмена',onClick:()=>this.openSaves({loadOnly})},{label:'Загрузить',onClick:()=>this.loadSession(b.dataset.sessionLoad)}]}));
       }});
   }
 
@@ -9736,6 +9884,7 @@ class Game {
   _renderCityTools(title, body) {
     const st = this.state;
     if(st.broadcast){renderBroadcastTools(this,title,body);return;}
+    body.classList.remove('broadcast-tools');
     const selected = st.stations.find(s => s.id === st.selectedBsId);
     const current = selected || { formatId: st.nextFormatId, mastH: st.cityNextHeight || 30 };
     const cost = cityCost(current);
@@ -11750,7 +11899,7 @@ class Game {
     const st = this.state;
     if (!st) return;
     const startOpen = !!(this.startScreen && this.startScreen.isOpen);
-    const blocked = isModalOpen() || st.finished || startOpen || document.hidden;
+    const blocked = doesModalPauseGame() || st.finished || startOpen || document.hidden;
     const paused = blocked || !!(st.city && st.clock?.paused);
     const gameHours = st.city ? advanceClock(st.clock,dt,blocked) : 0;
     if(!paused)st.airActivitySeconds=(st.airActivitySeconds||0)+dt;
@@ -11841,6 +11990,7 @@ class Game {
     if (this.meterTimer >= 0.12) {
       this.meterTimer = 0;
       if(st.city&&st.measurePoint&&!paused)refreshCityMeasurement(this);
+      updateInfrastructureLive(this);
       this.updateMeters();
       const m = this.spectrum.measure;
       const info = this.spectrum.inspectVfo();
@@ -11849,7 +11999,7 @@ class Game {
       this.audio.update({
         powerDbm: m.powerDbm, snrDb: m.snrDb, squelch: -99,
         offTuneHz: rxSig ? (this.spectrum.vfoMHz - rxSig.fcMHz) * 1e6 : m.offTuneHz,
-        jammed: m.jammed, paused, signal: rxSig, receiverBandwidthHz:this.spectrum.bwMHz*1e6,
+        jammed: m.jammed, paused:paused||isModalOpen(), signal: rxSig, receiverBandwidthHz:this.spectrum.bwMHz*1e6,
         noiseDbm: sc.noiseDbm != null ? sc.noiseDbm : -105,
       });
     }

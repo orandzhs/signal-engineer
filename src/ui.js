@@ -20,16 +20,23 @@ export function toast(msg, kind = 'info', sub = '') {
 }
 
 export function isModalOpen() { return !!root().firstElementChild; }
-export function closeModal() { root().innerHTML = ''; }
+export function doesModalPauseGame() { return !!root().querySelector('.modal-backdrop:not([data-live-panel="true"])'); }
+export function closeModal() {
+  const controls=document.getElementById('game-settings-controls');
+  const home=document.getElementById('game-settings-home');
+  if(controls&&home)home.appendChild(controls);
+  root().innerHTML = '';
+}
 
-export function openModal({ title = '', sub = '', html = '', banner = '', wide = false, narrow = false, actions = [], dismissible = true, onMount = null }) {
+export function openModal({ title = '', sub = '', html = '', banner = '', wide = false, narrow = false, actions = [], dismissible = true, pausesGame = true, panelClass = '', onMount = null }) {
   const r = root();
-  r.innerHTML = '';
+  closeModal();
   const back = document.createElement('div');
   back.className = 'modal-backdrop';
+  if(!pausesGame)back.dataset.livePanel='true';
   const head = title ? `<div class="modal-head"><div><div class="modal-title">${title}</div>${sub ? `<div class="modal-sub">${sub}</div>` : ''}</div>${dismissible ? '<button class="modal-close" data-close="1" aria-label="Закрыть">✕</button>' : ''}</div>` : '';
   const foot = actions.length ? `<div class="modal-foot"><div class="spacer"></div>${actions.map((a, i) => `<button class="btn ${a.kind || ''}" data-act="${i}" ${a.disabled ? 'disabled' : ''}>${a.label}</button>`).join('')}</div>` : '';
-  back.innerHTML = `<div class="modal ${wide ? 'wide' : ''} ${narrow ? 'narrow' : ''}" role="dialog" aria-modal="true">${banner}${head}<div class="modal-body">${html}</div>${foot}</div>`;
+  back.innerHTML = `<div class="modal ${wide ? 'wide' : ''} ${narrow ? 'narrow' : ''} ${panelClass}" role="dialog" aria-modal="true">${banner}${head}<div class="modal-body">${html}</div>${foot}</div>`;
   r.appendChild(back);
   if (dismissible) {
     back.addEventListener('pointerdown', e => { if (e.target === back) closeModal(); });
