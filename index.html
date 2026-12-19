@@ -1014,6 +1014,22 @@ body.crt-enabled .app { filter:url(#crt-refraction); }
 .module-sdr .vfo-caption { font-size:10px; white-space:normal; overflow:visible; text-overflow:clip; }
 .fmt-card b { white-space:normal; overflow-wrap:anywhere; }
 
+/* Compact Play dialog, clear clock/workspace boundary and centered coverage totals. */
+.modal.play-menu-dialog { width:min(360px,calc(100vw - 24px)); max-width:360px; }
+#game-clock { position:relative; z-index:29; isolation:isolate; }
+#weather-label { flex:1 1 300px; min-width:0; overflow-wrap:anywhere; line-height:1.45; }
+.workspace { position:relative; isolation:isolate; overflow:hidden; }
+.center-stage > .hud-top,.center-stage > .stage-tabs { flex-shrink:0; }
+.hud-goal { flex:1 1 240px; }
+.hud-goal > div { min-width:0; }
+.hud-title { overflow-wrap:anywhere; }
+.city-toolbar .band-filter { align-items:center; }
+.city-toolbar .band-filter [data-band-summary] { display:flex; align-items:center; justify-content:center; align-self:stretch; text-align:center; min-height:34px; padding:4px 8px; line-height:1.4; flex:1 1 110px; }
+@media(max-width:760px) { .city-toolbar .band-filter [data-band-summary] { flex-basis:100%; } }
+/* New Game modes are a single, predictable vertical list. */
+#start-new-options .st-subactions { display:flex; flex-direction:column; align-items:stretch; gap:8px; }
+#start-new-options .st-subactions .btn { flex:0 0 auto; width:100%; min-height:42px; white-space:normal; text-align:center; }
+
 </style>
 </head>
 <body>
@@ -1208,7 +1224,6 @@ body.crt-enabled .app { filter:url(#crt-refraction); }
             </span>
             <div><b>SIGNAL <span>ENGINEER</span></b><small>ПРИМОРЬЕ // SIGNAL ENGINEER · ПУЛЬТ ИНЖЕНЕРА СВЯЗИ</small></div>
           </div>
-          <div class="st-live mono"><i></i>ВЛАДИВОСТОК · БУХТОВО · SIM</div>
           <div class="st-top-actions">
             <span id="start-clock" class="mono dim">00:00:00 UTC</span>
 
@@ -1217,10 +1232,6 @@ body.crt-enabled .app { filter:url(#crt-refraction); }
 
         <div class="start-main">
           <div class="start-hero">
-            <div class="st-eyebrow mono">SIGNAL ENGINEER <span>/</span> УЧЕБНЫЙ СИМУЛЯТОР СВЯЗИ</div>
-            <div class="st-gametitle">Signal <span>Engineer</span></div>
-            <h1 class="st-title">СВЯЗЬ<br>НЕ ДОЛЖНА<br><span>МОЛЧАТЬ.</span></h1>
-            <p class="st-lead">Собери базовую станцию, проведи устойчивую связь школе и ФАПу среди приморских сопок и раскрой три ночные аварии по спектру, створу радиомоста и OTDR. <strong>Ставь БС разных форматов — 2G, 3G, 4G и 5G,</strong> а в отдельном ретро-режиме строй сети ранней телефонии.</p>
             <nav id="start-main-menu" class="st-main-menu" aria-label="Главное меню">
               <button type="button" id="start-main-play" class="btn st-menu-button" aria-expanded="false" aria-controls="start-play-options">Играть</button>
               <button type="button" id="start-settings-btn" class="btn st-menu-button">Настройки</button>
@@ -1242,17 +1253,12 @@ body.crt-enabled .app { filter:url(#crt-refraction); }
               <button type="button" id="start-primary" class="btn btn-accent btn-big">▶ Начать · Уровень 1</button>
             </div>
             <div class="st-subactions">
-              <button type="button" id="start-levels" class="btn btn-ghost btn-small">▦ Уровни</button>
               <button type="button" id="start-city" class="btn btn-primary btn-small">🗺 Южное Приморье</button>
               <button type="button" id="start-broadcast" class="btn btn-ghost btn-small">📻 Радиовещание и ТВ</button>
               <button type="button" id="start-retro" class="btn btn-ghost btn-small">☎ Ретро-режим</button>
-              <button type="button" id="start-career" class="btn btn-ghost btn-small">▤ Профессия</button>
-              <button type="button" id="start-help" class="btn btn-ghost btn-small">? Как играть</button>
             </div>
 
-            <div id="start-progress" class="st-progress" aria-label="Прогресс обучения"></div>
             </div>
-            <div class="st-keyhint mono"><kbd>ENTER</kbd> ИГРАТЬ <kbd>ESC</kbd> <span id="start-esc-hint">ВЕРНУТЬСЯ В ПУЛЬТ</span></div>
           </div>
 
           <section class="st-analyzer" aria-label="Монитор сотовых частот">

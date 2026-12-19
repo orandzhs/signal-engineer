@@ -90,3 +90,18 @@ test('title age label and traffic info blocks removed, receiver controls remain 
  assert.ok(game.includes('flightsAt('));assert.ok(game.includes('shipsAt('));
  for(const id of ['sdr-bandwidth','sdr-span','sdr-demodulation','sdr-audio-btn','tune-left','tune-right'])assert.ok(html.includes(`id="${id}"`));
 });
+test('New Game excludes redundant links and title keyboard hint; Play dialog is compact',()=>{
+ const html=readFileSync(new URL('../template.html',import.meta.url),'utf8');
+ for(const id of ['start-levels','start-career','start-help'])assert.ok(!html.includes(`id="${id}"`));
+ assert.ok(!html.includes('class="st-keyhint mono"'));
+ const css=readFileSync(new URL('../src/styles.css',import.meta.url),'utf8');
+ assert.match(css,/\.modal\.play-menu-dialog\s*\{[^}]*max-width:360px/);
+ assert.match(css,/#game-clock\s*\{[^}]*isolation:isolate/);
+});
+test('minimal title screen has no promotional hero, location badge, hint or progress cards',()=>{
+ const html=readFileSync(new URL('../template.html',import.meta.url),'utf8');
+ for(const marker of ['class="st-live mono"','class="st-eyebrow mono"','class="st-gametitle"','class="st-title"','class="st-lead"','id="start-progress"','class="st-keyhint mono"'])assert.ok(!html.includes(marker),marker);
+ for(const id of ['start-city','start-broadcast','start-retro','start-training','start-main-menu'])assert.ok(html.includes(`id="${id}"`));
+ const css=readFileSync(new URL('../src/styles.css',import.meta.url),'utf8');
+ assert.match(css,/#start-new-options \.st-subactions\s*\{[^}]*flex-direction:column/);
+});

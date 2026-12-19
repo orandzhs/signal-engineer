@@ -999,3 +999,19 @@ body.crt-enabled .app { filter:url(#crt-refraction); }
 .module-sdr .vfo-freq { font-size:clamp(13px,1.3vw,19px); letter-spacing:0; }
 .module-sdr .vfo-caption { font-size:10px; white-space:normal; overflow:visible; text-overflow:clip; }
 .fmt-card b { white-space:normal; overflow-wrap:anywhere; }
+
+/* Compact Play dialog, clear clock/workspace boundary and centered coverage totals. */
+.modal.play-menu-dialog { width:min(360px,calc(100vw - 24px)); max-width:360px; }
+#game-clock { position:relative; z-index:29; isolation:isolate; }
+#weather-label { flex:1 1 300px; min-width:0; overflow-wrap:anywhere; line-height:1.45; }
+.workspace { position:relative; isolation:isolate; overflow:hidden; }
+.center-stage > .hud-top,.center-stage > .stage-tabs { flex-shrink:0; }
+.hud-goal { flex:1 1 240px; }
+.hud-goal > div { min-width:0; }
+.hud-title { overflow-wrap:anywhere; }
+.city-toolbar .band-filter { align-items:center; }
+.city-toolbar .band-filter [data-band-summary] { display:flex; align-items:center; justify-content:center; align-self:stretch; text-align:center; min-height:34px; padding:4px 8px; line-height:1.4; flex:1 1 110px; }
+@media(max-width:760px) { .city-toolbar .band-filter [data-band-summary] { flex-basis:100%; } }
+/* New Game modes are a single, predictable vertical list. */
+#start-new-options .st-subactions { display:flex; flex-direction:column; align-items:stretch; gap:8px; }
+#start-new-options .st-subactions .btn { flex:0 0 auto; width:100%; min-height:42px; white-space:normal; text-align:center; }
