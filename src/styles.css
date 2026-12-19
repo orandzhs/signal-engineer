@@ -1015,3 +1015,17 @@ body.crt-enabled .app { filter:url(#crt-refraction); }
 /* New Game modes are a single, predictable vertical list. */
 #start-new-options .st-subactions { display:flex; flex-direction:column; align-items:stretch; gap:8px; }
 #start-new-options .st-subactions .btn { flex:0 0 auto; width:100%; min-height:42px; white-space:normal; text-align:center; }
+/* Toolbars size to their controls instead of stretching every group to the tallest. */
+.canvas-toolbar.city-toolbar { align-items:center; }
+.city-toolbar .tool-group { align-items:center; align-self:center; }
+.city-toolbar > [data-infrastructure] { align-self:center; min-height:36px; }
+.city-toolbar .band-filter { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; padding:5px 8px; }
+.city-toolbar .band-filter label { justify-content:center; flex-wrap:wrap; }
+.city-toolbar .band-filter [data-band-summary] { min-height:0; padding:2px 4px; align-self:center; }
+.city-toolbar .tool-btn { align-self:center; min-height:34px; }
+#legend-module .legend-list > div { display:flex; align-items:flex-start; gap:7px; min-width:0; line-height:1.45; overflow-wrap:anywhere; }
+#legend-module .lg { flex:0 0 12px; margin:3px 0 0; }
+#legend-module .mini-btn { width:100%; white-space:normal; text-align:left; line-height:1.4; }
+.modal.game-pause-menu { width:min(360px,calc(100vw - 24px)); max-width:360px; }
+.st-menu-title { width:min(100%,360px); margin:12px 0 6px; color:#f0f3f6; font-size:28px; font-weight:800; letter-spacing:-.04em; }
+.st-menu-title span { color:#aab8c5; }
