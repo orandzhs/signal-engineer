@@ -22,6 +22,8 @@ export function toast(msg, kind = 'info', sub = '') {
 export function isModalOpen() { return !!root().firstElementChild; }
 export function doesModalPauseGame() { return !!root().querySelector('.modal-backdrop:not([data-live-panel="true"])'); }
 export function closeModal() {
+  const play=document.getElementById('start-play-options'),playHome=document.getElementById('start-play-home');
+  if(play&&playHome){play.classList.add('hidden');playHome.appendChild(play);}
   const controls=document.getElementById('game-settings-controls');
   const home=document.getElementById('game-settings-home');
   if(controls&&home)home.appendChild(controls);
