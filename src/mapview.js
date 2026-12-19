@@ -1,3 +1,5 @@
+import {CIVIL_PORTS} from './maritime.js';
+import {AIRPORTS} from './aviation.js';
 import {CONNECTIONS,terminalModel} from './infrastructure.js';
 import { WEATHER_NAMES } from './weather.js';
 // SPDX-License-Identifier: AGPL-3.0-or-later
@@ -697,10 +699,34 @@ export class MapView {
         ctx.strokeText(bs.name, p.x + 15, p.y - 6); ctx.fillStyle = '#fff'; ctx.fillText(bs.name, p.x + 15, p.y - 6);
       }
     }
+    if((state.env.climate?.snowDepthCm||0)>0){ctx.fillStyle=`rgba(218,230,239,${Math.min(.16,state.env.climate.snowDepthCm/300)})`;ctx.fillRect(0,0,w,h);}
+    if((state.env.climate?.icingMm||0)>5){ctx.fillStyle='rgba(170,212,234,.035)';ctx.fillRect(0,0,w,h);}
     if(state.env.weather !== 'clear' && state.env.climate) {
       const snow=['snow','wetsnow','blizzard'].includes(state.env.weather);
       ctx.fillStyle=snow?'rgba(210,225,240,.06)':state.env.weather==='fog'?'rgba(205,215,225,.10)':'rgba(130,160,185,.05)';
       ctx.fillRect(0,0,w,h);
+    }
+    ctx.font='11px sans-serif';
+    for(const port of CIVIL_PORTS){const p=this.toScreen(port.x,port.y);if(p.x<0||p.y<0||p.x>w||p.y>h)continue;
+      ctx.fillStyle='#8bcbd0';ctx.fillText(`⚓ ${port.name}`,p.x+6,p.y-6);ctx.fillRect(p.x-3,p.y-3,6,6);
+    }
+    for(const ship of state.env.ships||[]){const p=this.toScreen(ship.x,ship.y);if(p.x<0||p.y<0||p.x>w||p.y>h)continue;
+      ctx.save();ctx.translate(p.x,p.y);ctx.rotate(ship.heading);ctx.fillStyle='#a6d8cc';ctx.beginPath();ctx.moveTo(8,0);ctx.lineTo(2,-4);ctx.lineTo(-7,-4);ctx.lineTo(-7,4);ctx.lineTo(2,4);ctx.closePath();ctx.fill();ctx.restore();
+      ctx.fillStyle='#a6d8cc';ctx.fillText(`${ship.name} · из ${ship.port}`,p.x+10,p.y+11);
+    }
+    const event=state.env.climate?.severeEvent;
+    if(event){const p=this.toScreen(event.x,event.y),r=event.radiusKm*this.box.s;
+      ctx.save();ctx.strokeStyle=event.kind==='typhoon'?'#e9ac68':'#ef7c78';ctx.fillStyle=event.kind==='typhoon'?'rgba(233,172,104,.09)':'rgba(239,124,120,.17)';ctx.lineWidth=2;ctx.setLineDash([7,5]);ctx.beginPath();ctx.arc(p.x,p.y,r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.setLineDash([]);ctx.font='bold 12px sans-serif';ctx.fillStyle='#ffce99';ctx.fillText(`${event.kind==='typhoon'?'Тайфун':'Смерч'} · ${event.windMs} м/с · учебная зона`,p.x+10,p.y);ctx.restore();
+    }
+    // Civil aviation overlay. Positions are simulated, never live tracking.
+    ctx.font='11px sans-serif';
+    for(const airport of AIRPORTS){const p=this.toScreen(airport.x,airport.y);if(p.x<0||p.y<0||p.x>w||p.y>h)continue;
+      ctx.fillStyle='#b1ceda';ctx.fillRect(p.x-4,p.y-4,8,8);ctx.fillText(`✈ ${airport.name}${airport.joint?' · совместный':''}`,p.x+8,p.y-7);
+    }
+    for(const plane of state.env.aircraft||[]){const p=this.toScreen(plane.x,plane.y);if(p.x<0||p.y<0||p.x>w||p.y>h)continue;
+      ctx.save();ctx.translate(p.x,p.y);ctx.rotate(Math.atan2(plane.vy,plane.vx));ctx.strokeStyle='#efd298';ctx.lineWidth=2;
+      ctx.beginPath();ctx.moveTo(-7,0);ctx.lineTo(8,0);ctx.moveTo(0,-6);ctx.lineTo(3,0);ctx.lineTo(0,6);ctx.stroke();ctx.restore();
+      ctx.fillStyle='#efd298';ctx.fillText(`${plane.name} · ${plane.destination} · ${plane.altitudeKm.toFixed(1)} км`,p.x+11,p.y+12);
     }
     this._drawCityScale(ctx, w, h, state);
     ctx.restore();

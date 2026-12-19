@@ -1161,6 +1161,293 @@ body.crt-enabled::after { content:""; position:fixed; inset:0; z-index:10000; po
 "use strict";
 const __cache = Object.create(null);
 
+// ---- thermal.js ----
+__cache["thermal.js"] = (function(){
+const __exports = {};
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// User-requested 65% solar heating scenario, not measured regional temperatures.
+const hash=n=>{let x=Math.imul(n^0x5916a7,0x45d9f3b);x=Math.imul(x^(x>>>16),0x45d9f3b);return ((x^(x>>>16))>>>0)/4294967296;};
+function solarHeatAt(timeMs,climate){
+ const d=new Date(timeMs),month=d.getMonth(),hour=d.getHours()+d.getMinutes()/60;
+ const day=Math.floor(Date.UTC(d.getFullYear(),month,d.getDate())/86400000);
+ const selected=month>=5&&month<=7&&hash(day)<.65;
+ const active=selected&&hour>=10&&hour<18&&climate.precipitation===0&&!climate.severeEvent;
+ // Temperature of exposed surface, NOT shaded air. Daily peak is 30..56 C.
+ const peak=30+26*hash(day+573);
+ const surfaceTempC=active?Math.max(climate.tempC,30+(peak-30)*Math.sin(Math.PI*(hour-10)/8)):climate.tempC;
+ return {selected,active,peakC:peak,surfaceTempC:Math.round(surfaceTempC*10)/10};
+}
+const unitHash=id=>hash([...id].reduce((a,c)=>Math.imul(a,31)+c.charCodeAt(0)|0,0));
+function advanceThermal(st,hours){
+ const c=st.env?.climate;
+ if(!c||!Number.isFinite(hours)||hours<=0)return false;
+ const units=st.thermal||={};let changed=false;
+ for(const s of st.stations||[]){
+  const h=unitHash(s.id),trip=53+h*7;
+  const unit=units[s.id]||={tempC:c.tempC,tripped:false};
+  const cooling=s.cooling==='active'?12:s.cooling==='shade'?6:0;
+  const ambient=c.solarHeat?.active?c.solarHeat.surfaceTempC:c.tempC;
+  const supplyOff=!!st.weatherDamage?.power?.[s.cellularHostId||s.siteHostId||s.id];
+  const target=Math.max(c.tempC,ambient-cooling)+(unit.tripped||supplyOff?0:6);
+  unit.tempC=target+(unit.tempC-target)*Math.exp(-hours/(.3+h*.3));
+  if(!unit.tripped&&unit.tempC>=trip){unit.tripped=true;changed=true;}
+  else if(unit.tripped&&unit.tempC<=trip-8){unit.tripped=false;changed=true;}
+ }
+ return changed;
+}
+const thermalOutageIds=st=>(st.stations||[]).filter(s=>st.thermal?.[s.id]?.tripped).map(s=>s.id);
+
+__exports.thermalOutageIds = thermalOutageIds;
+__exports.solarHeatAt = solarHeatAt;
+__exports.advanceThermal = advanceThermal;
+return __exports;
+});
+
+// ---- severe-weather.js ----
+__cache["severe-weather.js"] = (function(){
+const __exports = {};
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// User-requested gameplay probabilities, NOT regional meteorological statistics.
+const HOUR=3600000,DAY=24*HOUR;
+const random=(n,salt)=>{let x=Math.imul(n^salt,0x45d9f3b);x=Math.imul(x^(x>>>16),0x45d9f3b);return ((x^(x>>>16))>>>0)/4294967296;};
+function severeEpisode(year,index){
+ const start=Date.UTC(year,4,1)+index*14*DAY,end=Date.UTC(year,9,1);
+ if(!Number.isInteger(index)||index<0||start>=end)return null;
+ const seed=year*31+index,kind=random(seed,7781)<.7?'typhoon':'tornado';
+ const durationHours=kind==='typhoon'?36:1;
+ const x=-65+random(seed,432)*90,y=-60+random(seed,627)*110;
+ const available=Math.max(0,Math.floor((Math.min(end,start+14*DAY)-start)/HOUR)-durationHours);
+ return {id:`${year}-${index}`,enabled:random(seed,5179)<.45,kind,durationHours,
+  startMs:start+Math.floor(random(seed,9137)*(available+1))*HOUR,
+  from:kind==='typhoon'?{x,y:80}:{x,y},to:kind==='typhoon'?{x:10+random(seed,845)*70,y:-90}:{x:x+20,y:y-15},
+  radiusKm:kind==='typhoon'?100:5,windMs:kind==='typhoon'?36:60,precipitation:kind==='typhoon'?32:24};
+}
+function severeWeatherAt(timeMs){
+ const d=new Date(timeMs),month=d.getMonth();if(month<4||month>8)return null;
+ const civil=Date.UTC(d.getFullYear(),month,d.getDate(),d.getHours(),d.getMinutes());
+ const index=Math.floor((civil-Date.UTC(d.getFullYear(),4,1))/(14*DAY)),event=severeEpisode(d.getFullYear(),index);
+ if(!event?.enabled||civil<event.startMs||civil>=event.startMs+event.durationHours*HOUR)return null;
+ const progress=(civil-event.startMs)/(event.durationHours*HOUR);
+ return {...event,progress,x:event.from.x+(event.to.x-event.from.x)*progress,y:event.from.y+(event.to.y-event.from.y)*progress};
+}
+function severeExposure(event,point){
+ if(!event||!point)return 0;
+ const distance=Math.hypot(point.x-event.x,point.y-event.y);
+ return Math.max(0,1-distance/event.radiusKm);
+}
+function severeLineExposure(event,points=[]){
+ if(!event||!points.length)return 0;
+ let best=severeExposure(event,points[0]);
+ for(let n=1;n<points.length;n++){
+ const a=points[n-1],b=points[n],dx=b.x-a.x,dy=b.y-a.y;
+ const t=Math.max(0,Math.min(1,((event.x-a.x)*dx+(event.y-a.y)*dy)/(dx*dx+dy*dy||1)));
+ best=Math.max(best,severeExposure(event,{x:a.x+dx*t,y:a.y+dy*t}));
+ }return best;
+}
+
+__exports.severeEpisode = severeEpisode;
+__exports.severeWeatherAt = severeWeatherAt;
+__exports.severeExposure = severeExposure;
+__exports.severeLineExposure = severeLineExposure;
+return __exports;
+});
+
+// ---- weather-damage.js ----
+__cache["weather-damage.js"] = (function(){
+const __exports = {};
+const { severeExposure: severeExposure, severeLineExposure: severeLineExposure } = __load("severe-weather.js");
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Persistent educational ice-loading failures, not engineering reliability rates.
+const hash=s=>{let h=0;for(const c of s)h=Math.imul(h,31)+c.charCodeAt(0)|0;return (h>>>0)/4294967296;};
+function advanceWeatherDamage(st,hours){
+ const c=st.env?.climate;if(!c||!Number.isFinite(hours)||hours<=0)return false;
+ const damage=st.weatherDamage||={power:{},fiber:{},load:{}};
+ let changed=false;
+ const apply=(type,id,exposed,exposure=0)=>{
+  const key=type+':'+id;
+  if(!exposed||damage[type][id])return;
+  const iceStress=c.icingMm>0?(c.icingMm/8)*(1+c.windMs/30):0;
+  const stormStress=c.severeEvent?exposure*(c.severeEvent.kind==='tornado'?30:3):0;
+  const stress=iceStress+stormStress;
+  damage.load[key]=Math.max(0,(damage.load[key]||0)+(stress>0?stress*hours:-.25*hours));
+  if(damage.load[key]>3+hash(key)*6){damage[type][id]={time:st.clock?.timeMs||0,reason:stormStress>0?(c.severeEvent.kind==='tornado'?'Обрыв от смерча':'Обрыв от тайфуна'):'Обрыв от гололёдно-ветровой нагрузки'};changed=true;}
+ };
+ for(const s of st.stations||[])if(!s.cellularHostId&&!s.siteHostId)apply('power',s.id,s.powerLineType!=='underground',severeExposure(c.severeEvent,s));
+ for(const l of st.infrastructure?.links||[])if(l.type==='fiber')apply('fiber',l.id,l.deployment!=='underground',severeLineExposure(c.severeEvent,l.points?.length?l.points:[...(st.stations||[]),...(st.infrastructure?.houses||[])].filter(s=>s.id===l.from||s.id===l.to)));
+ return changed;
+}
+function powerOutageIds(st){
+ const damaged=st.weatherDamage?.power||{};
+ return (st.stations||[]).filter(s=>damaged[s.cellularHostId||s.siteHostId||s.id]).map(s=>s.id);
+}
+function repairWeatherDamage(st,type,id){
+ if(!['power','fiber'].includes(type))return;
+ const d=st.weatherDamage;if(!d)return;
+ delete d[type][id];d.load[type+':'+id]=0;
+}
+
+__exports.advanceWeatherDamage = advanceWeatherDamage;
+__exports.powerOutageIds = powerOutageIds;
+__exports.repairWeatherDamage = repairWeatherDamage;
+return __exports;
+});
+
+// ---- aviation.js ----
+__cache["aviation.js"] = (function(){
+const __exports = {};
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Public civil airport coordinates: OurAirports via datasets/airport-codes (NOTICE).
+// Explicit allowlist: no purely military bases or military flight simulation.
+const CIVIL_AIRPORTS=[
+ {id:'VVO',name:'Кневичи · Владивосток',lat:43.396256,lon:132.148155,joint:true},
+ {id:'RZH',name:'Преображение',lat:42.921698,lon:133.904438},
+ {id:'KVR',name:'Кавалерово',lat:44.2726,lon:135.029},
+ {id:'DHG',name:'Дальнегорск',lat:44.558748,lon:135.490005},
+ {id:'TLY',name:'Пластун',lat:44.814999,lon:136.292007},
+ {id:'NEI',name:'Терней',lat:45.0825,lon:136.5912},
+ {id:'DLR',name:'Дальнереченск',lat:45.879857,lon:133.737629},
+ {id:'RU-0539',name:'Барановский · Уссурийск',lat:43.751678,lon:132.007553,sport:true}
+];
+const AIRCRAFT_MODELS={
+ an2:{name:'Ан-2 · спортивный',speedKmh:180,altitudeKm:1.8,rcs:7},
+ tu154:{name:'Ту-154М',speedKmh:850,altitudeKm:10.5,rcs:24},
+ il62:{name:'Ил-62М',speedKmh:850,altitudeKm:10,rcs:30},
+ b777:{name:'Boeing 777-300ER',speedKmh:890,altitudeKm:10.7,rcs:50},
+ a330:{name:'Airbus A330-300',speedKmh:870,altitudeKm:10.5,rcs:42},
+ b737:{name:'Boeing 737-800',speedKmh:830,altitudeKm:10,rcs:20},
+ an24:{name:'Ан-24',speedKmh:450,altitudeKm:4.5,rcs:12},
+ dhc6:{name:'DHC-6 Twin Otter',speedKmh:280,altitudeKm:2.8,rcs:5}
+};
+const aviationProject=(lon,lat)=>({x:2.3+(lon-131.91)*81.3,y:2.9+(43.13-lat)*111.1});
+const AIRPORTS=CIVIL_AIRPORTS.map(a=>({...a,...aviationProject(a.lon,a.lat)}));
+function flightsAt(seconds=0,retro=false){
+ const hub=AIRPORTS[0],local=AIRPORTS[1];
+ const routes=[
+  {from:AIRPORTS.find(a=>a.id==='RU-0539'),to:aviationProject(132.15,43.82),destination:'Уссурийск · спортивный полёт',model:'an2',offset:0},
+  {to:{x:-420,y:-520},destination:'Москва',model:retro?'tu154':'b777',offset:0},
+  {to:{x:-360,y:-450},destination:'Москва → Владивосток',model:retro?'il62':'a330',offset:1600,inbound:true},
+  {to:local,destination:'Преображение',model:retro?'an24':'dhc6',offset:700},
+  {to:{x:60,y:-500},destination:'Хабаровск',model:retro?'tu154':'b737',offset:1000}
+ ];
+ return routes.map((r,index)=>{
+  const origin=r.from||hub;
+  const model=AIRCRAFT_MODELS[r.model],distance=Math.hypot(r.to.x-origin.x,r.to.y-origin.y),duration=distance/model.speedKmh*3600;
+  const cycle=duration+600,elapsed=((seconds+r.offset)%cycle+cycle)%cycle;
+  if(elapsed>duration)return null;
+  const u=elapsed/duration,t=r.inbound?1-u:u;
+  const x=origin.x+(r.to.x-origin.x)*t,y=origin.y+(r.to.y-origin.y)*t;
+  return {id:`civil-${index}`,model:r.model,name:model.name,destination:r.destination,x,y,
+   altitudeKm:Math.min(model.altitudeKm,Math.max(.05,Math.min(t,1-t)*distance*.085)),
+   vx:(r.to.x-origin.x)/distance*model.speedKmh/3600*(r.inbound?-1:1),
+   vy:(r.to.y-origin.y)/distance*model.speedKmh/3600*(r.inbound?-1:1),rcs:model.rcs};
+ }).filter(Boolean);
+}
+function aircraftScatter({tx,rx,frequencyMHz,planes=[],seconds=0}){
+ if(!(frequencyMHz>=30&&frequencyMHz<=6000))return {gainDb:0,dopplerHz:0,count:0};
+ let gainDb=0,dopplerHz=0,count=0;
+ for(const a of planes){
+  const h=a.altitudeKm;if(!(h>.15))continue;
+  const dt=Math.hypot(a.x-tx.x,a.y-tx.y),dr=Math.hypot(a.x-rx.x,a.y-rx.y);
+  if(dt>3.57*(Math.sqrt(h*1000)+Math.sqrt(tx.mastH||30))||dr>3.57*(Math.sqrt(h*1000)+Math.sqrt(rx.mastH||2)))continue;
+  const direct=Math.hypot(tx.x-rx.x,tx.y-rx.y);
+  const excess=Math.hypot(dt,h)+Math.hypot(dr,h)-direct;
+  // Bounded visibility/geometry proxy, not a calibrated bistatic radar equation.
+  const strength=Math.min(.65,(a.rcs/50)*Math.exp(-excess/60)*Math.exp(-(dt+dr)/450));
+  if(strength<.015)continue;
+  const rate=(a.vx||0)*((a.x-tx.x)/Math.max(1,dt)+(a.x-rx.x)/Math.max(1,dr))+(a.vy||0)*((a.y-tx.y)/Math.max(1,dt)+(a.y-rx.y)/Math.max(1,dr));
+  const doppler=-rate*1000/(299.792458/frequencyMHz);
+  gainDb+=strength*4*Math.sin(seconds*2.1+excess*.7+frequencyMHz*.013);count++;
+  if(Math.abs(doppler)>Math.abs(dopplerHz))dopplerHz=doppler;
+ }
+ return {gainDb:Math.max(-5,Math.min(3,gainDb)),dopplerHz,count};
+}
+
+__exports.CIVIL_AIRPORTS = CIVIL_AIRPORTS;
+__exports.AIRCRAFT_MODELS = AIRCRAFT_MODELS;
+__exports.aviationProject = aviationProject;
+__exports.AIRPORTS = AIRPORTS;
+__exports.flightsAt = flightsAt;
+__exports.aircraftScatter = aircraftScatter;
+return __exports;
+});
+
+// ---- maritime.js ----
+__cache["maritime.js"] = (function(){
+const __exports = {};
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Civilian ports only. Markers approximate harbour positions, not berth coordinates.
+const { aviationProject: aviationProject } = __load("aviation.js");
+const CIVIL_PORTS=[
+ {id:'vladivostok',name:'Владивосток · торговый порт',lon:131.884,lat:43.106},
+ {id:'nakhodka',name:'Находка · торговый порт',lon:132.891,lat:42.809},
+ {id:'vostochny',name:'Восточный',lon:133.052,lat:42.744},
+ {id:'posyet',name:'Посьет',lon:130.8,lat:42.65},
+ {id:'zarubino',name:'Зарубино',lon:131.067,lat:42.633},
+ {id:'preobrazheniye',name:'Преображение · рыбный порт',lon:133.894,lat:42.896}
+].map(p=>({...p,...aviationProject(p.lon,p.lat)}));
+const CIVIL_SHIPS=[
+ {id:'container',name:'Контейнеровоз',speedKmh:32,lengthM:220},
+ {id:'bulker',name:'Балкер',speedKmh:24,lengthM:180},
+ {id:'ferry',name:'Грузопассажирский паром',speedKmh:30,lengthM:140},
+ {id:'trawler',name:'Рыболовный траулер',speedKmh:18,lengthM:55}
+];
+const goal=aviationProject(132.45,42.42);
+function seaSegmentClear(a,b,isWater){
+ const samples=Math.max(1,Math.ceil(Math.hypot(b.x-a.x,b.y-a.y)/.03));
+ for(let n=0;n<=samples;n++){const t=n/samples;if(!isWater(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t))return false;}
+ return true;
+}
+// Coarse harbour-to-sea path, no navigation/depth claims. Never cross mask land.
+function buildSeaRoute(port,isWater){
+ const step=.5,water=new Map();
+ const point=(i,j)=>({x:port.x+i*step,y:port.y+j*step});
+ const wet=(i,j)=>{const key=`${i},${j}`;if(!water.has(key)){const p=point(i,j);water.set(key,isWater(p.x,p.y));}return water.get(key);};
+ let start=null;
+ for(let ring=0;ring<=8&&!start;ring++)for(let i=-ring;i<=ring&&!start;i++)for(let j=-ring;j<=ring;j++)if(wet(i,j)){start={i,j};break;}
+ if(!start)return [];
+ const heuristic=(i,j)=>Math.hypot(point(i,j).x-goal.x,point(i,j).y-goal.y)/step;
+ const first={...start,g:0,f:heuristic(start.i,start.j),parent:null};
+ const open=[first],best=new Map([[`${first.i},${first.j}`,0]]);
+ for(let attempts=0;open.length&&attempts<40000;attempts++){
+  let index=0;for(let n=1;n<open.length;n++)if(open[n].f<open[index].f)index=n;
+  const cur=open.splice(index,1)[0],p=point(cur.i,cur.j);
+  if(Math.hypot(p.x-goal.x,p.y-goal.y)<2){
+   const path=[];for(let n=cur;n;n=n.parent)path.push(point(n.i,n.j));return path.reverse();
+  }
+  for(const [di,dj] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,-1],[1,-1],[-1,1]]){
+   const i=cur.i+di,j=cur.j+dj,key=`${i},${j}`,q=point(i,j),g=cur.g+Math.hypot(di,dj);
+   if(q.x< -116||q.x>132||q.y< -30||q.y>100||g>=(best.get(key)??Infinity)||!wet(i,j)||!seaSegmentClear(p,q,isWater))continue;
+   best.set(key,g);open.push({i,j,g,f:g+heuristic(i,j),parent:cur});
+  }
+ }
+ return [];
+}
+function shipsAt(seconds,routes,isWater=()=>true){
+ const ships=[];
+ routes.forEach(({port,path},index)=>{
+  if(path.length<2)return;
+  const model=CIVIL_SHIPS[index%CIVIL_SHIPS.length];
+  const distances=[0];for(let n=1;n<path.length;n++)distances.push(distances[n-1]+Math.hypot(path[n].x-path[n-1].x,path[n].y-path[n-1].y));
+  const duration=distances.at(-1)/model.speedKmh*3600,wait=900+index*180,cycle=duration+wait;
+  // Periodic departures, with initial harbour dwell rather than a constant stream.
+  const elapsed=((seconds+index*500)%cycle+cycle)%cycle;
+  if(elapsed<wait)return;
+  const d=(elapsed-wait)*model.speedKmh/3600;
+  let n=1;while(n<distances.length-1&&distances[n]<d)n++;
+  const a=path[n-1],b=path[n],t=(d-distances[n-1])/(distances[n]-distances[n-1]);
+  if(!isWater(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t))return;
+  ships.push({id:`merchant-${port.id}`,name:model.name,port:port.name,x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,heading:Math.atan2(b.y-a.y,b.x-a.x),speedKmh:model.speedKmh,lengthM:model.lengthM});
+ });return ships;
+}
+
+__exports.CIVIL_PORTS = CIVIL_PORTS;
+__exports.CIVIL_SHIPS = CIVIL_SHIPS;
+__exports.seaSegmentClear = seaSegmentClear;
+__exports.buildSeaRoute = buildSeaRoute;
+__exports.shipsAt = shipsAt;
+return __exports;
+});
+
 // ---- cellular-site.js ----
 __cache["cellular-site.js"] = (function(){
 const __exports = {};
@@ -2443,6 +2730,8 @@ return __exports;
 // ---- broadcast-ui.js ----
 __cache["broadcast-ui.js"] = (function(){
 const __exports = {};
+const { CIVIL_PORTS: CIVIL_PORTS } = __load("maritime.js");
+const { AIRPORTS: AIRPORTS } = __load("aviation.js");
 const { canShareBroadcastSite: canShareBroadcastSite, siteFormatAllowed: siteFormatAllowed, normalizeRds: normalizeRds } = __load("broadcast-site.js");
 const { TV_AUDIO_SYSTEMS: TV_AUDIO_SYSTEMS, tvAudioSystem: tvAudioSystem } = __load("tv-audio.js");
 // SPDX-License-Identifier: AGPL-3.0-or-later
@@ -2461,6 +2750,7 @@ function renderBroadcastTools(game,title,body) {
  ${f.id==='bc-fm'?`<h3>RDS · учебные данные</h3><label><input type="checkbox" data-broadcast-rds ${s.rds?.enabled?'checked':''}> Включить RDS</label><label class="field-label">PS · до 8 символов<input data-broadcast-ps maxlength="8" value="${esc(s.rds?.ps||'FM RADIO')}"></label><label class="field-label">RadioText · до 64 символов<input data-broadcast-rt maxlength="64" value="${esc(s.rds?.text||'')}"></label><label class="field-label">PI · 4 HEX<input data-broadcast-pi maxlength="4" value="${esc(s.rds?.pi||'1234')}"></label><label class="field-label">PTY · 0–31<input type="number" data-broadcast-pty min="0" max="31" step="1" value="${s.rds?.pty||0}"></label><small class="dim">Имитация отображения данных, не RF-кодер RDS 57 кГц.</small>`:''}
  <h3>Общая площадка</h3><p class="dim">${s.siteHostId?`На площадке ${esc(st.stations.find(t=>t.id===s.siteHostId)?.name||s.siteHostId)}; координаты и высота задаются основным передатчиком.`:'Основной передатчик площадки.'} FM/DAB/ТВ можно добавлять на FM/DAB/ТВ и КВ/СВ; обратное размещение КВ/СВ запрещено. ДВ — отдельно.</p>
  ${!s.siteHostId&&BROADCAST_FORMATS.some(b=>canShareBroadcastSite(s.formatId,b.id))?`<label class="field-label">Добавить передатчик на эту площадку<select data-broadcast-guest>${BROADCAST_FORMATS.filter(b=>canShareBroadcastSite(s.formatId,b.id)).map(b=>`<option value="${b.id}">${b.label}</option>`).join('')}</select></label><button class="btn" data-broadcast-attach>+ На эту площадку</button>`:''}
+ ${/^bc-sw-/.test(f.id)?`<label class="field-label">КВ: угол максимального излучения, °<input data-broadcast-elevation type="number" min="3" max="89" step="1" value="${s.hfElevationDeg||35}"></label><small class="dim">Отдельно от наклона наземной антенны: высокие углы — ближний NVIS-приём, низкие — дальние скачки. День/ночь определяются игровыми часами.</small>`:''}
  <label class="field-label">Мощность, кВт (0,1–100)<input type="number" data-broadcast-power min="0.1" max="100" step="0.1" value="${(10**((s.powerDbm-30)/10)/1000).toFixed(1)}"></label>
  <label class="field-label">Высота вышки, м (10–600)<input type="number" data-broadcast-height min="10" max="600" value="${s.mastH}"></label>
  <label class="field-label">Диаграмма антенны<select data-broadcast-pattern><option value="omni" ${s.antennaPattern!=='directional'?'selected':''}>Круговая</option><option value="directional" ${s.antennaPattern==='directional'?'selected':''}>Направленная · один лепесток</option></select></label>
@@ -2469,12 +2759,15 @@ function renderBroadcastTools(game,title,body) {
  <small class="dim">Азимут действует у направленной антенны; на карте её можно повернуть за маркер A. Наклон действует в обоих режимах. Для ДВ/СВ/КВ диаграмма — условное учебное приближение.</small>
  <div class="seg-row"><button class="btn" data-broadcast-apply>Применить</button><button class="btn" data-broadcast-tune>SDR: к передатчику</button><button class="btn" data-broadcast-new>+ Новый</button><button class="btn" data-broadcast-delete>Удалить</button></div>`:'<p>Режим размещения: нажмите на сушу.</p>'}
  ${r?.broadcast?`<div class="info-box"><b>${esc(r.broadcast.name)} · ${r.broadcast.score}%</b><p>${r.rsrp.toFixed(1)} dBm · SINR ${r.sinr.toFixed(1)} дБ</p>${r.broadcast.description}</div>`:''}
+ ${r?.link?.ionosphere?`<div class="info-box"><b>КВ · ${r.link.ionosphere.state.night?'Ночь':'День'}</b><p>Путь: ${r.link.ionosphere.dominant==='ground'?'земная волна':r.link.ionosphere.layer+' · скачков '+r.link.ionosphere.hops}. Земная: ${r.link.ionosphere.groundDbm.toFixed(1)} dBm · ионосферная: ${Number.isFinite(r.link.ionosphere.skyDbm)?r.link.ionosphere.skyDbm.toFixed(1)+' dBm':'нет возврата'}.</p><p>${r.link.ionosphere.firstHopKm===null?'Частота выше MUF всех моделируемых лучей':`Начало геометрической зоны возврата: ~${Math.round(r.link.ionosphere.firstHopKm)} км`}. ${r.link.ionosphere.deadZone?'Слабые оба пути: возможная зона молчания.':''}</p><small>Виртуальные E/F-слои, поглощение D, до 3 скачков. Не прогноз ионосферы. Дальние скачки могут лежать за пределами региональной карты.</small></div>`:''}
+ <details class="cat-note"><summary>✈ Гражданские аэропорты и самолёты</summary>${AIRPORTS.map(a=>`<div>${esc(a.name)} · ${a.id}${a.joint?' · совместное базирование':''}</div>`).join('')}<p>Маркеры аэропортов видны только в пределах карты Южного Приморья; северные аэропорты — за её границами. Гражданские полёты условные, ускорение ×20, не онлайн-трекинг. Самолётное рассеяние влияет на замер/SDR FM и ТВ, но не на статичную карту покрытия или КВ-ионосферу.</p></details>
+ <details class="cat-note"><summary>⚓ Гражданские морские порты</summary>${CIVIL_PORTS.map(p=>`<div>${esc(p.name)}</div>`).join('')}<p>Периодические учебные выходы гражданских судов ×20; не AIS. Военные корабли/базы исключены.</p></details>
  <h3>Передатчики · ${st.stations.length}/${st.maxStations}</h3>${st.stations.map(t=>`<button class="btn btn-small" data-broadcast-select="${t.id}">${esc(t.name)} · ${formatFor(t).label} · ${t.freqMHz} МГц</button>`).join('')}
- <div class="cat-note">ДВ/СВ: условная земная волна; ночью СВ получает дополнительный запас. КВ: условный суточный ионосферный вклад. FM/ТВ: рельеф, радиовидимость, погода и переотражения. Дальняя зона по всей доступной карте рассчитывается приближённо с шагом 2 км, без глобальных КВ-трасс и точного расчёта почвы/ионосферы. Аналоговые PAL/NTSC/SECAM здесь задают профиль ТВ, а не кодируют изображение.</div>`;
+ <div class="cat-note">ДВ/СВ: условная земная волна; ночью СВ получает дополнительный запас. КВ: земная волна, E/F-возврат и зона молчания, поглощение D днём. FM/ТВ: рельеф, радиовидимость, погода и переотражения. Дальняя зона по всей доступной карте рассчитывается приближённо с шагом 2 км, без глобальных КВ-трасс и точного расчёта почвы/ионосферы. Аналоговые PAL/NTSC/SECAM здесь задают профиль ТВ, а не кодируют изображение.</div>`;
  const el=k=>body.querySelector(`[data-broadcast-${k}]`);
  el('format').onchange=e=>{const f=broadcastFormat(e.target.value);if(s&&!siteFormatAllowed(st.stations,s,f.id)){e.target.value=s.formatId;return toast('Этот стандарт несовместим с общей площадкой','warn');}st.nextFormatId=f.id;if(s){s.formatId=f.id;s.freqMHz=f.service==='tv'?(TV_BANDS.find(b=>b.id===st.broadcastTvBand)||TV_BANDS[2]).frequency:f.freqMHz;}game.recompute();game._tuneBroadcast(s);game.say(`${formatFor(s||{formatId:st.nextFormatId}).label}: параметры передатчика обновлены. Выберите точку замера для оценки приёма.`);};
  if(el('tv-band'))el('tv-band').onchange=e=>{st.broadcastTvBand=e.target.value;if(s)s.freqMHz=TV_BANDS.find(b=>b.id===e.target.value).frequency;game.recompute();game._tuneBroadcast(s);game.say(`${formatFor(s||{formatId:st.nextFormatId}).label}: параметры передатчика обновлены. Выберите точку замера для оценки приёма.`);};
- if(s){el('apply').onclick=()=>{const freq=Number(el('frequency').value),kw=Number(el('power').value),height=Number(el('height').value),azimuth=Number(el('azimuth').value),tilt=Number(el('tilt').value);if(!broadcastFrequencyAllowed(f,freq)||freq<f.min||freq>f.max||!Number.isFinite(kw)||kw<.1||kw>100||!Number.isFinite(height)||height<10||height>600||!Number.isFinite(azimuth)||azimuth<0||azimuth>360||!Number.isFinite(tilt)||tilt< -15||tilt>20)return toast('Проверьте частоту, мощность, высоту и углы: значения вне диапазона','warn'); if(el('rds')){try{s.rds=normalizeRds({enabled:el('rds').checked,ps:el('ps').value,text:el('rt').value,pi:el('pi').value,pty:el('pty').value});}catch(error){return toast(error.message,'warn');}}if(el('audio'))s.tvAudioSystem=el('audio').value;s.freqMHz=freq;s.powerDbm=60+10*Math.log10(kw);s.mastH=height;s.azimuth=wrap360(azimuth);s.tilt=tilt;s.antennaPattern=el('pattern').value;game.recompute();game._tuneBroadcast(s);game.say(`${formatFor(s||{formatId:st.nextFormatId}).label}: параметры передатчика обновлены. Выберите точку замера для оценки приёма.`);};
+ if(s){el('apply').onclick=()=>{const freq=Number(el('frequency').value),kw=Number(el('power').value),height=Number(el('height').value),azimuth=Number(el('azimuth').value),tilt=Number(el('tilt').value);if(!broadcastFrequencyAllowed(f,freq)||freq<f.min||freq>f.max||!Number.isFinite(kw)||kw<.1||kw>100||!Number.isFinite(height)||height<10||height>600||!Number.isFinite(azimuth)||azimuth<0||azimuth>360||!Number.isFinite(tilt)||tilt< -15||tilt>20)return toast('Проверьте частоту, мощность, высоту и углы: значения вне диапазона','warn'); if(el('elevation')){const e=Number(el('elevation').value);if(!Number.isFinite(e)||e<3||e>89)return toast('Угол КВ: 3–89°','warn');s.hfElevationDeg=e;}if(el('rds')){try{s.rds=normalizeRds({enabled:el('rds').checked,ps:el('ps').value,text:el('rt').value,pi:el('pi').value,pty:el('pty').value});}catch(error){return toast(error.message,'warn');}}if(el('audio'))s.tvAudioSystem=el('audio').value;s.freqMHz=freq;s.powerDbm=60+10*Math.log10(kw);s.mastH=height;s.azimuth=wrap360(azimuth);s.tilt=tilt;s.antennaPattern=el('pattern').value;game.recompute();game._tuneBroadcast(s);game.say(`${formatFor(s||{formatId:st.nextFormatId}).label}: параметры передатчика обновлены. Выберите точку замера для оценки приёма.`);};
  if(el('sound'))el('sound').onclick=()=>{s.tvAudioSystem=el('audio').value;const a=tvAudioSystem(s);game.spectrum.resetView(s.freqMHz+a.offset,.5,s.freqMHz+a.offset);game.spectrum.setBandwidth(a.mode==='AM'?.012:.15);game.audio.demodulation=a.mode;document.getElementById('sdr-demodulation').value=a.mode;game.setStage('sdr');};
  if(el('attach'))el('attach').onclick=()=>{
  if(st.stations.length>=st.maxStations)return toast('Достигнут лимит передатчиков','warn');
@@ -2495,6 +2788,67 @@ function renderBroadcastTools(game,title,body) {
 }
 
 __exports.renderBroadcastTools = renderBroadcastTools;
+return __exports;
+});
+
+// ---- ionosphere.js ----
+__cache["ionosphere.js"] = (function(){
+const __exports = {};
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Educational virtual-height, spherical-Earth ray model. Not an ionospheric forecast.
+const R=6371,rad=Math.PI/180;
+function ionosphereState(night=false){
+ return night?{night:true,dAbsorption:1.5,layers:[{name:'E',height:110,criticalMHz:.7},{name:'F',height:300,criticalMHz:3.2}]}:
+ {night:false,dAbsorption:14,layers:[{name:'E',height:110,criticalMHz:2.4},{name:'F1',height:170,criticalMHz:4},{name:'F2',height:260,criticalMHz:6.5}]};
+}
+// Ray launched at elevation e: central angle to virtual reflection point.
+function hopGeometry(height,elevationDeg){
+ const e=elevationDeg*rad,h=R+height;
+ const incidence=Math.asin(R*Math.cos(e)/h);
+ const halfAngle=Math.PI/2-e-incidence;
+ return {distanceKm:Math.max(0,2*R*halfAngle),pathKm:2*Math.sqrt(R*R+h*h-2*R*h*Math.cos(halfAngle)),secant:1/Math.cos(incidence)};
+}
+function shortwavePropagation({frequencyMHz,distanceKm,eirpDbm=62,night=false,elevationDeg=35,timeSeconds=0}){
+ if(!Number.isFinite(frequencyMHz)||frequencyMHz<3||frequencyMHz>30||!Number.isFinite(distanceKm)||distanceKm<0)throw Error('Invalid shortwave path');
+ const d=Math.max(.05,distanceKm),state=ionosphereState(night);
+ // Effective ground loss proxy; real conductivity and terrain are not resolved here.
+ const groundDbm=eirpDbm-(32.44+20*Math.log10(frequencyMHz)+20*Math.log10(d))-18-.14*d*(frequencyMHz/5)**.65;
+ const paths=[];
+ let firstHopKm=Infinity;
+ for(const layer of state.layers){
+  // D absorption fades at high frequencies; daytime E can screen higher layers.
+  const absorption=state.dAbsorption*(5/frequencyMHz)**1.6;
+  for(let e=3;e<=89;e+=2){
+   const g=hopGeometry(layer.height,e);
+   if(frequencyMHz>layer.criticalMHz*g.secant)continue; // above MUF: escapes
+   if(layer.name!=='E'&&state.layers.some(l=>l.height<layer.height&&frequencyMHz<=l.criticalMHz*hopGeometry(l.height,e).secant))continue;
+   firstHopKm=Math.min(firstHopKm,g.distanceKm);
+   const antenna= Math.min(28,12*((e-elevationDeg)/35)**2);
+   for(let hops=1;hops<=3;hops++){
+    const landing=g.distanceKm*hops;
+    const width=Math.max(18,landing*.055);
+    const mismatch=12*((d-landing)/width)**2;
+    if(mismatch>60)continue;
+    const loss=32.44+20*Math.log10(frequencyMHz)+20*Math.log10(Math.max(1,g.pathKm*hops))+absorption*hops+6*hops+5*(hops-1)+antenna+mismatch;
+    paths.push({layer:layer.name,heightKm:layer.height,hops,elevationDeg:e,landingKm:landing,levelDbm:eirpDbm-loss});
+   }
+  }
+ }
+ paths.sort((a,b)=>b.levelDbm-a.levelDbm);
+ // Adjacent sampled rays describe one ray family: do not add their powers as independent transmitters.
+ const best=paths[0],skyDbm=best?.levelDbm??-Infinity;
+ const fadingDb=best?2*(1+Math.sin(timeSeconds*.7+d*.037+frequencyMHz)):0;
+ const skyFaded=skyDbm-fadingDb;
+ const peak=Math.max(groundDbm,skyFaded);
+ const levelDbm=peak+10*Math.log10(10**((groundDbm-peak)/10)+10**((skyFaded-peak)/10));
+ return {groundDbm,skyDbm,levelDbm,fadingDb,firstHopKm:Number.isFinite(firstHopKm)?firstHopKm:null,
+  deadZone:groundDbm< -105&&skyFaded< -105,dominant:!best||groundDbm>=skyFaded?'ground':best.layer,
+  layer:best?.layer||null,hops:best?.hops||0,elevationDeg:best?.elevationDeg??null,state};
+}
+
+__exports.ionosphereState = ionosphereState;
+__exports.hopGeometry = hopGeometry;
+__exports.shortwavePropagation = shortwavePropagation;
 return __exports;
 });
 
@@ -2544,6 +2898,8 @@ return __exports;
 // ---- weather.js ----
 __cache["weather.js"] = (function(){
 const __exports = {};
+const { solarHeatAt: solarHeatAt } = __load("thermal.js");
+const { severeWeatherAt: severeWeatherAt } = __load("severe-weather.js");
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Coastal Vladivostok baseline, not a forecast or a station-by-station model.
 // Monthly humidity/temperature: climate-data.org, 1991–2021 (see README).
@@ -2551,7 +2907,11 @@ const CLIMATE = [
   [-9.3,62,.10],[-6,63,.12],[-.5,64,.18],[6,74,.26],[10.5,83,.40],[14.5,89,.52],
   [19,91,.57],[20,86,.54],[16,75,.35],[9,65,.25],[0,61,.20],[-7,60,.13],
 ];
-const WEATHER_NAMES = {clear:'Ясно',fog:'Морской туман',rain:'Дождь',monsoon:'Муссонный дождь',storm:'Шторм',snow:'Снег',blizzard:'Метель',wetsnow:'Мокрый снег'};
+const WEATHER_NAMES = {typhoon:'Тайфун',tornado:'Смерч',clear:'Ясно',fog:'Морской туман',rain:'Дождь',monsoon:'Муссонный дождь',storm:'Шторм',snow:'Снег',blizzard:'Метель',wetsnow:'Мокрый снег'};
+function winterEpisode(year){
+ const enabled=random(year,1947)<.3;
+ return {enabled,startMs:Date.UTC(year,11,1)+Math.floor(random(year,472)*85)*86400000,durationHours:24};
+}
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 function random(n,salt=0) {let x=(n+salt)|0;x=Math.imul(x^(x>>>16),0x45d9f3b);x=Math.imul(x^(x>>>16),0x45d9f3b);return ((x^(x>>>16))>>>0)/4294967296;}
 function baseWeatherAt(timeMs) {
@@ -2559,15 +2919,20 @@ function baseWeatherAt(timeMs) {
   // Local civil blocks do not drift across timezones or lose persistence on reload.
   const day=Math.floor(Date.UTC(d.getFullYear(),month,d.getDate())/86400000);
   const block=day*2+Math.floor(d.getHours()/12),[mean,rh,wetChance]=CLIMATE[month];
-  const wet=random(block,71)<wetChance, summer=month>=5&&month<=8;
-  const tempC=Math.round((mean+(random(block,5)-.5)*9)*10)/10;
+  const season=month===11?d.getFullYear():d.getFullYear()-1,episode=winterEpisode(season);
+  const civilMs=Date.UTC(d.getFullYear(),month,d.getDate(),d.getHours());
+  const mixed=episode.enabled&&civilMs>=episode.startMs&&civilMs<episode.startMs+episode.durationHours*3600000;
+  const wet=mixed||random(block,71)<wetChance, summer=month>=5&&month<=8;
+  const tempC=mixed?-.5:Math.round((mean+(random(block,5)-.5)*9)*10)/10;
   const severe=wet&&random(block,83)<(summer?.19:.12);
-  const kind=wet?(tempC < -1?(severe?'blizzard':'snow'):tempC<2?'wetsnow':severe?'storm':summer?'monsoon':'rain'):
+  const kind=mixed?'wetsnow':wet?(tempC < -1?(severe?'blizzard':'snow'):tempC<2?'wetsnow':severe?'storm':summer?'monsoon':'rain'):
     summer&&random(block,97)<.38?'fog':'clear';
   const humidity=Math.round(clamp(rh+(random(block,23)-.5)*12+(wet?6:0),35,99));
   const windMs=Math.round((severe?18+random(block,41)*14:3+random(block,41)*8)*10)/10;
   const precipitation=wet?Math.round((severe?12+random(block,53)*23:kind==='monsoon'?2+random(block,53)*10:.3+random(block,53)*3)*10)/10:0;
-  return {key:block,kind,tempC,humidity,windMs,precipitation,windDirection:summer?'ЮВ':'СЗ'};
+  const event=severeWeatherAt(timeMs);
+  if(event)return {key:`${block}:${event.id}:${Math.floor(timeMs/900000)}`,kind:event.kind,tempC,humidity:98,windMs:event.windMs,precipitation:event.precipitation,windDirection:'ЮВ',winterMixed:false,severeEvent:event};
+  return {key:block,kind,tempC,humidity,windMs,precipitation,windDirection:summer?'ЮВ':'СЗ',winterMixed:mixed};
 }
 function weatherAt(timeMs) {
   const c=baseWeatherAt(timeMs), previous=baseWeatherAt(timeMs-12*3600000);
@@ -2575,6 +2940,20 @@ function weatherAt(timeMs) {
     (c.kind!==previous.kind?.7:0);
   // A persistent synthetic inversion proxy, not measured refractivity / an ITU model.
   const active=c.humidity>=80 && change>=.8;
+  let snowWater=0,ice=0;
+  // Reconstruct three days of accumulation; deterministic on reload and calendar jumps.
+  for(let back=6;back>=0;back--){const w=baseWeatherAt(timeMs-back*12*3600000);
+   const snowFraction=w.kind==='wetsnow'?.5:['snow','blizzard'].includes(w.kind)?1:0;
+   snowWater=Math.max(0,snowWater+w.precipitation*snowFraction*12-Math.max(0,w.tempC)*2);
+   ice=Math.max(0,ice+(w.winterMixed?w.precipitation*1.2:w.kind==='wetsnow'&&w.tempC<=1?w.precipitation*.25:0)-Math.max(0,w.tempC)*.8);
+  }
+  c.snowDepthCm=Math.round(Math.min(150,snowWater*.8));
+  c.icingMm=Math.round(Math.min(35,ice)*10)/10;
+  c.rainMmHour=c.precipitation*(c.kind==='wetsnow'?.5:['rain','monsoon','storm','typhoon','tornado'].includes(c.kind)?1:0);
+  c.snowMmHour=Math.max(0,c.precipitation-c.rainMmHour);
+  c.precipitationPhase=c.kind==='wetsnow'?'Снег с дождём':['snow','blizzard'].includes(c.kind)?'Сухой снег':c.rainMmHour>0?'Дождь':'Без осадков';
+  c.solarHeat=solarHeatAt(timeMs,c);
+  c.key=String(c.key)+':heat:'+(c.solarHeat.active?Math.floor(timeMs/3600000):'off');
   c.tropo={active,strength:active?clamp((c.humidity-75)/25*.6+change*.15,0,1):0,change};
   return c;
 }
@@ -2590,7 +2969,7 @@ function tropoEffect(fmt,env={}) {
   return {rangeFactor,gainDb:35*Math.log10(rangeFactor)};
 }
 function weatherSignature(env={}) {
-  return [env.weather,env.climate?.humidity,env.climate?.precipitation,env.climate?.windMs,env.climate?.tropo?.active,env.climate?.tropo?.strength,env.broadcastNight].join(':');
+  return [env.weather,env.climate?.humidity,env.climate?.precipitation,env.climate?.windMs,env.climate?.tempC,env.climate?.icingMm,env.climate?.snowDepthCm,env.climate?.key,env.climate?.tropo?.active,env.climate?.tropo?.strength,env.broadcastNight,env.ionosphereHour].join(':');
 }
 // Pedagogical excess loss: wet vegetation/radomes + precipitation + wind fading.
 // Not ITU rain attenuation: below 6 GHz direct rain/gas absorption is small.
@@ -2598,21 +2977,23 @@ function weatherLossDb(dKm,freqMHz,env={}) {
   const kind=env.weather||'clear', c=env.climate;
   if(!c)return dKm*(kind==='rain'?.5:kind==='wetsnow'?1:0); // training compatibility
   const f=clamp(freqMHz/1000,.3,6),distance=Math.min(Math.max(dKm,0),20);
-  const wet=['rain','monsoon','storm','wetsnow'].includes(kind);
+  const wet=['rain','monsoon','storm','wetsnow','typhoon','tornado'].includes(kind);
   const snow=['snow','blizzard'].includes(kind);
   const moisture=Math.max(0,c.humidity-65)/35;
   const foliage=moisture*(.08+.16*f)*Math.min(distance,5);
   const rain=wet?(c.precipitation*.0008*f*f*distance+(.4+.45*f)*(kind==='wetsnow'?1.8:1)):0;
   const ice=snow?(.15+.1*f)*(kind==='blizzard'?2:1):0;
   const wind=Math.max(0,c.windMs-12)*.04*Math.sqrt(f);
-  return foliage+rain+ice+wind;
+  const accretion=(c.icingMm||0)*(.015+.025*f)+(c.snowDepthCm||0)*.001*f;
+  return foliage+rain+ice+wind+accretion;
 }
 function weatherText(c) {
-  return `${WEATHER_NAMES[c.kind]} · ${c.tempC>0?'+':''}${c.tempC} °C · RH ${c.humidity}% · ${c.windDirection} ${c.windMs} м/с · ${c.precipitation} мм/ч${c.tropo?.active?' · Тропо ↑':''}`;
+  return `${WEATHER_NAMES[c.kind]} · ${c.tempC>0?'+':''}${c.tempC} °C · RH ${c.humidity}% · ${c.windDirection} ${c.windMs} м/с · ${c.precipitation} мм/ч · ${c.precipitationPhase||''} · снег ${c.snowDepthCm||0} см · лёд ${c.icingMm||0} мм${c.winterMixed?' · ⚠ гололёдная нагрузка':''}${c.severeEvent?' · ⚠ опасный ветер, зона на карте':''}${c.solarHeat?.active?' · на солнце '+c.solarHeat.surfaceTempC+' °C · ⚠ нагрев оборудования':''}${c.tropo?.active?' · Тропо ↑':''}`;
 }
 
 __exports.CLIMATE = CLIMATE;
 __exports.WEATHER_NAMES = WEATHER_NAMES;
+__exports.winterEpisode = winterEpisode;
 __exports.weatherAt = weatherAt;
 __exports.tropoEffect = tropoEffect;
 __exports.weatherSignature = weatherSignature;
@@ -3311,6 +3692,8 @@ return __exports;
 // ---- city.js ----
 __cache["city.js"] = (function(){
 const __exports = {};
+const { aircraftScatter: aircraftScatter } = __load("aviation.js");
+const { shortwavePropagation: shortwavePropagation } = __load("ionosphere.js");
 const { isCellularFormat: isCellularFormat } = __load("cellular-site.js");
 const { broadcastFormat: broadcastFormat, broadcastReception: broadcastReception, broadcastAzimuthGain: broadcastAzimuthGain } = __load("broadcast.js");
 const { multipath: multipath, digitalReception: digitalReception } = __load("radio-effects.js");
@@ -3444,10 +3827,12 @@ function receive(path, azimuth, env) {
   const gh = path.omni ? 0 : path.broadcast?broadcastAzimuthGain(path.bearing,azimuth):sectorGain(path.bearing, azimuth);
   const weatherLoss = weatherLossDb(path.dKm, path.freqMHz || 1800, env);
   const echo=multipath(path);
-  const nightGain=path.broadcast&&env.broadcastNight?(path.freqMHz<.4?2:path.freqMHz<3?8:path.freqMHz<30?12:0):0;
+  const hf=path.broadcast&&path.freqMHz>=3&&path.freqMHz<=30?shortwavePropagation({frequencyMHz:path.freqMHz,distanceKm:path.dKm,eirpDbm:path.eirp,night:!!env.broadcastNight,elevationDeg:path.hfElevationDeg||35,timeSeconds:env.ionosphereHour*3600||0}):null;
+  const nightGain=path.broadcast&&!hf&&env.broadcastNight?(path.freqMHz<.4?2:path.freqMHz<3?8:path.freqMHz<30?12:0):0;
+  const aircraft=path.aircraftPath?aircraftScatter({...path.aircraftPath,frequencyMHz:path.freqMHz,planes:env.aircraft||[],seconds:env.aviationSeconds||0}):{gainDb:0,dopplerHz:0,count:0};
   const tropo=tropoEffect({id:path.formatId,freqMHz:path.freqMHz},env);
   return { ...path, gh, weatherLoss, tropoGain: tropo.gainDb, rangeFactor:tropo.rangeFactor,
-    multipath:echo, rsrp: path.level + gh - weatherLoss + tropo.gainDb + echo.gainDb + nightGain };
+    aircraft,ionosphere:hf,multipath:echo, rsrp: (hf?hf.levelDbm:path.level) + gh - weatherLoss + (hf?0:tropo.gainDb + echo.gainDb) + nightGain + aircraft.gainDb };
 }
 
 function reception(links) {
@@ -3555,12 +3940,12 @@ class CityTerrain {
     const eirp = (fmt.txDbm ?? bs.powerDbm ?? 46) + (fmt.antennaGain ?? 16.2);
     const freeLevel = eirp + gv - fspl - clutterLoss - (fmt.referenceOffset ?? RS_OFFSET_DB);
     const reserve=fmt.broadcast?26:14;
-    if (freeLevel + reserve < minLevel) return null;
+    if (!(fmt.broadcast&&fmt.freqMHz>=3&&fmt.freqMHz<=30)&&freeLevel + reserve < minLevel) return null;
     const tr = fmt.longwave?{dKm,waterKm:0,diffLoss:0,los:true,maxObs:0,obsKm:0}:this.trace(bs.x, bs.y, ha, rx.x, rx.y, hr, { freqMHz: fmt.freqMHz, maxLoss: freeLevel + reserve - minLevel });
     if (!tr) return null;
     const level = freeLevel - tr.diffLoss;
     return receive({
-      bsId: bs.id, broadcast:!!fmt.broadcast, freqMHz: fmt.freqMHz, ...tr, omni: !!fmt.omni, bearing, gv, fspl, eirp, level, clutterLoss,
+      aircraftPath:grid?null:{tx:{x:bs.x,y:bs.y,mastH:bs.mastH},rx:{x:rx.x,y:rx.y,mastH:RX_HEIGHT}},bsId: bs.id, hfElevationDeg:bs.hfElevationDeg||35,broadcast:!!fmt.broadcast, freqMHz: fmt.freqMHz, ...tr, omni: !!fmt.omni, bearing, gv, fspl, eirp, level, clutterLoss,
       forestLoss: 0, indoorLoss: 0, excess: 0, formatId: fmt.id, interf: fmt.interf,
       voiceOnly: !!fmt.voiceOnly, minRsrp: fmt.minRsrp, modulation:bs.modulation||'auto', bwMHz:fmt.bwMHz ?? (fmt.id==='nr3500'?18:fmt.id.startsWith('lte')?10:5),
     }, bs.azimuth, env);
@@ -3573,7 +3958,7 @@ class CityTerrain {
 
   _field(s, env) {
     const fmt = formatFor(s);
-    const key = [s.id, s.x, s.y, s.mastH, fmt.id, s.tilt, s.powerDbm, s.freqMHz, s.modulation,s.antennaPattern].join(':');
+    const key = [s.id, s.x, s.y, s.mastH, fmt.id, s.tilt, s.powerDbm, s.freqMHz, s.modulation,s.antennaPattern,s.hfElevationDeg].join(':');
     let field = this.fields.get(s);
     if (!field || field.key !== key) {
       const ha = this.height(s.x, s.y) + (s.mastH || 30);
@@ -3611,7 +3996,7 @@ class CityTerrain {
           const idx=targets[Math.floor(targets.length/2)];
           const x=CITY_BOUNDS.minX+(idx%CITY_NX+.5)*CITY_STEP,y=CITY_BOUNDS.minY+(Math.floor(idx/CITY_NX)+.5)*CITY_STEP;
           const link=this.linkAt(s,{x,y},env,options);
-          if(link && link.level+26>=fmt.minRsrp-25)for(const idx of targets)cells.push({idx,link});
+          if(link && (fmt.longwave&&fmt.freqMHz>=3||link.level+26>=fmt.minRsrp-25))for(const idx of targets)cells.push({idx,link});
         }
       }
       field = { key, cells, azimuth: s.azimuth, weather: weatherSignature(env) };
@@ -3622,8 +4007,8 @@ class CityTerrain {
 
   evaluate(stations, env = {}) {
     const fields = stations.map(s => {
-      s.online = !Array.isArray(env.transportIds) || env.transportIds.includes(s.id);
-      s.backhaul = {ok:s.online,type:Array.isArray(env.transportIds)?'transport':'fiber',cost:0,reason:s.online?(Array.isArray(env.transportIds)?'Подключение к узлу есть':'Условное подключение без проверки транспорта'):'Нет транспортного пути к узлу'}; s.loadMbps = 0; s.capMbps = formatFor(s).capMbps; s.overloaded = false;
+      s.online = (!Array.isArray(env.transportIds) || env.transportIds.includes(s.id))&&!(env.powerOutageIds||[]).includes(s.id)&&!(env.thermalOutageIds||[]).includes(s.id);
+      s.backhaul = {ok:s.online,type:Array.isArray(env.transportIds)?'transport':'fiber',cost:0,reason:(env.thermalOutageIds||[]).includes(s.id)?'Термозащита: перегрев оборудования':(env.powerOutageIds||[]).includes(s.id)?'Обрыв питающей электролинии':s.online?(Array.isArray(env.transportIds)?'Подключение к узлу есть':'Условное подключение без проверки транспорта'):'Нет транспортного пути к узлу'}; s.loadMbps = 0; s.capMbps = formatFor(s).capMbps; s.overloaded = false;
       return s.online?this._field(s, env):null;
     }).filter(Boolean);
 
@@ -3756,7 +4141,8 @@ function radioRelay(link,a,b,terrain,env={}) {
  const d=Math.max(.05,Math.hypot(a.x-b.x,a.y-b.y)),f=link.ghz*1000;
  const tr=terrain.trace(a.x,a.y,terrain.height(a.x,a.y)+(a.mastH||10),b.x,b.y,terrain.height(b.x,b.y)+(b.mastH||10),{freqMHz:f});
  const gain=20*Math.log10(Math.PI*link.dish/(.3/link.ghz)*.6);
- const rain=(env.climate?.precipitation||0)*.008*link.ghz*d;
+ const c=env.climate;
+ const rain=(c?.rainMmHour??c?.precipitation??0)*.008*link.ghz*d+(c?.snowMmHour||0)*.001*link.ghz*d+(c?.icingMm||0)*.06*link.ghz;
  const rx=link.power+2*gain-(32.44+20*Math.log10(d)+20*Math.log10(f))-tr.diffLoss-rain-3;
  const threshold=-84+10*Math.log10(link.width/7);
  return {ok:tr.los&&rx>=threshold,reason:!tr.los?'Рельеф закрывает РРЛ':rx<threshold?'Недостаточный запас':'РРЛ в норме',rx,margin:rx-threshold,km:d,capacity:['fm-video','fm-radio'].includes(link.waveform)?0:link.width*3};
@@ -3765,7 +4151,7 @@ function transportStatus(st,terrain) {
  const i=initInfrastructure(st),all=nodes(st),byId=new Map(all.map(n=>[n.id,n]));
  const links=i.links.map(l=>{
    const a=byId.get(l.from),b=byId.get(l.to);
-   return {...l,status:l.type==='rrl'?radioRelay(l,a,b,terrain,st.env):{ok:!!a&&!!b,reason:a&&b?'Оптика в норме':'Узел удалён'}};
+   return {...l,status:st.weatherDamage?.fiber?.[l.id]?{ok:false,reason:st.weatherDamage.fiber[l.id].reason||'Обрыв воздушной оптики'}:l.type==='rrl'?radioRelay(l,a,b,terrain,st.env):{ok:!!a&&!!b,reason:a&&b?'Оптика в норме':'Узел удалён'}};
  });
  const shared=cellularSiteEdges(st.stations);
  const reached=new Set(['core']);let changed=true;
@@ -3868,6 +4254,7 @@ return __exports;
 // ---- infrastructure-ui.js ----
 __cache["infrastructure-ui.js"] = (function(){
 const __exports = {};
+const { repairWeatherDamage: repairWeatherDamage } = __load("weather-damage.js");
 // SPDX-License-Identifier: AGPL-3.0-or-later
 const { TERMINALS: TERMINALS, CONNECTIONS: CONNECTIONS, initInfrastructure: initInfrastructure, nodes: nodes, transportStatus: transportStatus, terminalStatus: terminalStatus, terminalModel: terminalModel } = __load("infrastructure.js");
 const { routeStats: routeStats } = __load("telephone.js");
@@ -3884,15 +4271,21 @@ function openInfrastructure(game) {
  ${st.retro?`<h3>Телеграфы и таксофоны</h3><div class="infra-form"><label>Модель<select data-terminal-model>${TERMINALS.map(m=>`<option value="${m.id}" ${st.retroStage<m.stage?'disabled':''}>${esc(m.name)}${st.retroStage<m.stage?` · этап ${m.stage+1}`:''}</option>`).join('')}</select></label><label>Подключение<select data-terminal-connection></select></label><label>В ряд (25 м)<input data-terminal-count type="number" value="1" min="1" max="12"></label><button class="btn" data-terminal-place>Разместить на карте</button></div>
  <p class="dim">УТЭК — после 6 этапов; ИСТ — после следующего этапа. Телеграф — медная линия. Выберите подключение, затем точку на суше. Медная линия должна проходить в пределах 150 м.</p>
  ${i.terminals.map(t=>{const status=terminalStatus(t,st,game.terrain,transport),m=terminalModel(t.model);return `<section class="save-row"><b>${esc(m?.name||t.model)} · ${status.ok?'✓ Работает':'✕ Нет связи'}</b><small>${esc(status.reason)}</small><label>Подключение <select data-terminal-edit="${t.id}">${(m?.connections||[]).map(c=>`<option value="${c}" ${t.connection===c?'selected':''}>${CONNECTIONS[c]}</option>`).join('')}</select></label><label>Узел / линия<select data-terminal-target="${t.id}"><option value="auto">Автовыбор</option>${targets(t).map(n=>`<option value="${esc(n.id)}" ${t.target===n.id?'selected':''}>${esc(n.name||n.id)}</option>`).join('')}</select></label><div><button class="btn btn-small" data-infra-focus="${t.id}">Показать</button><button class="btn btn-small" data-terminal-delete="${t.id}">Удалить</button></div></section>`;}).join('')}`:''}
+ <h3>Погода, электролинии и ремонт</h3><p class="dim">Воздушные линии подвержены гололёду, тайфунам и смерчам. Подземная прокладка защищает от этого вида аварии. Обрывы сохраняются после потепления, ремонт — учебный, без стоимости и времени. АКБ/генераторы региональных БС пока не моделируются.</p><p class="dim">Май–сентябрь: в каждом 14-дневном интервале шанс опасного события 45% (тайфун или смерч). Зона ветра отмечена на карте; вероятность — игровое правило, не климатическая статистика.</p>
+ ${all.filter(n=>st.stations.some(s=>s.id===n.id)&&!n.cellularHostId&&!n.siteHostId).map(n=>`<section class="save-row"><b>${esc(n.name)} · ${st.weatherDamage?.power?.[n.id]?'⚠ '+esc(st.weatherDamage.power[n.id].reason):'Питание исправно'}</b><label>Питающая линия<select data-power-type="${n.id}"><option value="overhead" ${n.powerLineType!=='underground'?'selected':''}>Воздушная</option><option value="underground" ${n.powerLineType==='underground'?'selected':''}>Подземная</option></select></label>${st.weatherDamage?.power?.[n.id]?`<button class="btn btn-small" data-weather-repair="power" data-asset="${n.id}">Восстановить питание</button>`:''}</section>`).join('')}
+ <h3>Температура радиооборудования</h3><p class="dim">Летом: 65% выбора солнечного нагрева на сухой день, поверхность до 30–56 °C. Термозащита отключает отдельные модули и автоматически возвращает их после охлаждения. Защита от солнца/охлаждение пока бесплатны.</p>
+ ${st.stations.map(s=>`<section class="save-row"><b>${esc(s.name)} · ${st.thermal?.[s.id]?.tempC?.toFixed(1)??'—'} °C ${st.thermal?.[s.id]?.tripped?'⚠ Термозащита':'· норма'}</b><label>Охлаждение<select data-cooling="${s.id}"><option value="passive" ${!s.cooling||s.cooling==='passive'?'selected':''}>Пассивное</option><option value="shade" ${s.cooling==='shade'?'selected':''}>Солнцезащитный кожух</option><option value="active" ${s.cooling==='active'?'selected':''}>Активное охлаждение</option></select></label></section>`).join('')}
  <h3>РРЛ и оптика</h3><label><input type="checkbox" data-transport-enforce ${i.enforce?'checked':''}> БС работают только при наличии пути к узлу связи</label><p class="dim">Без этой опции сохраняется прежнее условное подключение БС. РРЛ проверяет рельеф и запас; оптика соединяет узлы по нарисованной трассе. Цены и пропускная способность общей сети не рассчитываются.</p>
  <button class="btn btn-small" data-house-place>+ Абонентский дом на карте</button>
  <div class="infra-form"><label>Откуда<select data-link-from>${options}</select></label><label>Куда<select data-link-to>${options}</select></label><label>Тип<select data-link-type><option value="fiber">Оптика по точкам</option><option value="rrl">РРЛ</option></select></label>
  ${media?'<label>Сигнал РРЛ<select data-link-waveform><option value="data">Цифровые данные</option><option value="fm-radio">ЧМ-аудио · радио РРЛ</option><option value="fm-video">ЧМ-видео · РРЛ</option><option value="mmds">ЧМ-видео · MMDS (учебный канал 2,5 ГГц)</option></select></label>':''}
+ <label>Прокладка оптики<select data-link-deployment><option value="overhead">Воздушная · риск гололёда/ветра</option><option value="underground">Подземная · защита от гололёда/ветра</option></select></label>
  <label>РРЛ, ГГц<select data-link-ghz>${media?'<option>2.5</option>':''}<option>6</option><option>11</option><option>18</option></select></label><label>Полоса, МГц<select data-link-width><option>7</option><option>14</option><option selected>28</option><option>56</option></select></label><label>Антенна, м<select data-link-dish><option>0.3</option><option selected>0.6</option><option>1.2</option></select></label><label>Мощность, dBm<input data-link-power type="number" min="5" max="30" value="20"></label><button class="btn" data-link-add>Создать соединение</button></div>
  ${st.infraDraft?`<div class="info-box">Проект оптики: ${st.infraDraft.points.length} точек. Добавляйте изгибы на карте. Конец будет привязан к выбранному узлу.<div><button class="btn" data-link-finish>Завершить</button><button class="btn" data-link-undo>Убрать точку</button><button class="btn" data-infra-cancel>Отменить</button><button class="btn" data-infra-continue>К карте</button></div></div>`:''}
  ${transport.links.map(l=>`<section class="save-row"><b>${l.type==='fiber'?'Оптика':'РРЛ'} · ${esc(l.from)} → ${esc(l.to)} · ${l.status.ok?'✓':'✕'}</b><small>${esc(l.status.reason)}${l.type==='rrl'?` · ${l.ghz} ГГц / ${l.width} МГц / ${l.dish} м · запас ${l.status.margin?.toFixed(1)||'—'} дБ ${['fm-video','fm-radio'].includes(l.waveform)?` · ${l.waveform==='fm-radio'?'ЧМ-аудио':'ЧМ-видео'} (не IP-транспорт)`:` · ~${l.status.capacity||0} Мбит/с`}`:` · ${routeStats(l.points).km.toFixed(2)} км`}</small>${l.type==='rrl'?`<button class="btn btn-small" data-link-edit="${l.id}">Настроить РРЛ</button>${media?`<button class="btn btn-small" data-link-monitor="${l.id}">SDR / прослушать ${l.service==='mmds'?'MMDS':'РРЛ'}</button>`:''}`:''}<button class="btn btn-small" data-link-delete="${l.id}">Удалить</button></section>`).join('')}
  ${st.monitoredRelayId?'<button class="btn" data-link-monitor-stop>Вернуться к абонентскому приёму</button>':''}
  <p class="dim">ЧМ-видео — звуковая имитация демодулированного видеосигнала 625/50. РРЛ/MMDS прослушивается на приёмном конце линии, не в точке замера. Учебный MMDS — отдельный канал, не полноценная многоканальная система; не все реальные MMDS использовали ЧМ-видео. ЧМ-видеолиния не даёт IP-подключения БС.</p>
+ ${i.links.filter(l=>l.type==='fiber').map(l=>`<section class="save-row">Оптика ${esc(l.id)} · ${l.deployment==='underground'?'подземная':'воздушная'}<select data-fiber-type="${l.id}"><option value="overhead" ${l.deployment!=='underground'?'selected':''}>Воздушная</option><option value="underground" ${l.deployment==='underground'?'selected':''}>Подземная</option></select>${st.weatherDamage?.fiber?.[l.id]?`<button class="btn btn-small" data-weather-repair="fiber" data-asset="${l.id}">Устранить обрыв</button>`:''}</section>`).join('')}
  <h3>Абонентские дома</h3>${i.houses.map(h=>`<div class="save-row">${esc(h.name)} · ${transport.reached.has(h.id)?'✓ Подключён к узлу':'Нет пути к узлу'}<button class="btn btn-small" data-house-delete="${h.id}">Удалить</button></div>`).join('')}
  <button class="btn" data-infra-cancel>Отменить размещение / проект</button>`,onMount:r=>{
  const get=key=>r.querySelector(`[data-${key}]`),on=(key,fn)=>{const b=get(key);if(b)b.onclick=fn;};
@@ -3904,7 +4297,7 @@ function openInfrastructure(game) {
   if(i.links.length>=100&&!st.infraEdit)return toast('Лимит: 100 соединений','warn');
   const from=get('link-from').value,to=get('link-to').value;if(from===to)return toast('Выберите разные узлы','warn');
   const type=get('link-type').value;
-  const link={id:`transport-${Date.now()}`,from,to,type,ghz:Number(get('link-ghz').value),width:Number(get('link-width').value),dish:Number(get('link-dish').value),power:Math.max(5,Math.min(30,Number(get('link-power').value)||20))};
+  const link={deployment:get('link-deployment').value,id:`transport-${Date.now()}`,from,to,type,ghz:Number(get('link-ghz').value),width:Number(get('link-width').value),dish:Number(get('link-dish').value),power:Math.max(5,Math.min(30,Number(get('link-power').value)||20))};
   const waveform=type==='rrl'?(get('link-waveform')?.value||'data'):'data';link.waveform=waveform==='mmds'?'fm-video':waveform;link.service=waveform==='mmds'?'mmds':'rrl';if(waveform==='mmds')link.ghz=2.5;
   if(type==='rrl'){const index=i.links.findIndex(l=>l.id===st.infraEdit);if(index>=0){link.id=st.infraEdit;i.links[index]=link;}else i.links.push(link);st.infraEdit=null;redraw();}else{st.infraDraft={...link,points:[all.find(n=>n.id===from)].map(({x,y})=>({x,y}))};st.infraPlacement=null;st.infraEdit=null;game.setStage('map');closeModal();game.say('Оптика: добавляйте точки на карте, затем «Терминалы / транспорт» → «Завершить».');}
  });
@@ -3915,6 +4308,10 @@ function openInfrastructure(game) {
  ['terminal-edit',(t,e)=>{t.connection=e.target.value;t.target='auto';}],['terminal-target',(t,e)=>t.target=e.target.value]])r.querySelectorAll(`[data-${attr}]`).forEach(b=>b.onchange=e=>{const t=i.terminals.find(t=>t.id===b.getAttribute(`data-${attr}`));fn(t,e);redraw();});
  for(const [attr,key] of [['terminal-delete','terminals'],['link-delete','links'],['house-delete','houses']])r.querySelectorAll(`[data-${attr}]`).forEach(b=>b.onclick=()=>{const id=b.getAttribute(`data-${attr}`);i[key]=i[key].filter(x=>x.id!==id);if(key==='houses')i.links=i.links.filter(l=>l.from!==id&&l.to!==id);redraw();});
  r.querySelectorAll('[data-link-edit]').forEach(b=>b.onclick=()=>{st.infraEdit=b.dataset.linkEdit;openInfrastructure(game);});
+ r.querySelectorAll('[data-cooling]').forEach(b=>b.onchange=()=>{st.stations.find(s=>s.id===b.dataset.cooling).cooling=b.value;redraw();});
+ r.querySelectorAll('[data-weather-repair]').forEach(b=>b.onclick=()=>{repairWeatherDamage(st,b.dataset.weatherRepair,b.dataset.asset);redraw();});
+ r.querySelectorAll('[data-power-type]').forEach(b=>b.onchange=()=>{const s=st.stations.find(s=>s.id===b.dataset.powerType);s.powerLineType=b.value;redraw();});
+ r.querySelectorAll('[data-fiber-type]').forEach(b=>b.onchange=()=>{const l=i.links.find(l=>l.id===b.dataset.fiberType);l.deployment=b.value;redraw();});
  const editing=i.links.find(l=>l.id===st.infraEdit&&l.type==='rrl');
  if(editing){if(get('link-waveform'))get('link-waveform').value=editing.service==='mmds'?'mmds':editing.waveform||'data';for(const k of ['from','to','type','ghz','width','dish','power'])get('link-'+k).value=String(editing[k]);get('link-add').textContent='Сохранить настройки РРЛ';}
  r.querySelectorAll('[data-link-monitor]').forEach(b=>b.onclick=()=>{const link=i.links.find(l=>l.id===b.dataset.linkMonitor);st.monitoredRelayId=link.id;game.spectrum.resetView(link.ghz*1000,Math.max(8,link.width*1.5),link.ghz*1000);closeModal();game.setStage('sdr');game.say('Монитор приёмного конца РРЛ/MMDS. Звук включается отдельно кнопкой прослушки.');});
@@ -4291,6 +4688,8 @@ return __exports;
 // ---- mapview.js ----
 __cache["mapview.js"] = (function(){
 const __exports = {};
+const { CIVIL_PORTS: CIVIL_PORTS } = __load("maritime.js");
+const { AIRPORTS: AIRPORTS } = __load("aviation.js");
 const { CONNECTIONS: CONNECTIONS, terminalModel: terminalModel } = __load("infrastructure.js");
 const { WEATHER_NAMES: WEATHER_NAMES } = __load("weather.js");
 // SPDX-License-Identifier: AGPL-3.0-or-later
@@ -4989,10 +5388,34 @@ class MapView {
         ctx.strokeText(bs.name, p.x + 15, p.y - 6); ctx.fillStyle = '#fff'; ctx.fillText(bs.name, p.x + 15, p.y - 6);
       }
     }
+    if((state.env.climate?.snowDepthCm||0)>0){ctx.fillStyle=`rgba(218,230,239,${Math.min(.16,state.env.climate.snowDepthCm/300)})`;ctx.fillRect(0,0,w,h);}
+    if((state.env.climate?.icingMm||0)>5){ctx.fillStyle='rgba(170,212,234,.035)';ctx.fillRect(0,0,w,h);}
     if(state.env.weather !== 'clear' && state.env.climate) {
       const snow=['snow','wetsnow','blizzard'].includes(state.env.weather);
       ctx.fillStyle=snow?'rgba(210,225,240,.06)':state.env.weather==='fog'?'rgba(205,215,225,.10)':'rgba(130,160,185,.05)';
       ctx.fillRect(0,0,w,h);
+    }
+    ctx.font='11px sans-serif';
+    for(const port of CIVIL_PORTS){const p=this.toScreen(port.x,port.y);if(p.x<0||p.y<0||p.x>w||p.y>h)continue;
+      ctx.fillStyle='#8bcbd0';ctx.fillText(`⚓ ${port.name}`,p.x+6,p.y-6);ctx.fillRect(p.x-3,p.y-3,6,6);
+    }
+    for(const ship of state.env.ships||[]){const p=this.toScreen(ship.x,ship.y);if(p.x<0||p.y<0||p.x>w||p.y>h)continue;
+      ctx.save();ctx.translate(p.x,p.y);ctx.rotate(ship.heading);ctx.fillStyle='#a6d8cc';ctx.beginPath();ctx.moveTo(8,0);ctx.lineTo(2,-4);ctx.lineTo(-7,-4);ctx.lineTo(-7,4);ctx.lineTo(2,4);ctx.closePath();ctx.fill();ctx.restore();
+      ctx.fillStyle='#a6d8cc';ctx.fillText(`${ship.name} · из ${ship.port}`,p.x+10,p.y+11);
+    }
+    const event=state.env.climate?.severeEvent;
+    if(event){const p=this.toScreen(event.x,event.y),r=event.radiusKm*this.box.s;
+      ctx.save();ctx.strokeStyle=event.kind==='typhoon'?'#e9ac68':'#ef7c78';ctx.fillStyle=event.kind==='typhoon'?'rgba(233,172,104,.09)':'rgba(239,124,120,.17)';ctx.lineWidth=2;ctx.setLineDash([7,5]);ctx.beginPath();ctx.arc(p.x,p.y,r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.setLineDash([]);ctx.font='bold 12px sans-serif';ctx.fillStyle='#ffce99';ctx.fillText(`${event.kind==='typhoon'?'Тайфун':'Смерч'} · ${event.windMs} м/с · учебная зона`,p.x+10,p.y);ctx.restore();
+    }
+    // Civil aviation overlay. Positions are simulated, never live tracking.
+    ctx.font='11px sans-serif';
+    for(const airport of AIRPORTS){const p=this.toScreen(airport.x,airport.y);if(p.x<0||p.y<0||p.x>w||p.y>h)continue;
+      ctx.fillStyle='#b1ceda';ctx.fillRect(p.x-4,p.y-4,8,8);ctx.fillText(`✈ ${airport.name}${airport.joint?' · совместный':''}`,p.x+8,p.y-7);
+    }
+    for(const plane of state.env.aircraft||[]){const p=this.toScreen(plane.x,plane.y);if(p.x<0||p.y<0||p.x>w||p.y>h)continue;
+      ctx.save();ctx.translate(p.x,p.y);ctx.rotate(Math.atan2(plane.vy,plane.vx));ctx.strokeStyle='#efd298';ctx.lineWidth=2;
+      ctx.beginPath();ctx.moveTo(-7,0);ctx.lineTo(8,0);ctx.moveTo(0,-6);ctx.lineTo(3,0);ctx.lineTo(0,6);ctx.stroke();ctx.restore();
+      ctx.fillStyle='#efd298';ctx.fillText(`${plane.name} · ${plane.destination} · ${plane.altitudeKm.toFixed(1)} км`,p.x+11,p.y+12);
     }
     this._drawCityScale(ctx, w, h, state);
     ctx.restore();
@@ -7886,6 +8309,10 @@ return __exports;
 // ---- game.js ----
 __cache["game.js"] = (function(){
 const __exports = {};
+const { advanceThermal: advanceThermal, thermalOutageIds: thermalOutageIds } = __load("thermal.js");
+const { advanceWeatherDamage: advanceWeatherDamage, powerOutageIds: powerOutageIds } = __load("weather-damage.js");
+const { CIVIL_PORTS: CIVIL_PORTS, buildSeaRoute: buildSeaRoute, shipsAt: shipsAt } = __load("maritime.js");
+const { flightsAt: flightsAt, AIRPORTS: AIRPORTS } = __load("aviation.js");
 const { isCellularFormat: isCellularFormat, syncCellularSites: syncCellularSites } = __load("cellular-site.js");
 const { rdsDescription: rdsDescription } = __load("broadcast-site.js");
 const { tvSoundCarrier: tvSoundCarrier } = __load("tv-audio.js");
@@ -8132,6 +8559,8 @@ class Game {
     }
     if (retro && Array.isArray(saved?.telephoneLines)) this.state.telephoneLines = saved.telephoneLines.filter(id => REGION_PHONE_ENDPOINTS.slice(1).some(c => c.id === id));
     if (retro) this.state.telephoneRoutes = loadTelephoneRoutes(saved?.telephoneRoutes, this.state.telephoneLines);
+    if(saved?.thermal)this.state.thermal=saved.thermal;
+    if(saved?.weatherDamage)this.state.weatherDamage=saved.weatherDamage;
     if(saved?.infrastructure && typeof saved.infrastructure==='object')this.state.infrastructure=saved.infrastructure;
     initInfrastructure(this.state);
     if (!Array.isArray(stations)) return;
@@ -8140,8 +8569,11 @@ class Game {
       const fmt = formatById(retro && item.formatId === 'wifi5000' ? 'wifi2400' : retro && this.state.retroStage>=5 && item.formatId==='nmt450' ? 'cdma450' : item.formatId);
       if (!Number.isFinite(x) || !Number.isFinite(y) || this.terrain.isWater(x, y) || (this.state.broadcast?!BROADCAST_IDS.includes(fmt.id):retro ? !retroFormats(this.state.retroStage).includes(fmt.id) : !regionFormats(this.state.regionStage).includes(fmt.id))) continue;
       const s = this.makeStation(x, y, { id:typeof item.id==='string'?item.id:undefined,formatId: fmt.id, mastH: fmt.omni && item.mastH === 6 ? 6 : item.mastH === 40 ? 40 : 30 });
+      s.cooling=['shade','active'].includes(item.cooling)?item.cooling:'passive';
+      s.powerLineType=item.powerLineType==='underground'?'underground':'overhead';
       if(typeof item.cellularHostId==='string')s.cellularHostId=item.cellularHostId;
       if(typeof item.siteHostId==='string')s.siteHostId=item.siteHostId;
+      if(Number.isFinite(item.hfElevationDeg))s.hfElevationDeg=clamp(item.hfElevationDeg,3,89);
       if(item.rds)s.rds=item.rds;if(item.tvAudioSystem)s.tvAudioSystem=item.tvAudioSystem;
       const savedCounter=/^bs(\d+)$/.exec(s.id);if(savedCounter)this.bsCounter=Math.max(this.bsCounter,Number(savedCounter[1]));
       s.azimuth = Number.isFinite(item.azimuth) ? wrap360(Math.round(item.azimuth)) : 0;
@@ -8156,10 +8588,10 @@ class Game {
 
   _saveCityStations() {
     if (!this.state?.city) return;
-    const stations = this.state.stations.map(s => ({ id:s.id,cellularHostId:s.cellularHostId,siteHostId:s.siteHostId,rds:s.rds,tvAudioSystem:s.tvAudioSystem,x: s.x, y: s.y, formatId: s.formatId, mastH: s.mastH, azimuth: s.azimuth, modulation:s.modulation||'auto',freqMHz:s.freqMHz,powerDbm:s.powerDbm,name:s.name,tilt:s.tilt,antennaPattern:s.antennaPattern }));
-    if(this.state.broadcast)storage.set('efir_broadcast_v1',{stations});
-    else if (this.state.retro) storage.set('efir_retro_region_v1', { infrastructure:this.state.infrastructure, stations, retroStage: this.state.retroStage, retroComplete: this.state.retroComplete, telephoneLines: this.state.telephoneLines, telephoneRoutes: this.state.telephoneRoutes });
-    else storage.set('efir_city_v1', { campaignVersion: 2, infrastructure:this.state.infrastructure, stations, stage: this.state.regionStage, complete: !!this.state.regionComplete, legacyCredit: this.state.regionLegacyCredit || 0 });
+    const stations = this.state.stations.map(s => ({ id:s.id,cellularHostId:s.cellularHostId,siteHostId:s.siteHostId,powerLineType:s.powerLineType,cooling:s.cooling,rds:s.rds,tvAudioSystem:s.tvAudioSystem,hfElevationDeg:s.hfElevationDeg,x: s.x, y: s.y, formatId: s.formatId, mastH: s.mastH, azimuth: s.azimuth, modulation:s.modulation||'auto',freqMHz:s.freqMHz,powerDbm:s.powerDbm,name:s.name,tilt:s.tilt,antennaPattern:s.antennaPattern }));
+    if(this.state.broadcast)storage.set('efir_broadcast_v1',{stations,thermal:this.state.thermal,weatherDamage:this.state.weatherDamage,infrastructure:this.state.infrastructure});
+    else if (this.state.retro) storage.set('efir_retro_region_v1', { thermal:this.state.thermal,weatherDamage:this.state.weatherDamage,infrastructure:this.state.infrastructure, stations, retroStage: this.state.retroStage, retroComplete: this.state.retroComplete, telephoneLines: this.state.telephoneLines, telephoneRoutes: this.state.telephoneRoutes });
+    else storage.set('efir_city_v1', { campaignVersion: 2, thermal:this.state.thermal,weatherDamage:this.state.weatherDamage,infrastructure:this.state.infrastructure, stations, stage: this.state.regionStage, complete: !!this.state.regionComplete, legacyCredit: this.state.regionLegacyCredit || 0 });
   }
 
   setMapTool(tool) {
@@ -8453,8 +8885,9 @@ class Game {
     if(st.weatherManual){delete st.weatherManual;force=true;}
     const climate=weatherAt(st.clock.timeMs);
     const night=st.broadcast?broadcastNight(st.clock.timeMs):undefined;
-    if(!force && st.env.climate?.key===climate.key && st.env.broadcastNight===night)return;
-    st.env.broadcastNight=night;
+    const ionosphereHour=Math.floor(st.clock.timeMs/3600000);
+    if(!force && st.env.climate?.key===climate.key && st.env.broadcastNight===night&&st.env.ionosphereHour===ionosphereHour)return;
+    st.env.broadcastNight=night;st.env.ionosphereHour=ionosphereHour;
     st.env.climate=climate; st.env.weather=climate.kind;
     if(st.evalRes) {this.recompute({keepTools:true});this.renderToolbar();}
     this._syncGameClock();
@@ -8998,6 +9431,7 @@ class Game {
     if(st.broadcast)for(const guest of st.stations){const host=st.stations.find(s=>s.id===guest.siteHostId);if(host){guest.x=host.x;guest.y=host.y;guest.mastH=host.mastH;}}
     if(st.city) {
       st.infrastructureStatus=transportStatus(st,this.terrain);
+      st.env.powerOutageIds=powerOutageIds(st);st.env.thermalOutageIds=thermalOutageIds(st);
       st.env.transportIds=st.infrastructure.enforce?[...st.infrastructureStatus.reached]:null;
     }
     if(st.city && migrateRetro450(st))this._buildSdrBands();
@@ -9356,6 +9790,8 @@ class Game {
           <button type="button" class="link-btn" data-city-profile>Профиль луча →</button>
         </div>` : ''}` : `
         <div class="cat-note">Выберите стандарт и нажмите на сушу. На слое «Рельеф» видны высоты сопок. Колесо меняет масштаб, перетаскивание сдвигает карту. Сеть сохраняется автоматически.</div>`}
+      <details class="cat-note"><summary>✈ Гражданская авиация · учебные полёты ×20</summary><p>Кневичи — совместного базирования; только гражданские рейсы. Самолёты: ${st.retro?'Ту-154М, Ил-62М, Ан-24, Ан-2':'Boeing 777, Airbus A330, Boeing 737, DHC-6, Ан-2'}. Маршруты условные, не расписание и не онлайн-трекинг.</p>${AIRPORTS.map(a=>`<div>${escapeHtml(a.name)} · ${a.id}${a.x<CITY_BOUNDS.minX||a.x>CITY_BOUNDS.maxX||a.y<CITY_BOUNDS.minY||a.y>CITY_BOUNDS.maxY?' · за пределами карты':''}</div>`).join('')}<p>Самолётное рассеяние влияет на точечный замер и SDR от 30 МГц до 6 ГГц; статичная карта покрытия не пересчитывается на каждый пролёт.</p></details>
+      <details class="cat-note"><summary>⚓ Гражданские порты · движение ×20</summary>${CIVIL_PORTS.map(p=>`<div>${escapeHtml(p.name)}</div>`).join('')}<p>Учебные периодические выходы торговых и рыболовных судов. Военных баз и кораблей нет. Это не AIS и не навигационные маршруты.</p></details>
       <div class="field-label">Стандарт ${selected ? 'выбранной' : 'новой'} станции</div>
       <div class="fmt-grid city-formats">${fmts.map(id => {
         const f = formatById(id);
@@ -10926,9 +11362,9 @@ class Game {
       const links = st.cityMeasurement?.point === st.measurePoint ? st.cityMeasurement.links : [];
       const signals = st.stations.filter(s => s.online).map((s, index) => {
         const fmt = formatFor(s);
-        const link = links.find(l => l.bsId === s.id) || this.terrain.linkAt(s, st.measurePoint, st.env);
+        const link = this.terrain.linkAt(s, st.measurePoint, st.env);
         const kind = fmt.broadcast?(fmt.digital?'lte':fmt.service==='tv'?'tvAnalog':'nmt'):({ wifi868: 'lte', wifi2400: 'lte', wifi5000: 'lte', wibro2300: 'lte', wimax3500: 'lte', nmt450: 'nmt', cdmaone: 'cdma', cdma450: 'cdma', gsm1800: 'gsm', damps: 'damps', dect: 'damps', gsm900: 'gsm', umts2100: 'umts', nr3500: 'nr' })[fmt.id] || 'lte';
-        return { id: s.id, kind, audioKind:signalAudioProfile(fmt)||kind, own: true, tag: fmt.short, fcMHz: fmt.rxMHz + (fmt.broadcast?0:(index % 3) * 0.05), bwMHz: fmt.broadcast || fmt.omni || fmt.retroStage != null ? fmt.bwMHz : ({ nmt450: 0.025, cdmaone: 1.25, cdma450: 1.25, gsm1800: 0.2, lte450: 5, lte800: 10, damps: 0.03, dect: 1.728, gsm900: 0.2, umts2100: 5, nr3500: 18 })[fmt.id] || 10, levelDbm: link.rsrp, rdsText:rdsDescription(s),label: `${s.name} · ${fmt.short} · модель в точке замера${rdsDescription(s)}` };
+        return { id: s.id, kind, audioKind:signalAudioProfile(fmt)||kind, own: true, tag: fmt.short, fcMHz: fmt.rxMHz + (fmt.broadcast?0:(index % 3) * 0.05), bwMHz: fmt.broadcast || fmt.omni || fmt.retroStage != null ? fmt.bwMHz : ({ nmt450: 0.025, cdmaone: 1.25, cdma450: 1.25, gsm1800: 0.2, lte450: 5, lte800: 10, damps: 0.03, dect: 1.728, gsm900: 0.2, umts2100: 5, nr3500: 18 })[fmt.id] || 10, levelDbm: link.rsrp, rdsText:rdsDescription(s),label: `${s.name} · ${fmt.short} · модель в точке замера${link.aircraft?.count?` · самолёт: ${link.aircraft.gainDb.toFixed(1)} дБ, Доплер ${link.aircraft.dopplerHz.toFixed(0)} Гц`:''}${rdsDescription(s)}` };
       });
       const sound=signals.map(p=>tvSoundCarrier(p,st.stations.find(s=>s.id===p.id))).filter(Boolean);
       return { signals:[...signals,...sound], noiseDbm: -118 };
@@ -11318,9 +11754,13 @@ class Game {
     const paused = blocked || !!(st.city && st.clock?.paused);
     const gameHours = st.city ? advanceClock(st.clock,dt,blocked) : 0;
     if(!paused)st.airActivitySeconds=(st.airActivitySeconds||0)+dt;
+    if(st.city){st.env.aviationSeconds=(st.airActivitySeconds||0)*20;st.env.aircraft=flightsAt(st.env.aviationSeconds,st.retro);
+      if(!this.civilSeaRoutes)this.civilSeaRoutes=CIVIL_PORTS.map(port=>({port,path:buildSeaRoute(port,(x,y)=>this.terrain.isWater(x,y))}));
+      st.env.ships=shipsAt(st.env.aviationSeconds,this.civilSeaRoutes,(x,y)=>this.terrain.isWater(x,y));}
     const simDt = st.city ? gameHours * 2 : dt;
     const sceneTime = st.city ? st.elapsed : tSec;
     this._updateWeather();
+    if(st.city&&!paused){const damaged=advanceWeatherDamage(st,gameHours),thermalChanged=advanceThermal(st,gameHours);if(damaged||thermalChanged)this.recompute({keepTools:true});}
     this._syncGameClock(blocked);
     this.clockSaveTimer = (this.clockSaveTimer || 0) + dt;
     if (this.clockSaveTimer >= 2) {this.clockSaveTimer=0;this._saveGameClock();}
@@ -11400,6 +11840,7 @@ class Game {
     this.meterTimer += dt;
     if (this.meterTimer >= 0.12) {
       this.meterTimer = 0;
+      if(st.city&&st.measurePoint&&!paused)refreshCityMeasurement(this);
       this.updateMeters();
       const m = this.spectrum.measure;
       const info = this.spectrum.inspectVfo();
@@ -11468,6 +11909,11 @@ return __exports;
 });
 
 function __load(rel){ const v = __cache[rel]; return typeof v === 'function' ? (__cache[rel] = v()) : v; }
+__load("thermal.js");
+__load("severe-weather.js");
+__load("weather-damage.js");
+__load("aviation.js");
+__load("maritime.js");
 __load("cellular-site.js");
 __load("broadcast-site.js");
 __load("tv-audio.js");
@@ -11479,6 +11925,7 @@ __load("data.js");
 __load("utils.js");
 __load("ui.js");
 __load("broadcast-ui.js");
+__load("ionosphere.js");
 __load("radio-effects.js");
 __load("weather.js");
 __load("city-map-data.js");
