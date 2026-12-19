@@ -1,3 +1,5 @@
+import {aircraftScatter} from './aviation.js';
+import {shortwavePropagation} from './ionosphere.js';
 import {isCellularFormat} from './cellular-site.js';
 import { broadcastFormat, broadcastReception, broadcastAzimuthGain } from './broadcast.js';
 import { multipath, digitalReception } from './radio-effects.js';
@@ -132,10 +134,12 @@ function receive(path, azimuth, env) {
   const gh = path.omni ? 0 : path.broadcast?broadcastAzimuthGain(path.bearing,azimuth):sectorGain(path.bearing, azimuth);
   const weatherLoss = weatherLossDb(path.dKm, path.freqMHz || 1800, env);
   const echo=multipath(path);
-  const nightGain=path.broadcast&&env.broadcastNight?(path.freqMHz<.4?2:path.freqMHz<3?8:path.freqMHz<30?12:0):0;
+  const hf=path.broadcast&&path.freqMHz>=3&&path.freqMHz<=30?shortwavePropagation({frequencyMHz:path.freqMHz,distanceKm:path.dKm,eirpDbm:path.eirp,night:!!env.broadcastNight,elevationDeg:path.hfElevationDeg||35,timeSeconds:env.ionosphereHour*3600||0}):null;
+  const nightGain=path.broadcast&&!hf&&env.broadcastNight?(path.freqMHz<.4?2:path.freqMHz<3?8:path.freqMHz<30?12:0):0;
+  const aircraft=path.aircraftPath?aircraftScatter({...path.aircraftPath,frequencyMHz:path.freqMHz,planes:env.aircraft||[],seconds:env.aviationSeconds||0}):{gainDb:0,dopplerHz:0,count:0};
   const tropo=tropoEffect({id:path.formatId,freqMHz:path.freqMHz},env);
   return { ...path, gh, weatherLoss, tropoGain: tropo.gainDb, rangeFactor:tropo.rangeFactor,
-    multipath:echo, rsrp: path.level + gh - weatherLoss + tropo.gainDb + echo.gainDb + nightGain };
+    aircraft,ionosphere:hf,multipath:echo, rsrp: (hf?hf.levelDbm:path.level) + gh - weatherLoss + (hf?0:tropo.gainDb + echo.gainDb) + nightGain + aircraft.gainDb };
 }
 
 function reception(links) {
@@ -243,12 +247,12 @@ export class CityTerrain {
     const eirp = (fmt.txDbm ?? bs.powerDbm ?? 46) + (fmt.antennaGain ?? 16.2);
     const freeLevel = eirp + gv - fspl - clutterLoss - (fmt.referenceOffset ?? RS_OFFSET_DB);
     const reserve=fmt.broadcast?26:14;
-    if (freeLevel + reserve < minLevel) return null;
+    if (!(fmt.broadcast&&fmt.freqMHz>=3&&fmt.freqMHz<=30)&&freeLevel + reserve < minLevel) return null;
     const tr = fmt.longwave?{dKm,waterKm:0,diffLoss:0,los:true,maxObs:0,obsKm:0}:this.trace(bs.x, bs.y, ha, rx.x, rx.y, hr, { freqMHz: fmt.freqMHz, maxLoss: freeLevel + reserve - minLevel });
     if (!tr) return null;
     const level = freeLevel - tr.diffLoss;
     return receive({
-      bsId: bs.id, broadcast:!!fmt.broadcast, freqMHz: fmt.freqMHz, ...tr, omni: !!fmt.omni, bearing, gv, fspl, eirp, level, clutterLoss,
+      aircraftPath:grid?null:{tx:{x:bs.x,y:bs.y,mastH:bs.mastH},rx:{x:rx.x,y:rx.y,mastH:RX_HEIGHT}},bsId: bs.id, hfElevationDeg:bs.hfElevationDeg||35,broadcast:!!fmt.broadcast, freqMHz: fmt.freqMHz, ...tr, omni: !!fmt.omni, bearing, gv, fspl, eirp, level, clutterLoss,
       forestLoss: 0, indoorLoss: 0, excess: 0, formatId: fmt.id, interf: fmt.interf,
       voiceOnly: !!fmt.voiceOnly, minRsrp: fmt.minRsrp, modulation:bs.modulation||'auto', bwMHz:fmt.bwMHz ?? (fmt.id==='nr3500'?18:fmt.id.startsWith('lte')?10:5),
     }, bs.azimuth, env);
@@ -261,7 +265,7 @@ export class CityTerrain {
 
   _field(s, env) {
     const fmt = formatFor(s);
-    const key = [s.id, s.x, s.y, s.mastH, fmt.id, s.tilt, s.powerDbm, s.freqMHz, s.modulation,s.antennaPattern].join(':');
+    const key = [s.id, s.x, s.y, s.mastH, fmt.id, s.tilt, s.powerDbm, s.freqMHz, s.modulation,s.antennaPattern,s.hfElevationDeg].join(':');
     let field = this.fields.get(s);
     if (!field || field.key !== key) {
       const ha = this.height(s.x, s.y) + (s.mastH || 30);
@@ -299,7 +303,7 @@ export class CityTerrain {
           const idx=targets[Math.floor(targets.length/2)];
           const x=CITY_BOUNDS.minX+(idx%CITY_NX+.5)*CITY_STEP,y=CITY_BOUNDS.minY+(Math.floor(idx/CITY_NX)+.5)*CITY_STEP;
           const link=this.linkAt(s,{x,y},env,options);
-          if(link && link.level+26>=fmt.minRsrp-25)for(const idx of targets)cells.push({idx,link});
+          if(link && (fmt.longwave&&fmt.freqMHz>=3||link.level+26>=fmt.minRsrp-25))for(const idx of targets)cells.push({idx,link});
         }
       }
       field = { key, cells, azimuth: s.azimuth, weather: weatherSignature(env) };
@@ -310,8 +314,8 @@ export class CityTerrain {
 
   evaluate(stations, env = {}) {
     const fields = stations.map(s => {
-      s.online = !Array.isArray(env.transportIds) || env.transportIds.includes(s.id);
-      s.backhaul = {ok:s.online,type:Array.isArray(env.transportIds)?'transport':'fiber',cost:0,reason:s.online?(Array.isArray(env.transportIds)?'Подключение к узлу есть':'Условное подключение без проверки транспорта'):'Нет транспортного пути к узлу'}; s.loadMbps = 0; s.capMbps = formatFor(s).capMbps; s.overloaded = false;
+      s.online = (!Array.isArray(env.transportIds) || env.transportIds.includes(s.id))&&!(env.powerOutageIds||[]).includes(s.id)&&!(env.thermalOutageIds||[]).includes(s.id);
+      s.backhaul = {ok:s.online,type:Array.isArray(env.transportIds)?'transport':'fiber',cost:0,reason:(env.thermalOutageIds||[]).includes(s.id)?'Термозащита: перегрев оборудования':(env.powerOutageIds||[]).includes(s.id)?'Обрыв питающей электролинии':s.online?(Array.isArray(env.transportIds)?'Подключение к узлу есть':'Условное подключение без проверки транспорта'):'Нет транспортного пути к узлу'}; s.loadMbps = 0; s.capMbps = formatFor(s).capMbps; s.overloaded = false;
       return s.online?this._field(s, env):null;
     }).filter(Boolean);
 

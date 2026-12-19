@@ -1,3 +1,7 @@
+import {advanceThermal,thermalOutageIds} from './thermal.js';
+import {advanceWeatherDamage,powerOutageIds} from './weather-damage.js';
+import {CIVIL_PORTS,buildSeaRoute,shipsAt} from './maritime.js';
+import {flightsAt,AIRPORTS} from './aviation.js';
 import {isCellularFormat,syncCellularSites} from './cellular-site.js';
 import {rdsDescription} from './broadcast-site.js';
 import {tvSoundCarrier} from './tv-audio.js';
@@ -245,6 +249,8 @@ export class Game {
     }
     if (retro && Array.isArray(saved?.telephoneLines)) this.state.telephoneLines = saved.telephoneLines.filter(id => REGION_PHONE_ENDPOINTS.slice(1).some(c => c.id === id));
     if (retro) this.state.telephoneRoutes = loadTelephoneRoutes(saved?.telephoneRoutes, this.state.telephoneLines);
+    if(saved?.thermal)this.state.thermal=saved.thermal;
+    if(saved?.weatherDamage)this.state.weatherDamage=saved.weatherDamage;
     if(saved?.infrastructure && typeof saved.infrastructure==='object')this.state.infrastructure=saved.infrastructure;
     initInfrastructure(this.state);
     if (!Array.isArray(stations)) return;
@@ -253,8 +259,11 @@ export class Game {
       const fmt = formatById(retro && item.formatId === 'wifi5000' ? 'wifi2400' : retro && this.state.retroStage>=5 && item.formatId==='nmt450' ? 'cdma450' : item.formatId);
       if (!Number.isFinite(x) || !Number.isFinite(y) || this.terrain.isWater(x, y) || (this.state.broadcast?!BROADCAST_IDS.includes(fmt.id):retro ? !retroFormats(this.state.retroStage).includes(fmt.id) : !regionFormats(this.state.regionStage).includes(fmt.id))) continue;
       const s = this.makeStation(x, y, { id:typeof item.id==='string'?item.id:undefined,formatId: fmt.id, mastH: fmt.omni && item.mastH === 6 ? 6 : item.mastH === 40 ? 40 : 30 });
+      s.cooling=['shade','active'].includes(item.cooling)?item.cooling:'passive';
+      s.powerLineType=item.powerLineType==='underground'?'underground':'overhead';
       if(typeof item.cellularHostId==='string')s.cellularHostId=item.cellularHostId;
       if(typeof item.siteHostId==='string')s.siteHostId=item.siteHostId;
+      if(Number.isFinite(item.hfElevationDeg))s.hfElevationDeg=clamp(item.hfElevationDeg,3,89);
       if(item.rds)s.rds=item.rds;if(item.tvAudioSystem)s.tvAudioSystem=item.tvAudioSystem;
       const savedCounter=/^bs(\d+)$/.exec(s.id);if(savedCounter)this.bsCounter=Math.max(this.bsCounter,Number(savedCounter[1]));
       s.azimuth = Number.isFinite(item.azimuth) ? wrap360(Math.round(item.azimuth)) : 0;
@@ -269,10 +278,10 @@ export class Game {
 
   _saveCityStations() {
     if (!this.state?.city) return;
-    const stations = this.state.stations.map(s => ({ id:s.id,cellularHostId:s.cellularHostId,siteHostId:s.siteHostId,rds:s.rds,tvAudioSystem:s.tvAudioSystem,x: s.x, y: s.y, formatId: s.formatId, mastH: s.mastH, azimuth: s.azimuth, modulation:s.modulation||'auto',freqMHz:s.freqMHz,powerDbm:s.powerDbm,name:s.name,tilt:s.tilt,antennaPattern:s.antennaPattern }));
-    if(this.state.broadcast)storage.set('efir_broadcast_v1',{stations});
-    else if (this.state.retro) storage.set('efir_retro_region_v1', { infrastructure:this.state.infrastructure, stations, retroStage: this.state.retroStage, retroComplete: this.state.retroComplete, telephoneLines: this.state.telephoneLines, telephoneRoutes: this.state.telephoneRoutes });
-    else storage.set('efir_city_v1', { campaignVersion: 2, infrastructure:this.state.infrastructure, stations, stage: this.state.regionStage, complete: !!this.state.regionComplete, legacyCredit: this.state.regionLegacyCredit || 0 });
+    const stations = this.state.stations.map(s => ({ id:s.id,cellularHostId:s.cellularHostId,siteHostId:s.siteHostId,powerLineType:s.powerLineType,cooling:s.cooling,rds:s.rds,tvAudioSystem:s.tvAudioSystem,hfElevationDeg:s.hfElevationDeg,x: s.x, y: s.y, formatId: s.formatId, mastH: s.mastH, azimuth: s.azimuth, modulation:s.modulation||'auto',freqMHz:s.freqMHz,powerDbm:s.powerDbm,name:s.name,tilt:s.tilt,antennaPattern:s.antennaPattern }));
+    if(this.state.broadcast)storage.set('efir_broadcast_v1',{stations,thermal:this.state.thermal,weatherDamage:this.state.weatherDamage,infrastructure:this.state.infrastructure});
+    else if (this.state.retro) storage.set('efir_retro_region_v1', { thermal:this.state.thermal,weatherDamage:this.state.weatherDamage,infrastructure:this.state.infrastructure, stations, retroStage: this.state.retroStage, retroComplete: this.state.retroComplete, telephoneLines: this.state.telephoneLines, telephoneRoutes: this.state.telephoneRoutes });
+    else storage.set('efir_city_v1', { campaignVersion: 2, thermal:this.state.thermal,weatherDamage:this.state.weatherDamage,infrastructure:this.state.infrastructure, stations, stage: this.state.regionStage, complete: !!this.state.regionComplete, legacyCredit: this.state.regionLegacyCredit || 0 });
   }
 
   setMapTool(tool) {
@@ -566,8 +575,9 @@ export class Game {
     if(st.weatherManual){delete st.weatherManual;force=true;}
     const climate=weatherAt(st.clock.timeMs);
     const night=st.broadcast?broadcastNight(st.clock.timeMs):undefined;
-    if(!force && st.env.climate?.key===climate.key && st.env.broadcastNight===night)return;
-    st.env.broadcastNight=night;
+    const ionosphereHour=Math.floor(st.clock.timeMs/3600000);
+    if(!force && st.env.climate?.key===climate.key && st.env.broadcastNight===night&&st.env.ionosphereHour===ionosphereHour)return;
+    st.env.broadcastNight=night;st.env.ionosphereHour=ionosphereHour;
     st.env.climate=climate; st.env.weather=climate.kind;
     if(st.evalRes) {this.recompute({keepTools:true});this.renderToolbar();}
     this._syncGameClock();
@@ -1111,6 +1121,7 @@ export class Game {
     if(st.broadcast)for(const guest of st.stations){const host=st.stations.find(s=>s.id===guest.siteHostId);if(host){guest.x=host.x;guest.y=host.y;guest.mastH=host.mastH;}}
     if(st.city) {
       st.infrastructureStatus=transportStatus(st,this.terrain);
+      st.env.powerOutageIds=powerOutageIds(st);st.env.thermalOutageIds=thermalOutageIds(st);
       st.env.transportIds=st.infrastructure.enforce?[...st.infrastructureStatus.reached]:null;
     }
     if(st.city && migrateRetro450(st))this._buildSdrBands();
@@ -1469,6 +1480,8 @@ export class Game {
           <button type="button" class="link-btn" data-city-profile>Профиль луча →</button>
         </div>` : ''}` : `
         <div class="cat-note">Выберите стандарт и нажмите на сушу. На слое «Рельеф» видны высоты сопок. Колесо меняет масштаб, перетаскивание сдвигает карту. Сеть сохраняется автоматически.</div>`}
+      <details class="cat-note"><summary>✈ Гражданская авиация · учебные полёты ×20</summary><p>Кневичи — совместного базирования; только гражданские рейсы. Самолёты: ${st.retro?'Ту-154М, Ил-62М, Ан-24, Ан-2':'Boeing 777, Airbus A330, Boeing 737, DHC-6, Ан-2'}. Маршруты условные, не расписание и не онлайн-трекинг.</p>${AIRPORTS.map(a=>`<div>${escapeHtml(a.name)} · ${a.id}${a.x<CITY_BOUNDS.minX||a.x>CITY_BOUNDS.maxX||a.y<CITY_BOUNDS.minY||a.y>CITY_BOUNDS.maxY?' · за пределами карты':''}</div>`).join('')}<p>Самолётное рассеяние влияет на точечный замер и SDR от 30 МГц до 6 ГГц; статичная карта покрытия не пересчитывается на каждый пролёт.</p></details>
+      <details class="cat-note"><summary>⚓ Гражданские порты · движение ×20</summary>${CIVIL_PORTS.map(p=>`<div>${escapeHtml(p.name)}</div>`).join('')}<p>Учебные периодические выходы торговых и рыболовных судов. Военных баз и кораблей нет. Это не AIS и не навигационные маршруты.</p></details>
       <div class="field-label">Стандарт ${selected ? 'выбранной' : 'новой'} станции</div>
       <div class="fmt-grid city-formats">${fmts.map(id => {
         const f = formatById(id);
@@ -3039,9 +3052,9 @@ export class Game {
       const links = st.cityMeasurement?.point === st.measurePoint ? st.cityMeasurement.links : [];
       const signals = st.stations.filter(s => s.online).map((s, index) => {
         const fmt = formatFor(s);
-        const link = links.find(l => l.bsId === s.id) || this.terrain.linkAt(s, st.measurePoint, st.env);
+        const link = this.terrain.linkAt(s, st.measurePoint, st.env);
         const kind = fmt.broadcast?(fmt.digital?'lte':fmt.service==='tv'?'tvAnalog':'nmt'):({ wifi868: 'lte', wifi2400: 'lte', wifi5000: 'lte', wibro2300: 'lte', wimax3500: 'lte', nmt450: 'nmt', cdmaone: 'cdma', cdma450: 'cdma', gsm1800: 'gsm', damps: 'damps', dect: 'damps', gsm900: 'gsm', umts2100: 'umts', nr3500: 'nr' })[fmt.id] || 'lte';
-        return { id: s.id, kind, audioKind:signalAudioProfile(fmt)||kind, own: true, tag: fmt.short, fcMHz: fmt.rxMHz + (fmt.broadcast?0:(index % 3) * 0.05), bwMHz: fmt.broadcast || fmt.omni || fmt.retroStage != null ? fmt.bwMHz : ({ nmt450: 0.025, cdmaone: 1.25, cdma450: 1.25, gsm1800: 0.2, lte450: 5, lte800: 10, damps: 0.03, dect: 1.728, gsm900: 0.2, umts2100: 5, nr3500: 18 })[fmt.id] || 10, levelDbm: link.rsrp, rdsText:rdsDescription(s),label: `${s.name} · ${fmt.short} · модель в точке замера${rdsDescription(s)}` };
+        return { id: s.id, kind, audioKind:signalAudioProfile(fmt)||kind, own: true, tag: fmt.short, fcMHz: fmt.rxMHz + (fmt.broadcast?0:(index % 3) * 0.05), bwMHz: fmt.broadcast || fmt.omni || fmt.retroStage != null ? fmt.bwMHz : ({ nmt450: 0.025, cdmaone: 1.25, cdma450: 1.25, gsm1800: 0.2, lte450: 5, lte800: 10, damps: 0.03, dect: 1.728, gsm900: 0.2, umts2100: 5, nr3500: 18 })[fmt.id] || 10, levelDbm: link.rsrp, rdsText:rdsDescription(s),label: `${s.name} · ${fmt.short} · модель в точке замера${link.aircraft?.count?` · самолёт: ${link.aircraft.gainDb.toFixed(1)} дБ, Доплер ${link.aircraft.dopplerHz.toFixed(0)} Гц`:''}${rdsDescription(s)}` };
       });
       const sound=signals.map(p=>tvSoundCarrier(p,st.stations.find(s=>s.id===p.id))).filter(Boolean);
       return { signals:[...signals,...sound], noiseDbm: -118 };
@@ -3431,9 +3444,13 @@ export class Game {
     const paused = blocked || !!(st.city && st.clock?.paused);
     const gameHours = st.city ? advanceClock(st.clock,dt,blocked) : 0;
     if(!paused)st.airActivitySeconds=(st.airActivitySeconds||0)+dt;
+    if(st.city){st.env.aviationSeconds=(st.airActivitySeconds||0)*20;st.env.aircraft=flightsAt(st.env.aviationSeconds,st.retro);
+      if(!this.civilSeaRoutes)this.civilSeaRoutes=CIVIL_PORTS.map(port=>({port,path:buildSeaRoute(port,(x,y)=>this.terrain.isWater(x,y))}));
+      st.env.ships=shipsAt(st.env.aviationSeconds,this.civilSeaRoutes,(x,y)=>this.terrain.isWater(x,y));}
     const simDt = st.city ? gameHours * 2 : dt;
     const sceneTime = st.city ? st.elapsed : tSec;
     this._updateWeather();
+    if(st.city&&!paused){const damaged=advanceWeatherDamage(st,gameHours),thermalChanged=advanceThermal(st,gameHours);if(damaged||thermalChanged)this.recompute({keepTools:true});}
     this._syncGameClock(blocked);
     this.clockSaveTimer = (this.clockSaveTimer || 0) + dt;
     if (this.clockSaveTimer >= 2) {this.clockSaveTimer=0;this._saveGameClock();}
@@ -3513,6 +3530,7 @@ export class Game {
     this.meterTimer += dt;
     if (this.meterTimer >= 0.12) {
       this.meterTimer = 0;
+      if(st.city&&st.measurePoint&&!paused)refreshCityMeasurement(this);
       this.updateMeters();
       const m = this.spectrum.measure;
       const info = this.spectrum.inspectVfo();

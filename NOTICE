@@ -140,3 +140,25 @@ and FDD/TDD distinction. The NR page's UFMC explanation is NOT adopted:
 this model uses CP-OFDM. Reduced 16-carrier synthesis, shortened CP, AM detector,
 traffic powers and example TDD schedule are independent educational choices,
 not standards-compliant RF waveforms or a reproduction of the site's samples.
+
+Civil aviation locations (7 airport coordinates only): OurAirports public-domain
+records via https://github.com/datasets/airport-codes, revision
+6949c79e74e542492d001477701ccedc8164579b, data/airport-codes.csv.
+Dataset selection/formatting offered under PDDL. Explicit civilian allowlist;
+Vladivostok/Knevichi included as a civilian airport with joint basing.
+No military bases or live flight data. Flight schedules, routes, model assignments,
+RCS-like coefficients and scattering strengths are independent teaching choices,
+not facts about actual operators, aircraft radar signatures or current flights.
+
+Additional civilian airfield: Baranovskiy (RU-0539), Ussuriysk,
+43.751678 N, 132.007553 E, from the same OurAirports dataset above.
+Sporting/civilian use cross-check: https://ussurmedia.ru/news/2392320/
+Civil ports: Vladivostok commercial port, Nakhodka commercial port, Vostochny,
+Posyet, Zarubino, Preobrazheniye fishing port. Harbour marker coordinates are
+approximate educational placements, not precise berths or navigation data.
+Posyet/Zarubino location references:
+https://victoria-online.ru/org/ports/rus/posiet.htm
+https://victoria-online.ru/org/ports/rus/zarubino.htm
+Civil role of Zarubino:
+http://pma.ru/filialyi/filial-fgbu-administratsiya-morskih-portov-primorskogo-kraya-i-vostochnoy-arktiki-v-morskom-portu-zarubino/obschaya-informatsiya/
+No third-party text, imagery, vessel tracks or schedules are reproduced.
