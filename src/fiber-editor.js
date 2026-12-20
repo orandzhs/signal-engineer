@@ -5,6 +5,17 @@ export function fiberNodes(st){return st.city?nodes(st):[{...CORE},...st.station
 export function trainingFiberDone(st){
  return !!st.infrastructure?.links.some(l=>l.type==='fiber'&&l.from==='core'&&l.points.length>=3&&st.stations.some(s=>s.id===l.to&&s.forceType==='fiber'&&s.trainingFiberPath));
 }
+export function beginFiberRoute(st,fromId,toId,{deployment='overhead'}={}){
+ if(st.infraDraft)throw Error('Завершите или отмените текущую трассу');
+ if(fromId===toId)throw Error('Выберите разные узлы');
+ if(!st.city&&fromId!=='core')throw Error('На учебной карте начинайте от узла связи');
+ const all=fiberNodes(st),from=all.find(n=>n.id===fromId),to=all.find(n=>n.id===toId);
+ if(!from||!to)throw Error('Сначала поставьте БС и выберите существующие узлы');
+ const i=initInfrastructure(st);if(i.links.length>=100)throw Error('Лимит: 100 соединений');
+ st.infraPlacement=null;st.phoneDraft=null;
+ st.infraDraft={id:`fiber-${Date.now()}-${Math.random().toString(36).slice(2,8)}`,type:'fiber',from:fromId,to:toId,deployment:deployment==='underground'?'underground':'overhead',points:[{x:from.x,y:from.y}]};
+ return st.infraDraft;
+}
 export function beginTrainingFiber(st,targetId){
  if(st.missionId!=='m2'||st.city)throw Error('Практика доступна на втором уровне');
  if(!st.stations.some(s=>s.id===targetId))throw Error('Сначала поставьте БС и выберите её');
@@ -35,13 +46,14 @@ export function appendFiberPoint(st,point){
 export function finishFiberDraft(st){
  const d=st.infraDraft;if(!d)throw Error('Нет проекта оптики');
  const end=fiberDraftTarget(st);if(!end)throw Error('Конечный узел удалён');
+ if(!fiberNodes(st).some(n=>n.id===d.from))throw Error('Начальный узел удалён');
  if(st.missionId==='m2'&&!st.city&&d.points.length<2)throw Error('Добавьте хотя бы один изгиб трассы кликом по карте, затем завершите на БС');
  const points=[...d.points];
  if(!points.length||Math.hypot(points.at(-1).x-end.x,points.at(-1).y-end.y)>.001)points.push({x:end.x,y:end.y});
  if(points.length<2||routeStats(points).km<.001)throw Error('Выберите разные площадки для соединения');
  const link={...d,type:'fiber',points};
  const i=initInfrastructure(st);i.links=i.links.filter(l=>l.id!==link.id);i.links.push(link);
- if(st.missionId==='m2'&&!st.city){const target=st.stations.find(s=>s.id===d.to);target.trainingFiberPath=points;target.forceType='fiber';}
+ if(!st.city){const target=st.stations.find(s=>s.id===d.to);target.trainingFiberPath=points;target.forceType='fiber';}
  st.infraDraft=null;return link;
 }
 export function undoFiberPoint(st){if(st.infraDraft?.points.length>1)st.infraDraft.points.pop();}

@@ -1,4 +1,4 @@
-import {finishFiberDraft,undoFiberPoint} from './fiber-editor.js';
+import {finishFiberDraft,undoFiberPoint,beginFiberRoute} from './fiber-editor.js';
 import {repairWeatherDamage} from './weather-damage.js';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {TERMINALS,CONNECTIONS,initInfrastructure,nodes,transportStatus,terminalStatus,terminalModel} from './infrastructure.js';
@@ -48,7 +48,7 @@ export function openInfrastructure(game) {
   const type=get('link-type').value;
   const link={deployment:get('link-deployment').value,id:`transport-${Date.now()}`,from,to,type,ghz:Number(get('link-ghz').value),width:Number(get('link-width').value),dish:Number(get('link-dish').value),power:Math.max(5,Math.min(30,Number(get('link-power').value)||20))};
   const waveform=type==='rrl'?(get('link-waveform')?.value||'data'):'data';link.waveform=waveform==='mmds'?'fm-video':waveform;link.service=waveform==='mmds'?'mmds':'rrl';if(waveform==='mmds')link.ghz=2.5;
-  if(type==='rrl'){const index=i.links.findIndex(l=>l.id===st.infraEdit);if(index>=0){link.id=st.infraEdit;i.links[index]=link;}else i.links.push(link);st.infraEdit=null;redraw();}else{st.infraDraft={...link,points:[all.find(n=>n.id===from)].map(({x,y})=>({x,y}))};st.infraPlacement=null;st.infraEdit=null;game.setStage('map');closeModal();game.renderToolbar();game.say('Оптика: клики добавляют изгибы; нажмите на конечный узел или «Завершить оптику» на панели карты. Жёлтый — суша, голубой — подводный участок.');}
+  if(type==='rrl'){const index=i.links.findIndex(l=>l.id===st.infraEdit);if(index>=0){link.id=st.infraEdit;i.links[index]=link;}else i.links.push(link);st.infraEdit=null;redraw();}else{try{beginFiberRoute(st,from,to,{deployment:link.deployment});st.infraEdit=null;game.setStage('map');closeModal();game.renderToolbar();game.say('Оптика: начало закреплено. Клики добавляют изгибы; нажмите на подсвеченный конечный узел или «Завершить оптику» сверху. Esc — отмена.');}catch(error){toast(esc(error.message),'warn');}}
  });
  on('link-finish',()=>{try{finishFiberDraft(st);redraw();}catch(error){toast(esc(error.message),'warn');}});
  on('link-undo',()=>{undoFiberPoint(st);openInfrastructure(game);});

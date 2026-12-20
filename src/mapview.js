@@ -143,6 +143,17 @@ export class MapView {
     this.layout(this.viewport.w, this.viewport.h);
   }
 
+  frameFiberRoute(points){
+    if(!this.viewport||points.length<2)return;
+    const {w,h}=this.viewport,xs=points.map(p=>p.x),ys=points.map(p=>p.y);
+    const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
+    const unit=Math.min((w-28)/WORLD.w,(h-56)/WORLD.h);
+    const scale=Math.min(Math.max(120,w-120)/Math.max(2,maxX-minX+1),Math.max(100,h-220)/Math.max(2,maxY-minY+1));
+    this.zoom=clamp(scale/unit,this.minZoom??.001,4);
+    this.center={x:(minX+maxX)/2,y:(minY+maxY)/2-30/(unit*this.zoom)};
+    this.layout(w,h);
+  }
+
   showCity() {
     this.center = {x:(CONTEXT_BOUNDS.minX+CONTEXT_BOUNDS.maxX)/2,y:(CONTEXT_BOUNDS.minY+CONTEXT_BOUNDS.maxY)/2};
     const v=this.viewport||{w:1000,h:600};
@@ -203,6 +214,7 @@ export class MapView {
       bg.fillStyle='#424943';bg.fill(this.cityLandPath,'evenodd');
       bg.save(); bg.clip(this.cityLandPath, 'evenodd');
       this.relief.drawContext(bg,this,detail,true);
+      this.relief.drawRegional(bg,this,detail,true);
       this.relief.draw(bg, this, detail);
       bg.restore();
       bg.strokeStyle = '#718688'; bg.lineWidth = 1 / s; bg.stroke(this.cityLandPath);
@@ -588,7 +600,7 @@ export class MapView {
       drawCluster(ctx, p.x, p.y, cl, sel, b.s, tSec);
     }
 
-    if(state.missionId==='m2')this.drawInfrastructure(ctx,state);
+    if(state.infrastructure||state.infraDraft)this.drawInfrastructure(ctx,state);
 
     // Weather as a quiet static veil + small tag (no flying particles over the whole map).
     if (state.env && state.env.weather && !['clear','fog'].includes(state.env.weather)) {
@@ -836,7 +848,7 @@ export class MapView {
       }
     }
     ctx.font = '10px sans-serif'; ctx.fillStyle = '#c1ccc8'; ctx.strokeStyle = '#142026'; ctx.lineWidth = 2;
-    const credit = w>700?'© OpenStreetMap · ODbL / Natural Earth / SRTM · 125 м / ETOPO · 10′':'© OSM · ODbL / Natural Earth / SRTM / ETOPO';
+    const credit = w>700?'© OpenStreetMap · ODbL / Natural Earth / SRTM · 100–155 м / ETOPO · 10′':'© OSM · ODbL / Natural Earth / SRTM / ETOPO';
     ctx.strokeText(credit, 10, h - 6, w - 20); ctx.fillText(credit, 10, h - 6, w - 20);
     ctx.restore();
   }

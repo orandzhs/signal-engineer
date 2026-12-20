@@ -1,3 +1,4 @@
+import {regionalElevation,regionalTile} from './region-elevation.js';
 import {contextElevation,hasContextElevation} from './context-elevation.js';
 import {CONTEXT_RF} from './context-rf.js';
 import {cityCoord,cityGeo,isPrimorye,REGION_CONTEXT,polygonsOf,PRIMORYE_GEOMETRY} from './region-geography.js';
@@ -209,13 +210,13 @@ export class CityTerrain {
 
   // Bilinear samples in the map's kilometre projection. Use exact shore
   // checks at arbitrary endpoints and the rasterized shore inside rays.
-  hasDetailedElevation(x,y) {return inDetailedMap(x,y);}
+  hasDetailedElevation(x,y) {const {lon,lat}=cityGeo(x,y);return inDetailedMap(x,y)||!!regionalTile(lon,lat);}
   hasElevation(x,y) {const {lon,lat}=cityGeo(x,y);return hasContextElevation(lon,lat);}
-  elevationSource(x,y) {return inDetailedMap(x,y)?'SRTM · 125 м':'ETOPO · 10′ (около 13–19 км)';}
+  elevationSource(x,y) {return this.hasDetailedElevation(x,y)?'SRTM · около 100–155 м':'ETOPO · 10′ (около 13–19 км)';}
   height(x, y, raster = false) {
     if(!inDetailedMap(x,y)){
       if(!raster&&this.isWater(x,y))return 0;
-      const {lon,lat}=cityGeo(x,y);return contextElevation(lon,lat);
+      const {lon,lat}=cityGeo(x,y);return regionalElevation(lon,lat)??contextElevation(lon,lat);
     }
     if (!raster && this.isWater(x, y)) return 0;
     const fx = (x - DEM_BOUNDS.minX) / DEM.step, fy = (y - DEM_BOUNDS.minY) / DEM.step;
