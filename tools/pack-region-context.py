@@ -5,10 +5,11 @@ Usage: python tools/pack-region-context.py russia.geojson countries.geojson
 import json,sys
 from pathlib import Path
 from shapely.geometry import shape,box,mapping
-clip=box(129.5,41.7,143,49)
+# Keep artificial data edges well outside the overview and ordinary panning.
+clip=box(120,35,155,60)
 russia=json.load(open(sys.argv[1]));world=json.load(open(sys.argv[2]))
 regions=[]
-for latin,name in [('Primorsky Krai','Приморский край'),('Khabarovsk Krai','Хабаровский край'),('Sakhalin Oblast','Сахалин')]:
+for latin,name in [('Primorsky Krai','Приморский край'),('Khabarovsk Krai','Хабаровский край'),('Sakhalin Oblast','Сахалин'),('Jewish Autonomous Oblast','Еврейская АО'),('Amur Oblast','Амурская область'),('Zabaykalsky Krai','Забайкальский край')]:
  f=next(f for f in russia['features'] if f['properties']['name_latin']==latin)
  regions.append({'id':latin,'name':name,'geometry':mapping(shape(f['geometry']).intersection(clip).simplify(.001,preserve_topology=True))})
 for code,name in [('CHN','Китай'),('PRK','КНДР')]:

@@ -1,3 +1,4 @@
+import {REGION_DEM,REGION_DEM_TILES,regionalElevationGrid,regionalTile} from './region-elevation.js';
 import {CONTEXT_DEM,contextElevationGrid} from './context-elevation.js';
 import {cityCoord,contextRegionAt,isPrimorye} from './region-geography.js';
 // SPDX-License-Identifier: AGPL-3.0-or-later
@@ -86,7 +87,8 @@ export class ReliefLayer {
       const dy=(g[Math.min(ny-1,j+1)*nx+i]-g[Math.max(0,j-1)*nx+i])/18517;
       const light=(.66+2*dx+1.8*dy)/Math.sqrt(1+dx*dx+dy*dy);
       const tone=clamp(35+1.7*Math.sqrt(h)+90*(light-.66),25,140);
-      img.data.set([tone-5,tone+4,tone+1,255],k*4);
+      const edge=Math.min(i,j,nx-1-i,ny-1-j);
+      img.data.set([tone-5,tone+4,tone+1,Math.round(255*Math.min(1,edge/2))],k*4);
     }
     ctx.putImageData(img,0,0);
     this.contextContours=new Map();
@@ -119,6 +121,58 @@ export class ReliefLayer {
       ctx.translate(origin.x,origin.y);ctx.scale(dx,dy);
       ctx.lineWidth=.8/(s*Math.sqrt(dx*dy));ctx.strokeStyle='rgba(220,225,205,.30)';ctx.stroke(lines.minor);
       ctx.lineWidth=1.3/(s*Math.sqrt(dx*dy));ctx.strokeStyle='rgba(235,230,205,.52)';ctx.stroke(lines.major);
+    }
+    ctx.restore();
+  }
+
+  // Real SRTM tiles cover the entire playable region, not an enlarged ETOPO image.
+  drawRegional(ctx,view,detail=false,detailedOverlay=false){
+    this.regionalShades??=new Map();this.regionalLines??=new Map();this.regionalPeaks??=new Map();
+    const {n,stepDeg}=REGION_DEM,{s}=view.box,{w,h}=view.viewport;
+    const a=view.toWorld(0,0),b=view.toWorld(w,h),sx=81.3*stepDeg,sy=111.1*stepDeg;
+    ctx.save();
+    if(detailedOverlay){
+      const clip=new Path2D();clip.rect(a.x,a.y,b.x-a.x,b.y-a.y);
+      clip.rect(DEM_BOUNDS.minX,DEM_BOUNDS.minY,DEM_BOUNDS.maxX-DEM_BOUNDS.minX,DEM_BOUNDS.maxY-DEM_BOUNDS.minY);ctx.clip(clip,'evenodd');
+    }
+    for(const tile of REGION_DEM_TILES){
+      const origin=cityCoord(tile.west,tile.north),end=cityCoord(tile.west+1,tile.north-1);
+      if(end.x<a.x||origin.x>b.x||end.y<a.y||origin.y>b.y)continue;
+      const g=regionalElevationGrid(tile);
+      let shade=this.regionalShades.get(tile.id);
+      if(!shade){
+        shade=document.createElement('canvas');shade.width=n;shade.height=n;
+        const c=shade.getContext('2d'),image=c.createImageData(n,n),peaks=new Map();
+        for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+          const k=j*n+i,height=g[k];
+          if(i>0&&j>0&&i<n-1&&j<n-1&&height>100&&isPeak(g,k,n)){
+            const block=`${i>>7}:${j>>7}`;
+            if(height>(peaks.get(block)?.h||0))peaks.set(block,{...cityCoord(tile.west+i*stepDeg,tile.north-j*stepDeg),h:height});
+          }
+          const dx=(g[j*n+Math.min(n-1,i+1)]-g[j*n+Math.max(0,i-1)])*3/(2*sx*1000);
+          const dy=(g[Math.min(n-1,j+1)*n+i]-g[Math.max(0,j-1)*n+i])*3/(2*sy*1000);
+          const light=(.66+.56*dx+.5*dy)/Math.sqrt(1+dx*dx+dy*dy);
+          const tone=clamp(32+1.6*Math.sqrt(height)+54*(light-.66),17,115);
+          image.data.set([tone-5,tone+4,tone+5,255],k*4);
+        }
+        c.putImageData(image,0,0);this.regionalShades.set(tile.id,shade);this.regionalPeaks.set(tile.id,[...peaks.values()].sort((a,b)=>b.h-a.h));
+      }
+      ctx.save();ctx.translate(origin.x,origin.y);ctx.scale(sx,sy);
+      ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+      // Border nodes belong to both tiles: draw exactly one geographic degree.
+      const tileClip=new Path2D();tileClip.rect(0,0,n-1,n-1);ctx.clip(tileClip);
+      ctx.drawImage(shade,-.5,-.5);
+      const interval=s<12?0:s<23?200:s<42?100:s<76?50:s<165?20:10;
+      if(interval){
+        const x0=Math.max(0,Math.floor((a.x-origin.x)/sx)),y0=Math.max(0,Math.floor((a.y-origin.y)/sy));
+        const x1=Math.min(n-1,Math.ceil((b.x-origin.x)/sx)),y1=Math.min(n-1,Math.ceil((b.y-origin.y)/sy));
+        const key=`${tile.id}:${interval}:${x0}:${y0}:${x1}:${y1}`;
+        let lines=this.regionalLines.get(key);
+        if(!lines){lines=reliefContours(g,interval,x0,y0,x1,y1,n);if(this.regionalLines.size>64)this.regionalLines.clear();this.regionalLines.set(key,lines);}
+        ctx.lineWidth=.85/(sx*s);ctx.strokeStyle=detail?'rgba(205,221,224,.22)':'rgba(205,221,224,.12)';ctx.stroke(lines.minor);
+        ctx.lineWidth=1.1/(sx*s);ctx.strokeStyle=detail?'rgba(221,234,237,.36)':'rgba(221,234,237,.21)';ctx.stroke(lines.major);
+      }
+      ctx.restore();
     }
     ctx.restore();
   }
@@ -168,7 +222,19 @@ export class ReliefLayer {
       ctx.strokeText(text, p.x - 3, p.y + 4); ctx.fillText(text, p.x - 3, p.y + 4);
       occupied.push(p);
     }
+    const regionalPeaks=[...(this.regionalPeaks?.values()||[])].flat().sort((a,b)=>b.h-a.h);
+    for(const peak of regionalPeaks){
+      if(peak.x>=DEM_BOUNDS.minX&&peak.x<=DEM_BOUNDS.maxX&&peak.y>=DEM_BOUNDS.minY&&peak.y<=DEM_BOUNDS.maxY)continue;
+      if(!isPrimorye(peak.x,peak.y))continue;
+      const p=view.toScreen(peak.x,peak.y);
+      if(p.x<16||p.y<(w<860?106:76)||p.x>w-100||p.y>h-66)continue;
+      if(occupied.some(q=>Math.abs(q.x-p.x)<150&&Math.abs(q.y-p.y)<90))continue;
+      const text=`▲ ${peak.h} м`;
+      ctx.strokeText(text,p.x-3,p.y+4);ctx.fillText(text,p.x-3,p.y+4);occupied.push(p);
+    }
     for(const peak of this.contextPeaks){
+      const lon=131.91+(peak.x-2.3)/81.3,lat=43.13-(peak.y-2.9)/111.1;
+      if(regionalTile(lon,lat))continue;
       const p=view.toScreen(peak.x,peak.y);
       if(p.x<16||p.y<(w<860?106:76)||p.x>w-100||p.y>h-66)continue;
       if(occupied.some(q=>Math.abs(q.x-p.x)<150&&Math.abs(q.y-p.y)<90))continue;

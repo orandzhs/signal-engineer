@@ -184,3 +184,21 @@ relief data are public domain. The cropped numeric grid is packed in
 src/context-elevation-data.js. Reproduction: tools/pack-context-elevation.py.
 This is real but generalized relief, approximately 13–19 km sample spacing
 at this latitude, not new high-resolution SRTM or a site survey.
+
+Whole-Primorye detailed elevation (src/region-elevation-data.js):
+NASA / USGS / JPL-Caltech SRTMGL1, February 2000, public-domain height data.
+Source repository and immutable revision are the same as the southern DEM:
+https://github.com/fafa1899/SRTM/tree/baefbef74e73d091ef94505492ca3b84526a9aa1/SRTM-GL1/Eurasia
+38 one-degree GeoTIFF tiles intersecting the Primorsky Krai outline, from
+N42E130 through N48E138 (the tile IDs are retained in the generated data).
+Original one arc-second nodes are sampled every five arc seconds, with 2 m
+height quantization: approximately 100–155 m spacing, not vertical accuracy.
+Rebuild: python tools/pack-region-elevation.py /path/to/GeoTIFFs.
+The original southern 125 m averaged raster is retained and takes precedence.
+ETOPO is now only a fallback outside the detailed tiles. No synthetic peaks
+or interpolated ETOPO detail are substituted for SRTM terrain.
+The context geometry clipping window is now 120–155 E / 35–60 N, outside the
+normal overview, so nearby administrative land is not cut into rectangles.
+The same GIS-Lab/OSM source also supplies Amur Oblast, the Jewish Autonomous
+Oblast and Zabaykalsky Krai as read-only background land. This avoids depicting
+unincluded inland Russian administrative areas as sea near the overview edges.

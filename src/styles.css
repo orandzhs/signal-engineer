@@ -1129,3 +1129,38 @@ body.crt-enabled .app { filter:url(#crt-refraction); }
 .brand-name { color:var(--accent); }
 .city-toolbar .fiber-draft-tools { flex-wrap:wrap; border-color:var(--accent); }
 .city-toolbar .fiber-draft-tools > span { padding:4px 7px; color:var(--accent); font-size:12px; }
+
+/* The menu and monitor sit on the same neutral surface and baseline. */
+.start-screen .st-analyzer {
+  background:var(--bg-0); border-color:var(--line); border-radius:7px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.04);
+  backdrop-filter:none;
+}
+.start-screen .st-band { background:var(--bg-0); border-color:var(--line); }
+.start-screen .st-band.active { background:var(--bg-2); border-color:var(--accent); }
+.start-screen .st-main-menu { border-color:var(--line); margin-bottom:0; }
+.start-screen .start-main {
+  align-items:end; padding-bottom:clamp(24px,7vh,72px);
+  grid-template-columns:minmax(280px,1fr) minmax(390px,570px);
+}
+/* Keep both registered photo layers bottom-anchored, with identical cover crops. */
+.start-screen .start-landscape,
+.start-screen .start-foreground { object-position:center bottom; transform-origin:center bottom; }
+@media(max-width:900px) {
+  .start-screen .start-main { grid-template-columns:1fr; align-items:start; padding-bottom:24px; }
+  .start-screen .st-analyzer { width:100%; max-width:570px; justify-self:start; }
+}
+/* The compact title above Play is the only title-screen brand. */
+.start-screen .start-topbar,
+.start-screen .start-footer { display:none; }
+/* Direct map fiber routing uses the same three steps as the lesson. */
+.canvas-toolbar .fiber-route-picker {
+  display:flex; flex:1 1 100%; flex-wrap:wrap; align-items:center; gap:7px;
+  margin:0; padding:9px; background:var(--bg-0); border:1px solid var(--accent);
+  border-radius:6px; pointer-events:auto;
+}
+.fiber-route-picker label { display:flex; flex:1 1 150px; gap:5px; align-items:center; font-size:12px; }
+.fiber-route-picker select { width:100%; min-width:0; max-width:240px; min-height:32px; background:var(--bg-0); color:var(--accent); border:1px solid var(--line); }
+.fiber-route-picker small { flex-basis:100%; color:var(--dim); line-height:1.5; }
+.canvas-toolbar .fiber-draft-tools { flex-wrap:wrap; border-color:var(--accent); }
+.fiber-draft-tools small { padding:4px 6px; color:var(--dim); font-size:11px; }

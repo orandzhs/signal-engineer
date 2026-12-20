@@ -25,11 +25,11 @@ test('overview camera fits the full geographic context',()=>{
 });
 test('all four neighbours have actual polygon geometry',()=>{
  for(const r of REGION_CONTEXT)assert.ok(r.geometry.coordinates.length);
- assert.equal(REGION_CONTEXT.length,5);
+ assert.equal(REGION_CONTEXT.length,8);
 });
 test('native SRTM remains aligned and expanded northern coverage is finite with explicit DEM limits',()=>{
  const t=new CityTerrain(),south=cityCoord(131.91,43.13),north=cityCoord(136.609,45.05);
- assert.ok(t.hasElevation(south.x,south.y));assert.equal(t.hasElevation(north.x,north.y),true);assert.equal(t.hasDetailedElevation(north.x,north.y),false);
+ assert.ok(t.hasElevation(south.x,south.y));assert.equal(t.hasElevation(north.x,north.y),true);assert.equal(t.hasDetailedElevation(north.x,north.y),true);
  assert.ok(Math.abs(t.height(south.x,south.y)-36)<2);
  assert.ok(t.height(north.x,north.y)>0);
  const k=Math.floor((north.y-CITY_BOUNDS.minY)/CITY_STEP)*CITY_NX+Math.floor((north.x-CITY_BOUNDS.minX)/CITY_STEP);

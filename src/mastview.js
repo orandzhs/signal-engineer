@@ -169,14 +169,28 @@ export class MastView {
       ctx.beginPath(); ctx.arc(topP.x, topP.y - 4, 2.6, 0, Math.PI * 2); ctx.fill();
     }
 
+    // Visible steel brackets connect equipment to the lattice, not empty sky.
+    const mount=(nx,ny)=>{
+      const p=P(nx,ny),t=clamp((.84-ny)/(.84-.08),0,1);
+      const l=lerp(baseL.x,topP.x-3,t),r=lerp(baseR.x,topP.x+3,t);
+      ctx.strokeStyle='#939aa3';ctx.lineWidth=2;
+      ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(p.x<(l+r)/2?l:r,p.y);ctx.stroke();
+      ctx.fillStyle='#bbc2cb';ctx.fillRect(p.x-2,p.y-4,4,8);
+    };
+    if(placed.has('mast')){
+      if(placed.has('rrh')){mount(.405,.38);mount(.488,.36);mount(.545,.38);}
+      if(placed.has('backhaul')){mount(.575,.505);}
+    }
+
     // Optical line down the mast (drawn behind boxes)
     if (cables.has('cpri')) {
       const a = P(0.49, 0.38), b = P(0.505, 0.83), c = P(0.625, 0.70);
       drawCable(ctx, [[a.x, a.y], [b.x, b.y], [c.x, c.y]], '#f4d35e', tSec, true);
     }
     if (cables.has('bh')) {
-      const a = P(0.66, 0.67), b = P(0.535, 0.66), c = P(0.565, 0.51);
-      drawCable(ctx, [[a.x, a.y], [b.x, b.y], [c.x, c.y]], '#c9d3dd', tSec, false);
+      const a = P(0.625, 0.70), b = P(0.505, 0.83), c = P(0.575, 0.505);
+      const rack=P(.505,.505);
+      drawCable(ctx, [[a.x, a.y], [b.x, b.y], [rack.x,rack.y], [c.x, c.y]], '#c9d3dd', tSec, false);
     }
     if (cables.has('pwr')) {
       const cab = P(0.615, 0.79);
