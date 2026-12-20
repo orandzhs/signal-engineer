@@ -5,11 +5,13 @@ export const EFFECTIVE_EARTH_RADIUS_KM=6371*EFFECTIVE_EARTH_K;
 export function earthBulge(dKm,totalKm){return 1000*dKm*(totalKm-dKm)/(2*EFFECTIVE_EARTH_RADIUS_KM);}
 export function radioHorizonKm(heightA,heightB){return Math.sqrt(2*EFFECTIVE_EARTH_RADIUS_KM/1000)*(Math.sqrt(Math.max(0,heightA))+Math.sqrt(Math.max(0,heightB)));}
 // First-term smooth spherical-Earth diffraction approximation from ITU-R P.526.
-// beta ~= 1: UHF/microwave, standard refraction, almost entirely sea surface.
+// beta ~= 1: simplified conducting-surface baseline for VHF and above.
+// For sea-dominated mixed paths this is only a smooth-Earth baseline; terrain
+// obstruction is calculated separately and the larger loss is retained.
 // Not a complete P.452 marine propagation model (no ducting/troposcatter climatology).
 export function seaDiffraction(distanceKm,frequencyMHz,heightA,heightB,waterFraction){
  const horizonKm=radioHorizonKm(heightA,heightB);
- if(waterFraction<.98||frequencyMHz<300||distanceKm<=horizonKm)return {lossDb:0,horizonKm};
+ if(waterFraction<.5||frequencyMHz<30||distanceKm<=horizonKm)return {lossDb:0,horizonKm};
  const a=EFFECTIVE_EARTH_RADIUS_KM,f=frequencyMHz;
  const x=2.188*Math.cbrt(f)*Math.pow(a,-2/3)*distanceKm;
  const y=h=>9.575e-3*Math.pow(f,2/3)*Math.pow(a,-1/3)*Math.max(.1,h);

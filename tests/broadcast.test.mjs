@@ -46,7 +46,7 @@ assert.equal(formatFor(directional).omni,true);
 const {TV_BANDS,tvBandFor,broadcastFrequencyAllowed}=await import('../src/broadcast.js');
 assert.equal(TV_BANDS.length,3);
 for(const f of BROADCAST_FORMATS.filter(f=>f.service==='tv')) {
- for(const freq of [59.25,200,650])assert.equal(broadcastFrequencyAllowed(f,freq),true);
+ for(const freq of [59.25,200,650])assert.equal(broadcastFrequencyAllowed(f,freq),freq!==59.25||!['bc-isdbt','bc-dvbt','bc-dvbt2'].includes(f.id));
  for(const freq of [30,100,300,800,NaN])assert.equal(broadcastFrequencyAllowed(f,freq),false);
 }
 assert.equal(tvBandFor(59.25).id,'vhf1');assert.equal(tvBandFor(200).id,'vhf3');
@@ -73,3 +73,17 @@ assert.ok(terrain.fields.get(s).cells.some(c=>{
  const y=CITY_BOUNDS.minY+(Math.floor(c.idx/CITY_NX)+.5)*CITY_STEP;
  return Math.abs(x-s.x)>35*1.6*1.8 || Math.abs(y-s.y)>35*1.6*1.8;
 }), 'No artificial rectangular broadcasting-window boundary');
+
+const {tvBandsFor,selectedTvBand}=await import('../src/broadcast.js');
+for(const id of ['bc-isdbt','bc-dvbt','bc-dvbt2']){
+ const f=formatById(id);
+ assert.ok(!tvBandsFor(f).some(b=>b.id==='vhf1'));
+ assert.equal(selectedTvBand(f,'vhf1').id,'uhf');
+ for(const freq of [48.5,59.25,66])assert.equal(broadcastFrequencyAllowed(f,freq),false);
+ assert.equal(selectedTvBand(f,'vhf3').id,'vhf3');
+}
+for(const id of ['bc-atsc','bc-dtmb','bc-pal','bc-ntsc','bc-secam']){
+ const f=formatById(id);assert.equal(tvBandsFor(f).length,3);
+ assert.equal(selectedTvBand(f,'vhf1').id,'vhf1');
+ assert.equal(broadcastFrequencyAllowed(f,59.25),true);
+}

@@ -18,3 +18,17 @@ test('weak tuned carriers retain a fading audible signature, without overriding 
  assert.ok(weakSignalGain(-118)>0&&weakSignalGain(-118)<weakSignalGain(-105));
  assert.equal(weakSignalGain(-128),0);assert.equal(weakSignalGain(-90),1);
 });
+test('broadcast green requires level and SINR reserve and excludes substantial diffraction',()=>{
+ const cell=(formatId,rsrp,sinr,diffLoss=0)=>({rsrp,sinr,link:{broadcast:true,formatId,minRsrp:-105,diffLoss}});
+ const green=c=>{const [r,g,b]=regionalHeatColor(c,'coverage');return g>r&&g>b;};
+ assert.equal(green(cell('bc-secam',-90,40)),false); // insufficient level reserve
+ assert.equal(green(cell('bc-secam',-70,15)),false); // strong but noisy
+ assert.equal(green(cell('bc-secam',-70,35,20)),false); // coastal ridge shadow
+ assert.equal(green(cell('bc-secam',-70,35)),true);
+ assert.equal(green(cell('bc-fm',-70,29)),false);
+ assert.equal(green(cell('bc-fm',-70,35)),true);
+ assert.equal(green(cell('bc-dvbt2',-70,20)),false); // decoded, but not robust
+ assert.equal(green(cell('bc-dvbt2',-70,25)),true);
+ for(const mode of ['coverage','quality'])assert.deepEqual(regionalHeatColor(cell('bc-fm',-70,15),mode),regionalHeatColor(cell('bc-fm',-70,15),'coverage'));
+ assert.ok(regionalHeatColor(cell('bc-fm',-60,50),'coverage')[3]<=105);
+});

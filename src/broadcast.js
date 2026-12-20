@@ -14,7 +14,7 @@ const radio=[
 const tv=[['pal','PAL',false,0,8],['ntsc','NTSC',false,0,6],['secam','SECAM',false,0,8],['dvbt','DVB-T',true,14,8],['dvbt2','DVB-T2',true,12,8],['dtmb','DTMB',true,13,8],['atsc','ATSC 1.0 · 8-VSB',true,15,6],['isdbt','ISDB-T',true,13,6]];
 export const BROADCAST_FORMATS=[
  ...radio.map(([id,label,freq,min,max,bw,digital,threshold,radius])=>({id:'bc-'+id,label,freqMHz:freq,min,max,bwMHz:bw,digital,threshold,coverageRadius:radius,service:'radio',longwave:freq<30})),
- ...tv.map(([id,label,digital,threshold,bw])=>({id:'bc-'+id,label,freqMHz:650,min:48.5,max:694,bwMHz:bw,digital,threshold,coverageRadius:18,service:'tv',longwave:false})),
+ ...tv.map(([id,label,digital,threshold,bw])=>({id:'bc-'+id,label,freqMHz:650,min:['isdbt','dvbt','dvbt2'].includes(id)?174:48.5,max:694,bwMHz:bw,digital,threshold,coverageRadius:18,service:'tv',longwave:false})),
 ].map(f=>({...f,broadcast:true,group:'broadcast',short:f.label,gen:f.digital?'Цифровое вещание':'Аналоговое вещание',band:String(f.freqMHz),rxMHz:f.freqMHz,spanMHz:Math.max(.05,f.bwMHz*4),
  role:f.service==='tv'?'Телевизионный передатчик':'Радиовещательный передатчик',minRsrp:f.longwave?-100:-105,voiceOnly:!f.digital,omni:true,antennaGain:2,referenceOffset:0,txDbm:60,defaultMast:60,capMbps:0,interf:'bc-'+f.freqMHz,note:'Условная круговая антенна. Частотный план и лицензии не моделируются.'}));
 export const BROADCAST_IDS=BROADCAST_FORMATS.map(f=>f.id);
@@ -37,6 +37,10 @@ export const TV_BANDS=[
  {id:'uhf',label:'ДМВ · 470–694 МГц',min:470,max:694,frequency:650},
 ];
 export const tvBandFor=frequency=>TV_BANDS.find(b=>frequency>=b.min&&frequency<=b.max);
+export function tvBandsFor(fmt){
+ return TV_BANDS.filter(b=>b.id!=='vhf1'||!['bc-isdbt','bc-dvbt','bc-dvbt2'].includes(fmt.id));
+}
+export function selectedTvBand(fmt,id){return tvBandsFor(fmt).find(b=>b.id===id)||TV_BANDS[2];}
 export function broadcastFrequencyAllowed(fmt,frequency) {
- return Number.isFinite(frequency) && (fmt.service==='tv'?!!tvBandFor(frequency):frequency>=fmt.min&&frequency<=fmt.max);
+ return Number.isFinite(frequency) && (fmt.service==='tv'?tvBandsFor(fmt).some(b=>frequency>=b.min&&frequency<=b.max):frequency>=fmt.min&&frequency<=fmt.max);
 }

@@ -38,6 +38,13 @@ export function addTemplateCable(draft,id){
  if(next?.id!==id)throw Error('Соедините цепочку по порядку');
  draft.cables.push(id);draft.approved=false;
 }
+// The reusable workshop wires its internal harness automatically after mounting.
+// The first training mission retains its own manual cable exercise.
+export function wireTemplateAssembly(draft){
+ if(!TEMPLATE_PARTS.every(p=>draft.parts.includes(p.id)))return false;
+ for(const cable of TEMPLATE_CABLES)if(!draft.cables.includes(cable.id))addTemplateCable(draft,cable.id);
+ return true;
+}
 export function approveStationTemplate(draft){
  if(!templateComplete(draft))throw Error('Установите все узлы и соедините четыре цепи');
  return {...templateDraft(draft),approved:true};

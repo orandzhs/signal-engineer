@@ -105,10 +105,7 @@ export class MastView {
     const rem = P(0.89, 0.47);
     const remBase = {x:rem.x,y:mastRidgeY(w,h,rem.x)+2};
     if(!workshop){
-    ctx.strokeStyle = '#6b727d'; ctx.lineWidth = 1.4;
-    ctx.beginPath(); ctx.moveTo(remBase.x, remBase.y); ctx.lineTo(rem.x, rem.y); ctx.stroke();
-    drawDish(ctx, rem.x, rem.y, -1, placed.has('backhaul') ? accent : '#565b64');
-    ctx.strokeStyle='#939aa3';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(remBase.x-6,remBase.y);ctx.lineTo(remBase.x+6,remBase.y);ctx.stroke();
+    drawRemoteCellTower(ctx,rem,remBase,placed.has('backhaul')?accent:'#89939e');
     drawTag(ctx, rem.x, rem.y + 24, 'Опорный узел · соседняя сопка', '#bec5ce');
     }
 
@@ -385,6 +382,44 @@ export class MastView {
       drawTag(ctx, n.x + 26, n.y + 2, 'Гнездо → КСВ ↑', '#d0a95c');
     }
   }
+}
+
+// Distant cellular site: keep the dish/beam anchor and the ridge footing fixed.
+export function drawRemoteCellTower(ctx, dish, base, accent){
+  ctx.save();
+  const height=Math.max(12,base.y-dish.y),tipY=dish.y-Math.min(25,height*.18);
+  const halfWidth=clamp(height*.075,7,16),topHalf=2.5;
+  const at=t=>({y:lerp(base.y,tipY,t),half:lerp(halfWidth,topHalf,t)});
+  ctx.strokeStyle='#8d969f';ctx.lineWidth=1.4;
+  ctx.beginPath();ctx.moveTo(base.x-halfWidth,base.y);ctx.lineTo(base.x-topHalf,tipY);
+  ctx.moveTo(base.x+halfWidth,base.y);ctx.lineTo(base.x+topHalf,tipY);ctx.stroke();
+  const segments=clamp(Math.round(height/22),4,12);
+  ctx.strokeStyle='#626d77';ctx.lineWidth=1;
+  for(let i=0;i<segments;i++){
+    const a=at(i/segments),b=at((i+1)/segments);
+    ctx.beginPath();ctx.moveTo(base.x-a.half,a.y);ctx.lineTo(base.x+b.half,b.y);
+    ctx.moveTo(base.x+a.half,a.y);ctx.lineTo(base.x-b.half,b.y);
+    ctx.moveTo(base.x-a.half,a.y);ctx.lineTo(base.x+a.half,a.y);ctx.stroke();
+  }
+  // Crossarm and three slim panel radomes distinguish this from a relay pole.
+  const panelY=tipY+5,panelH=clamp(height*.12,10,23),span=halfWidth+5;
+  ctx.strokeStyle='#b0bac4';ctx.lineWidth=1.4;
+  ctx.beginPath();ctx.moveTo(base.x-span,panelY+panelH*.65);ctx.lineTo(base.x+span,panelY+panelH*.65);ctx.stroke();
+  for(const offset of [-span,0,span]){
+    const x=base.x+offset,y=panelY+(offset===0?-3:0);
+    ctx.fillStyle='#b9c4cd';ctx.strokeStyle='#6f7d89';
+    ctx.beginPath();ctx.roundRect(x-2.5,y,5,panelH,1.5);ctx.fill();ctx.stroke();
+  }
+  // Side bracket retains the original dish location for the radio link.
+  ctx.strokeStyle='#939da6';ctx.beginPath();ctx.moveTo(base.x-5,dish.y+4);ctx.lineTo(dish.x,dish.y);ctx.stroke();
+  drawDish(ctx,dish.x,dish.y,-1,accent);
+  // Separate concrete feet meet the same visible hill surface.
+  ctx.strokeStyle='#a1a9b1';ctx.lineWidth=3;
+  for(const sign of [-1,1]){
+    const x=base.x+sign*halfWidth;
+    ctx.beginPath();ctx.moveTo(x-3,base.y);ctx.lineTo(x+3,base.y);ctx.stroke();
+  }
+  ctx.restore();
 }
 
 function drawDish(ctx, x, y, dir, col) {
