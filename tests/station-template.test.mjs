@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {TEMPLATE_PARTS,TEMPLATE_CABLES,templateDraft,templateComplete,stationTemplateReady,needsStationTemplate,addTemplatePart,addTemplateCable,approveStationTemplate,applyStationTemplate} from '../src/station-template.js';
+import {TEMPLATE_PARTS,TEMPLATE_CABLES,templateDraft,templateComplete,stationTemplateReady,needsStationTemplate,addTemplatePart,addTemplateCable,wireTemplateAssembly,approveStationTemplate,applyStationTemplate} from '../src/station-template.js';
 import {makeSnapshot,restoreState} from '../src/saves.js';
 function assembled(){const d=templateDraft();for(const p of TEMPLATE_PARTS)addTemplatePart(d,p.id);for(const c of TEMPLATE_CABLES)addTemplateCable(d,c.id);return d;}
 test('template requires all six parts, ordered internal connections and explicit approval',()=>{
@@ -54,11 +54,23 @@ test('training missions never demand the regional station template',()=>{
  const ui=readFileSync(new URL('../src/station-workshop.js',import.meta.url),'utf8');
  assert.ok(!ui.includes('template-connections'));
  assert.ok(!ui.includes('data-template-cable'));
- assert.ok(ui.includes("id==='cable'&&allParts&&next"));
+ assert.ok(ui.includes("wireTemplateAssembly(draft)"));
 });
 test('training begins with hands-on station assembly before propagation theory',async()=>{
  const {TRAINING_MENU}=await import('../src/training.js');
  const lessons=TRAINING_MENU.sections.flatMap(s=>s.lessons);
  assert.equal(lessons[0].id,'bs');assert.equal(lessons[0].practice.mission,'m1');
  assert.equal(lessons[1].id,'wave');assert.equal(new Set(lessons.map(l=>l.id)).size,8);
+});
+
+test('workshop automatically wires all six installed nodes and allows approval',()=>{
+ const draft=templateDraft();
+ for(const part of TEMPLATE_PARTS.slice(0,-1))addTemplatePart(draft,part.id);
+ assert.equal(wireTemplateAssembly(draft),false);assert.deepEqual(draft.cables,[]);
+ addTemplatePart(draft,TEMPLATE_PARTS.at(-1).id);
+ assert.equal(wireTemplateAssembly(draft),true);
+ assert.equal(templateComplete(draft),true);assert.equal(approveStationTemplate(draft).approved,true);
+ assert.equal(wireTemplateAssembly(draft),true);assert.equal(draft.cables.length,4);
+ const restored=templateDraft({...draft,cables:['rf']});
+ wireTemplateAssembly(restored);assert.equal(templateComplete(restored),true);
 });

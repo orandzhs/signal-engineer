@@ -22,17 +22,40 @@ import { clamp, lerp, rad, dirVec, wrap360 } from './utils.js';
 export function regionalHeatColor(g, mode) {
   if(g?.link?.broadcast) {
     const level=g.rsrp-g.link.minRsrp;
-    const metric=mode==='quality'?Math.min(level,g.sinr-(g.broadcast?.digital?formatFor({formatId:g.link.formatId}).threshold:0)):level;
-    if(metric< -25)return null;
-    if(metric< -5)return [115,145,195,Math.round((18+(metric+25)*1.8)*clamp((metric+25)/10,0,1))];
-    if(metric<0)return [220,130,80,70];
-    if(metric<10)return [225,185,95,95];
-    return [110,215,165,Math.round(Math.min(155,110+metric))];
+    const fmt=formatFor({formatId:g.link.formatId});
+    // Green means robust reception, not merely detectable field strength.
+    // Both overlays require >=20 dB level reserve; digital needs 10 dB
+    // SINR reserve, analog at least 30 dB SINR for a clean picture/programme.
+    const requiredSinr=fmt.digital?fmt.threshold:Math.max(20,fmt.threshold||0);
+    let metric=Math.min(level-10,g.sinr-requiredSinr);
+    // A strong but substantially diffracted path is not the same class as
+    // clear reception next to the transmitter. It stays amber at best.
+    if((g.link.diffLoss||0)>=10)metric=Math.min(metric,9);
+    if(level< -25)return null;
+    if(level< -5)return [115,145,195,Math.round((18+(level+25)*1.8)*clamp((level+25)/10,0,1))];
+    if(level<0||metric<0)return [200,139,91,62];
+    if(metric<10)return [207,178,105,72];
+    const strength=clamp((metric-10)/25,0,1);
+    return [99,170,143,Math.round(78+strength*27)];
   }
   if (!g?.link || g.rsrp < g.link.minRsrp - 5) return null;
   const metric = mode === 'quality' ? g.sinr : g.rsrp - g.link.minRsrp;
   const value = clamp((metric + 5) / (mode === 'quality' ? 25 : 30), 0, 1);
   return [Math.round(230 - value * 125), Math.round(130 + value * 85), Math.round(80 + value * 90), Math.round((65 + value * 70)*clamp((g.rsrp-g.link.minRsrp+5)/10,0,1))];
+}
+
+export function drawDetailedCoast(ctx,view,detail){
+  const b=view.cityCoastBounds;
+  ctx.save();
+  ctx.beginPath();ctx.rect(b.minX,b.minY,b.maxX-b.minX,b.maxY-b.minY);ctx.clip();
+  ctx.fillStyle='#101c27';ctx.fillRect(b.minX,b.minY,b.maxX-b.minX,b.maxY-b.minY);
+  ctx.fillStyle='#424943';ctx.fill(view.cityCoastPath,'evenodd');
+  ctx.save();ctx.clip(view.cityCoastPath,'evenodd');
+  view.relief.drawContext(ctx,view,detail,true);
+  view.relief.drawRegional(ctx,view,detail,true);
+  view.relief.draw(ctx,view,detail);ctx.restore();
+  ctx.strokeStyle='#718688';ctx.lineWidth=1/view.box.s;ctx.stroke(view.cityCoastPath);
+  ctx.restore();
 }
 
 const SCALE = 7; // offscreen px per 50 m cell -> 840 x 630
@@ -186,6 +209,10 @@ export class MapView {
       return path;
     };
     this.cityLandPath = pathFor(polygonsOf(PRIMORYE_GEOMETRY).flat(), true);
+    this.cityCoastPath = pathFor(CITY_LAND.flat(),true);
+    // Exact bounds of tools/pack-coast.py, not the administrative polygon.
+    const nw=cityCoord(130.40,44.40),se=cityCoord(133.56,42.20);
+    this.cityCoastBounds={minX:nw.x,minY:nw.y,maxX:se.x,maxY:se.y};
     this.contextPaths=REGION_CONTEXT.filter(r=>r.id!=='Primorsky Krai').map(r=>({...r,path:pathFor(polygonsOf(r.geometry).flat(),true)}));
     this.cityRoadPath = pathFor([...CITY_ROADS, ...(this.extraStreets || [])]);
     this.regionRoadPath = pathFor([...REGION_ROADS,...(this.extraRegionRoads||[])]);
@@ -218,6 +245,10 @@ export class MapView {
       this.relief.draw(bg, this, detail);
       bg.restore();
       bg.strokeStyle = '#718688'; bg.lineWidth = 1 / s; bg.stroke(this.cityLandPath);
+      // Replace the coarse political shoreline inside the OSM extract. Clearing
+      // first is essential: merely painting detailed land cannot reopen bays.
+      drawDetailedCoast(bg,this,detail);
+
       bg.strokeStyle = 'rgba(11,18,21,.65)'; bg.lineWidth = 2.8 / s; bg.stroke(this.regionRoadPath);
       bg.strokeStyle = 'rgba(213,220,217,.72)'; bg.lineWidth = 1.1 / s; bg.stroke(this.regionRoadPath);
       if (this.zoom >= 0.06) {

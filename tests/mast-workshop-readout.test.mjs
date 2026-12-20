@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {MastView,mastRidgeY} from '../src/mastview.js';
+import {MastView,mastRidgeY,drawRemoteCellTower} from '../src/mastview.js';
 import {floatingBoxPosition} from '../src/utils.js';
 import {BUILD_STEPS,CABLE_STEPS} from '../src/data.js';
 function context(){
@@ -11,7 +11,8 @@ test('remote node support ends at the visible ridge at different viewport sizes'
  for(const [w,h] of [[1200,700],[700,500],[400,600]]){
   const ctx=context();new MastView().draw(ctx,w,h,state(),0);
   const x=.89*w,foot=mastRidgeY(w,h,x)+2;
-  assert.ok(ctx.calls.some(c=>c[0]==='moveTo'&&Math.abs(c[1]-x)<1e-8&&Math.abs(c[2]-foot)<1e-8));
+  const half=Math.max(7,Math.min(16,(foot-(34+.47*(h-48)))*.075));
+  assert.ok(ctx.calls.some(c=>c[0]==='moveTo'&&Math.abs(c[1]-(x-half))<1e-8&&Math.abs(c[2]-foot)<1e-8));
   assert.ok(foot>34+.47*(h-48));
  }
 });
@@ -65,4 +66,12 @@ test('workshop equipment selections change physical drawing geometry and preserv
  }
  const lines=draw({powerDbm:49}).filter(c=>c[0]==='lineTo');
  assert.ok(lines.length>draw({powerDbm:43}).filter(c=>c[0]==='lineTo').length);
+});
+
+test('remote cellular tower has lattice braces, three panels and the original dish anchor',()=>{
+ const ctx=context();drawRemoteCellTower(ctx,{x:800,y:240},{x:800,y:440},'#fe8019');
+ const panels=ctx.calls.filter(c=>c[0]==='roundRect');assert.equal(panels.length,3);
+ assert.ok(panels[0][1]<panels[1][1]&&panels[1][1]<panels[2][1]);
+ assert.ok(ctx.calls.filter(c=>c[0]==='lineTo').length>=25);
+ const dish=ctx.calls.find(c=>c[0]==='ellipse');assert.equal(dish[1],800);assert.equal(dish[2],240);
 });

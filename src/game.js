@@ -13,7 +13,7 @@ import {rdsDescription} from './broadcast-site.js';
 import {tvSoundCarrier} from './tv-audio.js';
 import {addAirActivity} from './air-activity.js';
 import {signalAudioProfile,SIGNAL_AUDIO_TEXT} from './signal-audio.js';
-import { BROADCAST_IDS, broadcastNight, TV_BANDS, broadcastFrequencyAllowed } from './broadcast.js';
+import { BROADCAST_IDS, broadcastNight, TV_BANDS, selectedTvBand, broadcastFrequencyAllowed } from './broadcast.js';
 import { renderBroadcastTools } from './broadcast-ui.js';
 import { initInfrastructure, transportStatus, placeTerminalRow } from './infrastructure.js';
 import { openInfrastructure,updateInfrastructureLive } from './infrastructure-ui.js';
@@ -1751,7 +1751,7 @@ export class Game {
     const bs = this.makeStation(x, y, { formatId: st.nextFormatId, mastH: st.cityNextHeight || formatById(st.nextFormatId).defaultMast || 30, siteName: 'Городская площадка' });
     applyStationTemplate(bs,st.stationTemplate);
     if (!st.fullSandbox && !st.broadcast && !st.retro && cityCostTotal(bs) > regionFunding(st.regionStage, st.regionLegacyCredit) - this.spent()) { toast('Недостаточно средств для станции', 'warn'); return; }
-    if(st.broadcast||formatFor(bs).broadcast){if(formatFor(bs).service==='tv')bs.freqMHz=(TV_BANDS.find(b=>b.id===st.broadcastTvBand)||TV_BANDS[2]).frequency;bs.name=`Передатчик ${st.stations.length+1}`;bs.mastH=60;bs.tilt=0;bs.antennaPattern='omni';this._tuneBroadcast(bs);}
+    if(st.broadcast||formatFor(bs).broadcast){if(formatFor(bs).service==='tv')bs.freqMHz=selectedTvBand(formatFor(bs),st.broadcastTvBand).frequency;bs.name=`Передатчик ${st.stations.length+1}`;bs.mastH=60;bs.tilt=0;bs.antennaPattern='omni';this._tuneBroadcast(bs);}
     st.stations.push(bs); st.selectedBsId = bs.id; st.measurePoint = null;
     this.recompute();
     if(st.broadcast||formatFor(bs).broadcast){this.say(`${bs.name} · ${formatFor(bs).label}. Выберите «Замер» для оценки приёма.`);return;}
@@ -2100,7 +2100,7 @@ export class Game {
       const bandOptions=[...new Set(st.stations.map(s=>formatFor(s).freqMHz))].sort((a,b)=>a-b);
       if(st.mapBand && st.mapBand!=='all' && !bandOptions.includes(Number(st.mapBand)))bandOptions.push(Number(st.mapBand));
       box.innerHTML = `
-        ${st.city?`<button class="tool-btn" data-infrastructure>${st.broadcast?'📡 РРЛ / MMDS · ТВ и радио':'☎ Терминалы / транспорт'}${st.infraDraft?' · Завершить оптику':''}</button><div class="tool-group band-filter"><label>Диапазон <select data-map-band aria-label="Диапазон карты"><option value="all">Все диапазоны</option>${bandOptions.map(f=>`<option value="${f}" ${String(st.mapBand)===String(f)?'selected':''}>${f} МГц · ${st.stations.filter(s=>formatFor(s).freqMHz===f).length} БС</option>`).join('')}</select></label><span data-band-summary>${(st.mapEval||st.evalRes)?.coveredKm2?.toFixed(2)||'0'} км² · ${(st.mapEval||st.evalRes)?.covPct||0}% суши</span>${st.broadcast?'<span class="broadcast-legend" title="Зелёный — уверенно; жёлтый — небольшой запас; оранжевый — ниже порога; синий — слабый сигнал, приём не гарантирован. Внешняя зона приближённая, сетка 2 км.">🟢 Уверенно · 🟡 На границе · 🟠 Ниже порога · 🔵 Слабо</span>':''}</div>`:''}
+        ${st.city?`<button class="tool-btn" data-infrastructure>${st.broadcast?'📡 РРЛ / MMDS · ТВ и радио':'☎ Терминалы / транспорт'}${st.infraDraft?' · Завершить оптику':''}</button><div class="tool-group band-filter"><label>Диапазон <select data-map-band aria-label="Диапазон карты"><option value="all">Все диапазоны</option>${bandOptions.map(f=>`<option value="${f}" ${String(st.mapBand)===String(f)?'selected':''}>${f} МГц · ${st.stations.filter(s=>formatFor(s).freqMHz===f).length} БС</option>`).join('')}</select></label><span data-band-summary>${(st.mapEval||st.evalRes)?.coveredKm2?.toFixed(2)||'0'} км² · ${(st.mapEval||st.evalRes)?.covPct||0}% суши</span>${st.broadcast?'<span class="broadcast-legend" title="Зелёный — запас уровня ≥20 дБ, SINR ≥30 дБ для аналога или на 10 дБ выше порога цифры, дифракция <10 дБ; жёлтый — приём без такого запаса; оранжевый — ниже порога; синий — слабый сигнал, приём не гарантирован. Внешняя зона приближённая, сетка 2 км.">🟢 Уверенно · 🟡 На границе · 🟠 Ниже порога · 🔵 Слабо</span>':''}</div>`:''}
         ${st.city&&st.allowPlace&&isCellularFormat(st.nextFormatId)?`<button class="tool-btn ${stationTemplateReady(st.stationTemplate)?'':'accent'}" data-station-workshop>${stationTemplateReady(st.stationTemplate)?'✓ Шаблон БС':'⚒ Собрать шаблон БС'}</button>`:''}
         ${st.missionId!=='m1'?`<button class="tool-btn ${st.fiberPicker||st.infraDraft?'active accent':''}" data-map-fiber ${st.infraDraft?'disabled':''}>⌁ Оптика</button>`:''}
         ${st.fiberPicker&&!st.infraDraft?`<form class="fiber-route-picker" data-fiber-picker aria-label="Новая оптическая линия">

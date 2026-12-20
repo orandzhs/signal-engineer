@@ -1,12 +1,13 @@
 import {canShareBroadcastSite,siteFormatAllowed,normalizeRds} from './broadcast-site.js';
 import {TV_AUDIO_SYSTEMS,tvAudioSystem} from './tv-audio.js';
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import {BROADCAST_FORMATS,broadcastFormat,TV_BANDS,tvBandFor,broadcastFrequencyAllowed} from './broadcast.js';
+import {BROADCAST_FORMATS,broadcastFormat,tvBandsFor,selectedTvBand,tvBandFor,broadcastFrequencyAllowed} from './broadcast.js';
 import {toast} from './ui.js';
 import {formatFor} from './data.js';
 import {escapeHtml as esc,wrap360} from './utils.js';
 export function beginBroadcastPlacement(game,formatId){
  const st=game.state;if(!broadcastFormat(formatId))return false;
+ const fmt=broadcastFormat(formatId);if(fmt.service==='tv')st.broadcastTvBand=selectedTvBand(fmt,st.broadcastTvBand).id;
  st.nextFormatId=formatId;st.selectedBsId=null;st.mapBand='all';st.allowPlace=true;
  game.setMapTool('place');return true;
 }
@@ -14,12 +15,19 @@ export function broadcastFormatCards(selected){
  return `<div class="broadcast-format-picker" aria-label="Стандарт передатчика">${[['tv','Телевидение'],['radio','Радио']].map(([service,label])=>`<details class="broadcast-category" open><summary>${label}</summary>${[false,true].map(digital=>`<section class="broadcast-format-group"><h4>${digital?'Цифра':'Аналог'}</h4><div class="broadcast-format-grid">${BROADCAST_FORMATS.filter(b=>b.service===service&&b.digital===digital).map(b=>`<button type="button" class="broadcast-format-card ${selected===b.id?'active':''}" data-broadcast-format="${b.id}" aria-pressed="${selected===b.id}"><b>${esc(b.label)}</b><small>${service==='tv'?'ТВ':'Радио'} · ${digital?'цифровое':'аналоговое'}</small></button>`).join('')}</div></section>`).join('')}</details>`).join('')}</div>`;
 }
 export function renderBroadcastTools(game,title,body) {
- const st=game.state,s=st.stations.find(s=>s.id===st.selectedBsId),f=formatFor(s||{formatId:st.nextFormatId}),r=st.cityMeasurement;
+ const st=game.state,s=st.stations.find(s=>s.id===st.selectedBsId);
+ const base=broadcastFormat(s?.formatId||st.nextFormatId);
+ if(base?.service==='tv'){
+  // Old drafts/saves must not leave a hidden, selected low-VHF frequency.
+  st.broadcastTvBand=selectedTvBand(base,s?tvBandFor(s.freqMHz)?.id:st.broadcastTvBand).id;
+  if(s&&!broadcastFrequencyAllowed(base,s.freqMHz))s.freqMHz=selectedTvBand(base,st.broadcastTvBand).frequency;
+ }
+ const f=formatFor(s||{formatId:st.nextFormatId}),r=st.cityMeasurement;
  body.classList.add('broadcast-tools');
  title.textContent='РАДИОВЕЩАНИЕ И ТЕЛЕВИДЕНИЕ';
  body.innerHTML=`<div class="info-box">Свободное проектирование. Выберите стандарт и поставьте передатчик на суше. «Замер» показывает качество приёма. Частоты примерные, не разрешение на вещание.</div>
  ${broadcastFormatCards(f.id)}
- ${f.service==='tv'?`<label class="field-label">Диапазон ТВ<select data-broadcast-tv-band>${TV_BANDS.map(b=>`<option value="${b.id}" ${(s?tvBandFor(s.freqMHz)?.id:st.broadcastTvBand||'uhf')===b.id?'selected':''}>${b.label}</option>`).join('')}</select></label><small class="dim">Метровые и дециметровые окна — учебные; наличие стандарта не означает разрешение вещания в стране.</small>`:''}
+ ${f.service==='tv'?`<label class="field-label">Диапазон ТВ<select data-broadcast-tv-band>${tvBandsFor(f).map(b=>`<option value="${b.id}" ${(s?tvBandFor(s.freqMHz)?.id:st.broadcastTvBand||'uhf')===b.id?'selected':''}>${b.label}</option>`).join('')}</select></label><small class="dim">Метровые и дециметровые окна — учебные; наличие стандарта не означает разрешение вещания в стране.</small>`:''}
  ${s?`<h3>${esc(s.name)}</h3><label class="field-label">Частота, МГц (${f.min}–${f.max})<input type="number" data-broadcast-frequency min="${f.min}" max="${f.max}" step="${f.freqMHz<3?.001:.01}" value="${s.freqMHz}"></label>
  ${f.service==='tv'&&!f.digital?`<label class="field-label">Звуковая система ТВ<select data-broadcast-audio>${TV_AUDIO_SYSTEMS.map(a=>`<option value="${a.id}" ${tvAudioSystem(s).id===a.id?'selected':''}>${a.label} · ${a.mode} · ${a.offset>0?'+':''}${a.offset} МГц</option>`).join('')}</select></label><small class="dim">Отдельная звуковая несущая: тест 400–1000 Гц, не стереопилот. Звук ТВ: FM, для L/L′ — AM. Кнопка ниже настроит SDR-прослушку.</small><button class="btn btn-small" data-broadcast-sound>SDR: звуковая несущая</button>`:''}
  ${f.id==='bc-fm'?`<h3>RDS · учебные данные</h3><label><input type="checkbox" data-broadcast-rds ${s.rds?.enabled?'checked':''}> Включить RDS</label><label class="field-label">PS · до 8 символов<input data-broadcast-ps maxlength="8" value="${esc(s.rds?.ps||'FM RADIO')}"></label><label class="field-label">RadioText · до 64 символов<input data-broadcast-rt maxlength="64" value="${esc(s.rds?.text||'')}"></label><label class="field-label">PI · 4 HEX<input data-broadcast-pi maxlength="4" value="${esc(s.rds?.pi||'1234')}"></label><label class="field-label">PTY · 0–31<input type="number" data-broadcast-pty min="0" max="31" step="1" value="${s.rds?.pty||0}"></label><small class="dim">Имитация отображения данных, не RF-кодер RDS 57 кГц.</small>`:''}
@@ -39,8 +47,8 @@ export function renderBroadcastTools(game,title,body) {
  <h3>Передатчики · ${st.stations.length}/${st.maxStations}</h3>${st.stations.map(t=>`<button class="btn btn-small" data-broadcast-select="${t.id}">${esc(t.name)} · ${formatFor(t).label} · ${t.freqMHz} МГц</button>`).join('')}
  <div class="cat-note">ДВ/СВ: условная земная волна; ночью СВ получает дополнительный запас. КВ: земная волна, E/F-возврат и зона молчания, поглощение D днём. FM/ТВ: рельеф, радиовидимость, погода и переотражения. Дальняя зона по всей доступной карте рассчитывается приближённо: 2 км внутри края, 4 км за его пределами, без глобальных КВ-трасс и точного расчёта почвы/ионосферы. Аналоговые PAL/NTSC/SECAM здесь задают профиль ТВ, а не кодируют изображение.</div>`;
  const el=k=>body.querySelector(`[data-broadcast-${k}]`);
- body.querySelectorAll('[data-broadcast-format]').forEach(button=>button.onclick=()=>{const f=broadcastFormat(button.dataset.broadcastFormat);if(s&&!siteFormatAllowed(st.stations,s,f.id)){return toast('Этот стандарт несовместим с общей площадкой','warn');}st.nextFormatId=f.id;if(!s)beginBroadcastPlacement(game,f.id);if(s){s.formatId=f.id;s.freqMHz=f.service==='tv'?(TV_BANDS.find(b=>b.id===st.broadcastTvBand)||TV_BANDS[2]).frequency:f.freqMHz;}game.recompute();game._tuneBroadcast(s);game.say(`${formatFor(s||{formatId:st.nextFormatId}).label}: параметры передатчика обновлены. Выберите точку замера для оценки приёма.`);});
- if(el('tv-band'))el('tv-band').onchange=e=>{st.broadcastTvBand=e.target.value;if(s)s.freqMHz=TV_BANDS.find(b=>b.id===e.target.value).frequency;game.recompute();game._tuneBroadcast(s);game.say(`${formatFor(s||{formatId:st.nextFormatId}).label}: параметры передатчика обновлены. Выберите точку замера для оценки приёма.`);};
+ body.querySelectorAll('[data-broadcast-format]').forEach(button=>button.onclick=()=>{const f=broadcastFormat(button.dataset.broadcastFormat);if(s&&!siteFormatAllowed(st.stations,s,f.id)){return toast('Этот стандарт несовместим с общей площадкой','warn');}st.nextFormatId=f.id;if(f.service==='tv')st.broadcastTvBand=selectedTvBand(f,st.broadcastTvBand).id;if(!s)beginBroadcastPlacement(game,f.id);if(s){s.formatId=f.id;s.freqMHz=f.service==='tv'?selectedTvBand(f,st.broadcastTvBand).frequency:f.freqMHz;}game.recompute();game._tuneBroadcast(s);game.say(`${formatFor(s||{formatId:st.nextFormatId}).label}: параметры передатчика обновлены. Выберите точку замера для оценки приёма.`);});
+ if(el('tv-band'))el('tv-band').onchange=e=>{const band=selectedTvBand(f,e.target.value);st.broadcastTvBand=band.id;if(s)s.freqMHz=band.frequency;game.recompute();game._tuneBroadcast(s);game.say(`${formatFor(s||{formatId:st.nextFormatId}).label}: параметры передатчика обновлены. Выберите точку замера для оценки приёма.`);};
  if(s){el('apply').onclick=()=>{const freq=Number(el('frequency').value),kw=Number(el('power').value),height=Number(el('height').value),azimuth=Number(el('azimuth').value),tilt=Number(el('tilt').value);if(!broadcastFrequencyAllowed(f,freq)||freq<f.min||freq>f.max||!Number.isFinite(kw)||kw<.1||kw>100||!Number.isFinite(height)||height<10||height>600||!Number.isFinite(azimuth)||azimuth<0||azimuth>360||!Number.isFinite(tilt)||tilt< -15||tilt>20)return toast('Проверьте частоту, мощность, высоту и углы: значения вне диапазона','warn'); if(el('elevation')){const e=Number(el('elevation').value);if(!Number.isFinite(e)||e<3||e>89)return toast('Угол КВ: 3–89°','warn');s.hfElevationDeg=e;}if(el('rds')){try{s.rds=normalizeRds({enabled:el('rds').checked,ps:el('ps').value,text:el('rt').value,pi:el('pi').value,pty:el('pty').value});}catch(error){return toast(error.message,'warn');}}if(el('audio'))s.tvAudioSystem=el('audio').value;s.freqMHz=freq;s.powerDbm=60+10*Math.log10(kw);s.mastH=height;s.azimuth=wrap360(azimuth);s.tilt=tilt;s.antennaPattern=el('pattern').value;game.recompute();game._tuneBroadcast(s);game.say(`${formatFor(s||{formatId:st.nextFormatId}).label}: параметры передатчика обновлены. Выберите точку замера для оценки приёма.`);};
  if(el('sound'))el('sound').onclick=()=>{s.tvAudioSystem=el('audio').value;const a=tvAudioSystem(s);game.spectrum.resetView(s.freqMHz+a.offset,.5,s.freqMHz+a.offset);game.spectrum.setBandwidth(a.mode==='AM'?.012:.15);const detector=a.mode==='AM'?'AM':'NFM';game.audio.demodulation=detector;document.getElementById('sdr-demodulation').value=detector;game.setStage('sdr');};
  if(el('attach'))el('attach').onclick=()=>{

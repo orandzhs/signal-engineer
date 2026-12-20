@@ -11,7 +11,7 @@ test('standard-refraction marine horizon and long-path spherical diffraction use
  assert.equal(seaDiffraction(10,900,122,2,1).lossDb,0);
  const a=seaDiffraction(82.21,900,122,2,1),b=seaDiffraction(466.21,900,122,2,1);
  assert.ok(a.lossDb>50&&a.lossDb<55);assert.ok(b.lossDb>380);
- assert.equal(seaDiffraction(82.21,900,122,2,.5).lossDb,0); // do not apply a smooth sea to mixed terrain
+ assert.equal(seaDiffraction(82.21,900,122,2,.49).lossDb,0); // do not apply a smooth sea to mixed terrain
  assert.equal(seaDiffraction(82.21,10,122,2,1).lossDb,0); // not an HF sea-wave model
 });
 test('open-sea profiles and RF links agree, do not saturate at 40 dB, and carry no urban clutter',()=>{
@@ -56,4 +56,22 @@ test('mixed land/sea display keeps land heights and adds only a schematic seabed
  for(let i=0;i<points.length;i++)assert.equal(display[i].h,points[i].h);
  const sea=seabedProfile([{d:0,h:0,sea:0,water:true},{d:10,h:0,sea:0,water:true}]);
  assert.ok(sea.every(p=>p.ground===-80));
+});
+
+test('VHF television and FM sea paths lose strength beyond the horizon, including coast-to-sea paths',()=>{
+ const terrain=flatSea();
+ for(const [formatId,freqMHz] of [['bc-pal',59.25],['bc-fm',100],['bc-dvbt2',200]]){
+  const bs={...origin,id:formatId,formatId,freqMHz,powerDbm:60,mastH:60,azimuth:0,tilt:0};
+  const near=terrain.linkAt(bs,{x:origin.x+20,y:origin.y},{});
+  const far=terrain.linkAt(bs,{x:origin.x+200,y:origin.y},{});
+  const distant=terrain.linkAt(bs,{x:origin.x+400,y:origin.y},{});
+  assert.equal(near.seaDiffractionDb,0);
+  assert.ok(far.seaDiffractionDb>40,formatId);
+  assert.ok(distant.diffLoss>far.diffLoss+40,formatId);
+  assert.ok(far.rsrp<near.rsrp-60,formatId);
+  assert.ok(distant.rsrp<far.rsrp,formatId);
+  assert.ok(seaDiffraction(200,freqMHz,60,1.6,.9).lossDb>40);
+ }
+ // Do not replace the HF/ground-wave model with a VHF approximation.
+ assert.equal(seaDiffraction(400,10,60,1.6,1).lossDb,0);
 });

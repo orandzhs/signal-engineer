@@ -1,6 +1,6 @@
 import {MastView} from './mastview.js';
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import {TEMPLATE_PARTS,TEMPLATE_CABLES,TEMPLATE_OPTIONS,templateDraft,templateComplete,addTemplatePart,addTemplateCable,approveStationTemplate} from './station-template.js';
+import {TEMPLATE_PARTS,TEMPLATE_CABLES,TEMPLATE_OPTIONS,templateDraft,templateComplete,addTemplatePart,wireTemplateAssembly,approveStationTemplate} from './station-template.js';
 import {openModal,closeModal,toast} from './ui.js';
 import {escapeHtml as esc} from './utils.js';
 function schematic(draft){
@@ -15,11 +15,11 @@ export function openStationWorkshop(game){
  st.stationTemplateDraft=templateDraft(st.stationTemplateDraft||st.stationTemplate);
  const render=()=>{
   const draft=st.stationTemplateDraft,allParts=TEMPLATE_PARTS.every(p=>draft.parts.includes(p.id));
-  const next=TEMPLATE_CABLES.find(c=>!draft.cables.includes(c.id));
+  wireTemplateAssembly(draft);
   const select=(key,labels)=>`<select data-template-choice="${key}">${TEMPLATE_OPTIONS[key].map((value,i)=>`<option value="${value}" ${draft.equipment[key]===value?'selected':''}>${labels[i]}</option>`).join('')}</select>`;
   const oldScroll=document.querySelector('.station-workshop .modal-body')?.scrollTop||0;
   openModal({title:'Мастерская · шаблон базовой станции',sub:'Один раз соберите комплект, затем используйте его для новых сотовых БС',wide:true,panelClass:'station-workshop',html:`
-   <p class="dim">Соберите мачту и шкаф, как в обучении: нажимайте на подсвеченные места или карточки оборудования справа. После установки узлов соедините кабели кликами по подсказкам на чертеже. Это сборочный чертёж без земли и координат. Стандарт и диапазон выбираются в основной игре.</p>
+   <p class="dim">Соберите мачту и шкаф, как в обучении: нажимайте на подсвеченные места или карточки оборудования справа. После установки всех узлов внутренние кабели подключатся автоматически. Это сборочный чертёж без земли и координат. Стандарт и диапазон выбираются в основной игре.</p>
    <div class="template-equipment">
     <label>Опора${select('mastH',['Мачта 30 м','Мачта 40 м'])}</label>
     <label>Радиоблоки${select('powerDbm',['Радиоблок 20 Вт · 43 дБм','Радиоблок 40 Вт · 46 дБм','Радиоблок 80 Вт · 49 дБм'])}</label>
@@ -29,6 +29,7 @@ export function openStationWorkshop(game){
    <h3>1 · Установите узлы (${draft.parts.length}/${TEMPLATE_PARTS.length})</h3>
    <p class="dim">Выбранные высота, мощность, наклон и охлаждение будут перенесены на новые станции.</p>
    ${schematic(draft)}
+   ${allParts?'<p class="info-box ok">✓ Все 6 узлов установлены, внутренние соединения готовы. Можно сохранить шаблон.</p>':''}
    <p class="info-box">В шаблоне собирается внутренний тракт. После установки БС на карте всё равно нужен реальный путь к ядру — проложенная оптика или настроенная РРЛ. Опора не появится на карте до отдельного клика по площадке. Сборка шаблона бесплатная; каждая установленная станция оплачивается по обычным правилам.</p>
   `,actions:[{label:'Вернуться без установки',onClick:()=>closeModal()},{label:'Проверить и сохранить шаблон',kind:'btn-accent',disabled:!templateComplete(draft),onClick:()=>{
     try{
@@ -42,13 +43,13 @@ export function openStationWorkshop(game){
     const placed=new Set(draft.parts),cables=new Set(draft.cables);
     const draw=(hover=null)=>view.draw(ctx,canvas.width,canvas.height,{
      workshop:true,workshopEquipment:draft.equipment,accent:st.accent,env:{},
-     build:{placed,cables,selectedStep:hover||TEMPLATE_PARTS.find(p=>!placed.has(p.id))?.id,nextCableIndex:draft.cables.length,powerOn:false}
+     build:{placed,cables,selectedStep:hover||TEMPLATE_PARTS.find(p=>!placed.has(p.id))?.id,nextCableIndex:TEMPLATE_CABLES.length,powerOn:false}
     },0);
     const point=e=>{const r=canvas.getBoundingClientRect();return {x:(e.clientX-r.left)*canvas.width/r.width,y:(e.clientY-r.top)*canvas.height/r.height};};
     draw();
-    canvas.onpointermove=e=>{const p=point(e),id=view.pick(p.x,p.y,canvas.width,canvas.height,placed,draft.equipment);canvas.style.cursor=id?'pointer':'default';draw(id==='cable'?null:id);};
+    canvas.onpointermove=e=>{const p=point(e),id=view.pick(p.x,p.y,canvas.width,canvas.height,placed,draft.equipment);canvas.style.cursor=id&&id!=='cable'?'pointer':'default';draw(id==='cable'?null:id);};
     canvas.onpointerleave=()=>draw();
-    canvas.onclick=e=>{const p=point(e),id=view.pick(p.x,p.y,canvas.width,canvas.height,placed,draft.equipment);try{if(id==='cable'&&allParts&&next)addTemplateCable(draft,next.id);else if(id&&id!=='cable')addTemplatePart(draft,id);else return;render();}catch(error){toast(esc(error.message),'warn');}};
+    canvas.onclick=e=>{const p=point(e),id=view.pick(p.x,p.y,canvas.width,canvas.height,placed,draft.equipment);try{if(id&&id!=='cable')addTemplatePart(draft,id);else return;render();}catch(error){toast(esc(error.message),'warn');}};
     root.querySelectorAll('[data-template-part]').forEach(node=>node.onclick=()=>{addTemplatePart(draft,node.dataset.templatePart);render();});
    }});
  };
