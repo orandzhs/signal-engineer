@@ -1,0 +1,47 @@
+import {CORE,WORLD} from './terrain.js';
+import {initInfrastructure,nodes} from './infrastructure.js';
+import {routeStats,validRoutePoint} from './telephone.js';
+export function fiberNodes(st){return st.city?nodes(st):[{...CORE},...st.stations];}
+export function trainingFiberDone(st){
+ return !!st.infrastructure?.links.some(l=>l.type==='fiber'&&l.from==='core'&&l.points.length>=3&&st.stations.some(s=>s.id===l.to&&s.forceType==='fiber'&&s.trainingFiberPath));
+}
+export function beginTrainingFiber(st,targetId){
+ if(st.missionId!=='m2'||st.city)throw Error('Практика доступна на втором уровне');
+ if(!st.stations.some(s=>s.id===targetId))throw Error('Сначала поставьте БС и выберите её');
+ st.infrastructure ||= {terminals:[],houses:[],links:[],enforce:false};
+ st.infraDraft={id:`training-fiber-${targetId}`,type:'fiber',from:'core',to:targetId,points:[{x:CORE.x,y:CORE.y}]};
+ return st.infraDraft;
+}
+export function fiberRouteStats(points,terrain){
+ if(!terrain)return routeStats(points);
+ const sections=[];let km=0,waterKm=0;
+ for(let i=1;i<points.length;i++){
+  const a=points[i-1],b=points[i],d=Math.hypot(b.x-a.x,b.y-a.y),n=Math.max(1,Math.ceil(d/.125));
+  for(let j=0;j<n;j++){
+   const at=t=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t}),mid=at((j+.5)/n),water=terrain.isWater(mid.x,mid.y);
+   sections.push({a:at(j/n),b:at((j+1)/n),water,km:d/n});if(water)waterKm+=d/n;
+  }km+=d;
+ }
+ return {sections,km,waterKm,landKm:km-waterKm};
+}
+export function fiberDraftTarget(st){return fiberNodes(st).find(n=>n.id===st.infraDraft?.to);}
+export function appendFiberPoint(st,point){
+ const valid=st.city?validRoutePoint(point):point&&Number.isFinite(point.x)&&Number.isFinite(point.y)&&point.x>=0&&point.x<=WORLD.w&&point.y>=0&&point.y<=WORLD.h;
+ const d=st.infraDraft;if(!d||!valid)throw Error('Точка за пределами карты');
+ if(d.points.length>=128)throw Error('Лимит: 128 точек');
+ if(d.points.length&&Math.hypot(point.x-d.points.at(-1).x,point.y-d.points.at(-1).y)<.005)return false;
+ d.points.push({x:point.x,y:point.y});return true;
+}
+export function finishFiberDraft(st){
+ const d=st.infraDraft;if(!d)throw Error('Нет проекта оптики');
+ const end=fiberDraftTarget(st);if(!end)throw Error('Конечный узел удалён');
+ if(st.missionId==='m2'&&!st.city&&d.points.length<2)throw Error('Добавьте хотя бы один изгиб трассы кликом по карте, затем завершите на БС');
+ const points=[...d.points];
+ if(!points.length||Math.hypot(points.at(-1).x-end.x,points.at(-1).y-end.y)>.001)points.push({x:end.x,y:end.y});
+ if(points.length<2||routeStats(points).km<.001)throw Error('Выберите разные площадки для соединения');
+ const link={...d,type:'fiber',points};
+ const i=initInfrastructure(st);i.links=i.links.filter(l=>l.id!==link.id);i.links.push(link);
+ if(st.missionId==='m2'&&!st.city){const target=st.stations.find(s=>s.id===d.to);target.trainingFiberPath=points;target.forceType='fiber';}
+ st.infraDraft=null;return link;
+}
+export function undoFiberPoint(st){if(st.infraDraft?.points.length>1)st.infraDraft.points.pop();}

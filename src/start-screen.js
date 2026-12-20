@@ -1,3 +1,5 @@
+import {ACCENTS,accentById} from './theme.js';
+import {autoSlot} from './saves.js';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
 // Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
@@ -48,7 +50,8 @@ export class StartScreen {
 
     this.wfCanvas = document.getElementById('start-waterfall');
     this.monCanvas = document.getElementById('start-spectrum');
-    this.bw = 192; this.bh = 120;
+    // Render enough samples for desktop backdrops instead of stretching 192×120.
+    this.bw = 768; this.bh = 240;
     this.buf = document.createElement('canvas');
     this.buf.width = this.bw; this.buf.height = this.bh;
     this.bctx = this.buf.getContext('2d');
@@ -64,7 +67,10 @@ export class StartScreen {
     ];
     this.rowIndex = 0;
     this.prevRow = new Float32Array(this.bw).fill(0.14);
-    for (let r = 0; r < this.bh; r++) this._writeRow(r, r / 24, true);
+    // Seed history backwards from the same clock used by incoming rows.
+    // Using page time here made a visible seam between the seed and live data.
+    this.waterfallTime = 0;
+    for (let r = 0; r < this.bh; r++) this._writeRow(r, -r / 12, true);
     window.addEventListener('resize', () => { this.bgDirty = true; });
     this._bind();
     this._applyPrefs();
@@ -72,10 +78,17 @@ export class StartScreen {
 
   _bind() {
     const on = (id, fn) => { const b = document.getElementById(id); if (b) b.addEventListener('click', fn); };
+    on('start-main-play', () => this.togglePlayMenu());
+    on('start-play-back', () => this.togglePlayMenu(false));
+    on('start-exit', () => this.confirmExit());
     on('start-primary', () => this.startPath());
-    on('start-continue', () => this.close());
+    on('start-continue', () => {if(this.game.state&&!this.game.state.finished)this.close();});
+    on('start-new-game', () => this.showNewGame());
+    on('start-new-back', () => this.backMenu());
+    on('start-load-game', () => this.game.openSaves({loadOnly:true}));
     on('start-close-link', () => this.close());
     on('start-levels', () => this.game.openMissions({ canClose: true }));
+    on('start-full-sandbox', () => this.game.openFullSandbox());
     on('start-retro', () => this.game.openRetro());
     on('start-broadcast', () => this.game.openBroadcast());
     on('start-city', () => this.game.openCity());
@@ -114,6 +127,10 @@ export class StartScreen {
     if (!this.el) return;
     closeModal();
     this.isOpen = true;
+    document.getElementById('start-main-menu')?.classList.remove('hidden');
+    document.getElementById('start-new-options')?.classList.add('hidden');
+    document.getElementById('start-play-options')?.classList.add('hidden');
+    document.getElementById('start-main-play')?.setAttribute('aria-expanded','false');
     this.el.classList.remove('hidden');
     this.el.dataset.initial = initial && !this.hasEntered ? '1' : '0';
     this.bgDirty = true;
@@ -123,11 +140,50 @@ export class StartScreen {
   }
 
   close({ silent = false } = {}) {
+    closeModal();
     if (!this.el) return;
     this.isOpen = false;
     this.hasEntered = true;
     this.el.classList.add('hidden');
     if (!silent) this.game.audio.blip('ok');
+  }
+
+  togglePlayMenu(open) {
+    if(open===false){closeModal();document.getElementById('start-main-play')?.focus();return;}
+    this.render();
+    openModal({title:'Играть',narrow:true,panelClass:'play-menu-dialog',html:'<div data-play-mount></div>',onMount:back=>{
+      const panel=document.getElementById('start-play-options');
+      panel.classList.remove('hidden');back.querySelector('[data-play-mount]').appendChild(panel);
+      document.getElementById(this.game.state&&!this.game.state.finished?'start-continue':'start-new-game')?.focus();
+    }});
+  }
+
+  showNewGame(){
+    closeModal();
+    document.getElementById('start-play-options').classList.add('hidden');
+    document.getElementById('start-main-menu').classList.add('hidden');
+    document.getElementById('start-new-options').classList.remove('hidden');
+    this.render();document.getElementById('start-primary')?.focus();
+  }
+
+  backMenu(){
+    if(!document.getElementById('start-new-options').classList.contains('hidden')){document.getElementById('start-new-options').classList.add('hidden');document.getElementById('start-main-menu').classList.remove('hidden');this.togglePlayMenu(true);return;}
+    if(!document.getElementById('start-play-options').classList.contains('hidden')){this.togglePlayMenu(false);return;}
+    this.close();
+  }
+
+  confirmExit() {
+    openModal({title:'Выйти из игры?',narrow:true,html:'<p>Сохраним текущую игру перед выходом. Если браузер не разрешит закрыть вкладку автоматически, её можно закрыть вручную.</p>',actions:[
+      {label:'Отмена',onClick:()=>closeModal()},
+      {label:'Сохранить и выйти',kind:'btn-accent',onClick:()=>{
+        if(this.game.state&&!this.game.saveSession(autoSlot(this.game.state)))return;
+        this.game._saveGameClock();
+        window.close();
+        // Most browsers prohibit scripts from closing tabs opened by the user.
+        closeModal();
+        toast('Теперь вкладку можно закрыть вручную','info',this.game.state?'Текущая игра сохранена.':'');
+      }}
+    ]});
   }
 
   nextMissionId() {
@@ -157,18 +213,13 @@ export class StartScreen {
     const primary = document.getElementById('start-primary');
     if (primary) {
       primary.innerHTML = done === 0 ? '▶ Начать обучение · Уровень 1'
-        : (done < 3 ? `▶ Продолжить обучение · Уровень ${next.slice(1)}` : '▶ Играть · Южное Приморье');
+        : (done < 3 ? `▶ Продолжить обучение · Уровень ${next.slice(1)}` : '▶ Играть · Приморский край');
       primary.dataset.next = next;
     }
     const st = g.state;
     const cont = document.getElementById('start-continue');
-    if (cont && st) {
-      const rec = prog[st.missionId];
-      cont.innerHTML = st.finished
-        ? `↺ Повторить: ${escapeHtml(st.mission.title)}`
-        : `▣ В пульт: ${escapeHtml(st.mission.title)}${rec && rec.stars ? ` · ${'★'.repeat(rec.stars)}` : ''}`;
-    }
-    for (const id of ['start-city', 'start-retro','start-broadcast']) { const b = document.getElementById(id); if (b) { b.classList.toggle('locked', !unlocked); b.setAttribute('aria-disabled', String(!unlocked)); b.title = unlocked ? 'Обучение завершено' : `Завершите обучение: ${done}/3 уровней`; const label = id==='start-broadcast'?'📻 Радиовещание и ТВ':id === 'start-city' ? '🗺 Южное Приморье' : '☎ Ретро-режим'; b.textContent = unlocked ? label : `${label} · после обучения ${done}/3`; } }
+    if(cont){cont.textContent='Продолжить';cont.disabled=!st||!!st.finished;cont.title=cont.disabled?'Нет незавершённой игры':`Вернуться: ${st.mission.title}`;}
+    for (const id of ['start-city', 'start-retro','start-broadcast']) { const b = document.getElementById(id); if (b) { b.classList.toggle('locked', !unlocked); b.setAttribute('aria-disabled', String(!unlocked)); b.title = unlocked ? 'Обучение завершено' : `Завершите обучение: ${done}/3 уровней`; const label = id==='start-broadcast'?'📻 Радиовещание и ТВ':id === 'start-city' ? '🗺 Приморский край' : '☎ Ретро-режим'; b.textContent = unlocked ? label : `${label} · после обучения ${done}/3`; } }
     const closeLink = document.getElementById('start-close-link');
     if (closeLink) closeLink.classList.toggle('hidden', !this.hasEntered);
     const escHint = document.getElementById('start-esc-hint');
@@ -237,17 +288,22 @@ export class StartScreen {
     const g = this.game;
     const render = () => {
       openModal({
-        title: 'Настройки приёмника', sub: 'Стартовый монитор и читаемость интерфейса', narrow: true,
+        title: 'Настройки', sub: 'Игровой пульт и стартовый экран', narrow: true,
         html: `
+          <div class="subhead">Управление пультом</div><div data-game-settings-mount></div>
           <div class="st-set-row"><div><b>Линии сканирования ЭЛТ</b><small>Статичные строки поверх меню и игрового пульта</small></div><button type="button" class="seg-btn ${this.crt ? 'active' : ''}" data-set="crt" style="min-width:92px">${this.crt ? 'Вкл' : 'Выкл'}</button></div>
           <div class="st-set-row"><div><b>Движение фона</b><small>По умолчанию фон статичный — меньше зрительного шума</small></div><button type="button" class="seg-btn ${this.liveBg ? 'active' : ''}" data-set="liveBg" style="min-width:92px">${this.liveBg ? 'Живой' : 'Статика'}</button></div>
           <div class="st-set-row"><div><b>Сглаживание текстуры фона</b><small>Мягче вертикальные несущие на фоне</small></div><button type="button" class="seg-btn ${this.denoise ? 'active' : ''}" data-set="denoise" style="min-width:92px">${this.denoise ? 'Вкл' : 'Выкл'}</button></div>
           <div class="st-set-row"><div><b>Звуки пульта</b><small>Клики и сигналы WebAudio · прослушка VFO включается отдельной кнопкой у SDR (при запуске на мьюте)</small></div><button type="button" class="seg-btn ${g.audio.enabled ? 'active' : ''}" data-set="sound" style="min-width:92px">${g.audio.enabled ? 'Вкл' : 'Выкл'}</button></div>
+          <div class="subhead">Акцентный цвет · Gruvbox</div>
+          <div class="accent-options" role="group" aria-label="Акцентный цвет">${ACCENTS.map(a=>`<button type="button" class="seg-btn ${g.accentMode===a.id?'active':''}" data-set-accent="${a.id}" aria-pressed="${g.accentMode===a.id}" style="--swatch:${a.color}"><span class="accent-swatch" aria-hidden="true"></span>${a.name}</button>`).join('')}</div>
           <div class="subhead">Масштаб интерфейса</div>
           <div class="seg-row three">${['100', '115', '130'].map(v => `<button type="button" class="seg-btn ${g.uiScale === v ? 'active' : ''}" data-set-scale="${v}">${v}%</button>`).join('')}</div>
           <div class="info-box" style="margin:10px 0 0">Подавление шума здесь меняет только визуальное сглаживание фона. Честность показаний SNR/SINR в задачах не меняется.</div>`,
         actions: [{ label: 'Готово', kind: 'btn-accent', onClick: () => closeModal() }],
         onMount: back => {
+          const controls=document.getElementById('game-settings-controls');
+          if(controls)back.querySelector('[data-game-settings-mount]').appendChild(controls);
           back.querySelectorAll('[data-set]').forEach(b => b.addEventListener('click', async () => {
             const k = b.dataset.set;
             if (k === 'crt') { this.crt = !this.crt; storage.set('efir_crt', this.crt); }
@@ -255,6 +311,9 @@ export class StartScreen {
             else if (k === 'liveBg') { this.liveBg = !this.liveBg; storage.set('efir_start_live', this.liveBg); }
             else if (k === 'sound') await g.toggleAudio();
             this._applyPrefs(); this.syncChrome(); render();
+          }));
+          back.querySelectorAll('[data-set-accent]').forEach(b=>b.addEventListener('click',()=>{
+            g.accentMode=b.dataset.setAccent; storage.set('efir_accent',g.accentMode); g._applyAccent(); render();
           }));
           back.querySelectorAll('[data-set-scale]').forEach(b => b.addEventListener('click', () => { g.setUiScale(b.dataset.setScale); render(); }));
         },
@@ -270,38 +329,41 @@ export class StartScreen {
 
   _writeRow(row, tSec, fill = false) {
     const w = this.bw;
+    const sampleScale = w / 192;
     const d = this.img.data;
     if (!fill) d.copyWithin(w * 4, 0, (this.bh - 1) * w * 4);
     const off = fill ? row * w * 4 : 0;
-    const pulse = (this.rowIndex++ % 30 === 0) ? 0.07 : 0;
-    const arcX = w * (0.5 + 0.35 * Math.sin(tSec * 0.23 + (fill ? row * 0.05 : 0)));
-    const arcAmp = 0.10 * Math.max(0, Math.sin(tSec * 0.7 + (fill ? row * 0.08 : this.rowIndex * 0.08)));
+    this.rowIndex++;
+    const pulse = 0.015 * Math.sin(tSec * 0.65);
+    const arcX = w * (0.5 + 0.35 * Math.sin(tSec * 0.23));
+    const arcAmp = 0.10 * Math.max(0, Math.sin(tSec * 0.7));
     const white = true;
     const amber = this.selectedId === 'damps' && isDampsUnlocked(this.game.progress);
     const next = fill ? new Float32Array(w) : this.prevRow;
     const tmp = fill ? next : new Float32Array(w);
     for (let x = 0; x < w; x++) {
-      let v = 0.10 + 0.045 * Math.sin(x * 0.11 + tSec * 0.8) + 0.035 * Math.sin(x * 0.037 - tSec * 0.5) + (this.rng() - 0.5) * 0.09 + pulse;
+      let v = 0.10 + 0.045 * Math.sin(x / sampleScale * 0.11 + tSec * 0.8) + 0.035 * Math.sin(x / sampleScale * 0.037 - tSec * 0.5) + (this.rng() - 0.5) * 0.09 + pulse;
       for (const c of this.carriers) {
         const cx = (c.r + 0.006 * Math.sin(tSec * c.sp + c.ph)) * w;
         const amp = c.a * (0.72 + 0.28 * Math.sin(tSec * c.mod + c.ph));
-        const dx = (x - cx) / c.w;
+        const dx = (x - cx) / (c.w * sampleScale);
         if (Math.abs(dx) < 3.2) v += amp * Math.exp(-dx * dx) * (0.88 + this.rng() * 0.2);
       }
-      const da = (x - arcX) / 7;
+      const da = (x - arcX) / (7 * sampleScale);
       v += arcAmp * Math.exp(-da * da);
       v = clamp(v, 0, 1.12);
       if (!fill && this.denoise) v = lerp(this.prevRow[x], v, 0.55);
       tmp[x] = v;
       const q = clamp(v, 0, 1);
       let r, g, b;
-      if (q < 0.38) { const k = q / 0.38; r = lerp(10, 16, k); g = lerp(13, 21, k); b = lerp(17, 27, k); }
-      else if (q < 0.75) { const k = (q - 0.38) / 0.37; r = lerp(16, 34, k); g = lerp(21, 43, k); b = lerp(27, 53, k); }
+      // Dark noise floor and bright carriers: keep the waterfall legible over the sky.
+      if (q < 0.25) { const k = q / 0.25; r = lerp(7, 19, k); g = lerp(12, 30, k); b = lerp(19, 44, k); }
+      else if (q < 0.65) { const k = (q - 0.25) / 0.40; r = lerp(19, 94, k); g = lerp(30, 142, k); b = lerp(44, 181, k); }
       else {
-        const k = (q - 0.75) / 0.25;
-        r = lerp(34, amber ? 78 : 68, k);
-        g = lerp(43, amber ? 70 : 82, k);
-        b = lerp(53, amber ? 50 : 96, k);
+        const k = (q - 0.65) / 0.35;
+        r = lerp(94, amber ? 255 : 205, k);
+        g = lerp(142, amber ? 202 : 233, k);
+        b = lerp(181, amber ? 112 : 255, k);
       }
       const p = off + x * 4;
       d[p] = r; d[p + 1] = g; d[p + 2] = b; d[p + 3] = 255;
@@ -319,7 +381,8 @@ export class StartScreen {
       let stepped = false;
       while (this.acc >= step) {
         this.acc -= step;
-        this._writeRow(0, tSec, false);
+        this.waterfallTime += step;
+        this._writeRow(0, this.waterfallTime, false);
         stepped = true;
       }
       if (stepped) { this.bctx.putImageData(this.img, 0, 0); this.bgDirty = true; }
@@ -338,15 +401,16 @@ export class StartScreen {
     const ctx = c.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     ctx.fillStyle = '#0b0e12'; ctx.fillRect(0, 0, w, h);
     ctx.drawImage(this.buf, 0, 0, w, h);
     const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, 'rgba(11,14,18,.72)');
-    g.addColorStop(0.5, 'rgba(12,15,20,.60)');
+    g.addColorStop(0, 'rgba(11,14,18,.06)');
+    g.addColorStop(0.5, 'rgba(12,15,20,.30)');
     g.addColorStop(1, 'rgba(10,12,16,.90)');
     ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
     const rg = ctx.createRadialGradient(w * 0.30, h * 0.48, 40, w * 0.30, h * 0.48, Math.max(w, h) * 0.55);
-    rg.addColorStop(0, 'rgba(11,14,18,.68)'); rg.addColorStop(1, 'rgba(11,14,18,0)');
+    rg.addColorStop(0, 'rgba(11,14,18,.28)'); rg.addColorStop(1, 'rgba(11,14,18,0)');
     ctx.fillStyle = rg; ctx.fillRect(0, 0, w, h);
   }
 
@@ -361,7 +425,7 @@ export class StartScreen {
     const ctx = c.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    const white = true;
+    const accent = accentById(this.game.accentMode).color;
     const fmt = formatById(this.selectedId);
 
     ctx.lineWidth = 1;
@@ -395,21 +459,21 @@ export class StartScreen {
     for (let x = 0; x <= w; x += 2) ctx.lineTo(x, traceY(x));
     ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath();
     const fill = ctx.createLinearGradient(0, h * 0.25, 0, h);
-    fill.addColorStop(0, 'rgba(230,236,242,.18)'); fill.addColorStop(0.6, 'rgba(150,165,180,.06)'); fill.addColorStop(1, 'rgba(20,25,32,0)');
+    fill.addColorStop(0, accent+'2e'); fill.addColorStop(0.6, 'rgba(150,165,180,.06)'); fill.addColorStop(1, 'rgba(20,25,32,0)');
     ctx.fillStyle = fill; ctx.fill();
     ctx.beginPath();
     for (let x = 0; x <= w; x += 2) { const y = traceY(x); if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
-    ctx.strokeStyle = '#e6ecf2';
+    ctx.strokeStyle = accent;
     ctx.lineWidth = 1.4;
     ctx.stroke();
 
     const chip = MONITOR_CHIPS.find(ch => ch.fmt === fmt.id) || MONITOR_CHIPS[1];
     const mx = fToX(chip.x) * w;
-    ctx.strokeStyle = fmt.archive ? 'rgba(200,167,106,.85)' : 'rgba(232,237,242,.8)';
+    ctx.strokeStyle = accent;
     ctx.setLineDash([3, 5]); ctx.lineWidth = 1.2;
     ctx.beginPath(); ctx.moveTo(mx, 24); ctx.lineTo(mx, h - 10); ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = fmt.archive ? '#c8a76a' : '#e8edf2';
+    ctx.fillStyle = accent;
     ctx.beginPath(); ctx.moveTo(mx - 4, 24); ctx.lineTo(mx + 4, 24); ctx.lineTo(mx, 30); ctx.closePath(); ctx.fill();
   }
 }

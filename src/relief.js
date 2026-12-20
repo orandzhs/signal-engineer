@@ -1,7 +1,9 @@
+import {CONTEXT_DEM,contextElevationGrid} from './context-elevation.js';
+import {cityCoord,contextRegionAt,isPrimorye} from './region-geography.js';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Regional relief uses exactly the height samples used by the radio model.
 import { DEM } from './city-elevation-data.js';
-import { CITY_BOUNDS } from './city.js';
+import { DEM_BOUNDS } from './city.js';
 import { clamp } from './utils.js';
 
 // Northwest illumination; exaggeration affects shading, never the RF path.
@@ -39,21 +41,20 @@ function overviewPeaks(e) {
   return [...peaks.values()].sort((a, b) => b.h - a.h);
 }
 
-function isPeak(e, k) {
-  const h = e[k], n = DEM.nx;
+function isPeak(e, k, n = DEM.nx) {
+  const h = e[k];
   return h > e[k - 1] && h > e[k + 1] && h > e[k - n] && h > e[k + n]
     && h > e[k - n - 1] && h > e[k - n + 1] && h > e[k + n - 1] && h > e[k + n + 1];
 }
 
 // Marching squares on just the visible DEM cells. Work in sample coordinates
 // so pan/zoom cannot move contours relative to the raster or the coast.
-function contours(e, interval, x0, y0, x1, y1) {
-  const { nx } = DEM;
+export function reliefContours(e, interval, x0, y0, x1, y1, nx = DEM.nx) {
   const major = new Path2D(), minor = new Path2D(), peaks = [];
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
     const k = y * nx + x;
     const a = e[k], b = e[k + 1], c = e[k + nx + 1], d = e[k + nx];
-    if (x && y && a >= 30 && isPeak(e, k)) peaks.push({ x, y, h: a });
+    if (x && y && a >= 30 && isPeak(e, k, nx)) peaks.push({ x, y, h: a });
     const lo = Math.min(a, b, c, d), hi = Math.max(a, b, c, d);
     for (let h = (Math.floor(lo / interval) + 1) * interval; h <= hi; h += interval) {
       const path = h % (interval * 5) ? minor : major;
@@ -76,11 +77,55 @@ export class ReliefLayer {
   constructor(terrain) {
     this.elev = terrain.elev;
     this.shade = hillshade(this.elev);
+    const {nx,ny}=CONTEXT_DEM,g=contextElevationGrid();
+    this.contextShade=document.createElement('canvas');this.contextShade.width=nx;this.contextShade.height=ny;
+    const ctx=this.contextShade.getContext('2d'),img=ctx.createImageData(nx,ny);
+    for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+      const k=j*nx+i,h=g[k];
+      const dx=(g[j*nx+Math.min(nx-1,i+1)]-g[j*nx+Math.max(0,i-1)])/13550;
+      const dy=(g[Math.min(ny-1,j+1)*nx+i]-g[Math.max(0,j-1)*nx+i])/18517;
+      const light=(.66+2*dx+1.8*dy)/Math.sqrt(1+dx*dx+dy*dy);
+      const tone=clamp(35+1.7*Math.sqrt(h)+90*(light-.66),25,140);
+      img.data.set([tone-5,tone+4,tone+1,255],k*4);
+    }
+    ctx.putImageData(img,0,0);
+    this.contextContours=new Map();
+    this.contextPeaks=[];
+    for(let j=1;j<ny-1;j++)for(let i=1;i<nx-1;i++){
+      const k=j*nx+i;if(g[k]<100||!isPeak(g,k,nx))continue;
+      const p=cityCoord(CONTEXT_DEM.west+i*CONTEXT_DEM.stepDeg,CONTEXT_DEM.north-j*CONTEXT_DEM.stepDeg);
+      if(isPrimorye(p.x,p.y)&&p.x>=DEM_BOUNDS.minX&&p.x<=DEM_BOUNDS.maxX&&p.y>=DEM_BOUNDS.minY&&p.y<=DEM_BOUNDS.maxY)continue;
+      if(contextRegionAt(p.x,p.y))this.contextPeaks.push({...p,h:g[k]});
+    }
+    this.contextPeaks.sort((a,b)=>b.h-a.h);
+  }
+
+  drawContext(ctx,view,detail=false,detailedOverlay=false){
+    const {west,north,nx,ny,stepDeg}=CONTEXT_DEM;
+    const nw=cityCoord(west-stepDeg/2,north+stepDeg/2),se=cityCoord(west+(nx-.5)*stepDeg,north-(ny-.5)*stepDeg);
+    ctx.save();ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+    ctx.drawImage(this.contextShade,nw.x,nw.y,se.x-nw.x,se.y-nw.y);
+    if(detail&&view){
+      const s=view.box.s;
+      this.contextInterval=s<2?500:s<8?250:100;
+      let lines=this.contextContours.get(this.contextInterval);
+      if(!lines){lines=reliefContours(contextElevationGrid(),this.contextInterval,0,0,nx-1,ny-1,nx);this.contextContours.set(this.contextInterval,lines);}
+      // Detailed southern contours take precedence. The existing region clip
+      // remains in force, so contours never paint over the sea or another region.
+      const clip=new Path2D();clip.rect(nw.x,nw.y,se.x-nw.x,se.y-nw.y);
+      clip.rect(DEM_BOUNDS.minX,DEM_BOUNDS.minY,DEM_BOUNDS.maxX-DEM_BOUNDS.minX,DEM_BOUNDS.maxY-DEM_BOUNDS.minY);
+      if(detailedOverlay)ctx.clip(clip,'evenodd');
+      const origin=cityCoord(west,north),dx=81.3*stepDeg,dy=111.1*stepDeg;
+      ctx.translate(origin.x,origin.y);ctx.scale(dx,dy);
+      ctx.lineWidth=.8/(s*Math.sqrt(dx*dy));ctx.strokeStyle='rgba(220,225,205,.30)';ctx.stroke(lines.minor);
+      ctx.lineWidth=1.3/(s*Math.sqrt(dx*dy));ctx.strokeStyle='rgba(235,230,205,.52)';ctx.stroke(lines.major);
+    }
+    ctx.restore();
   }
 
   // The caller has already applied the map transform and shore clip.
   draw(ctx, view, detail) {
-    const { minX, minY } = CITY_BOUNDS, { nx, ny, step } = DEM;
+    const { minX, minY } = DEM_BOUNDS, { nx, ny, step } = DEM;
     const { w, h } = view.viewport, s = view.box.s;
     ctx.save();
     ctx.translate(minX, minY);
@@ -95,7 +140,7 @@ export class ReliefLayer {
       const x1 = Math.min(nx - 1, Math.ceil((b.x - minX) / step)), y1 = Math.min(ny - 1, Math.ceil((b.y - minY) / step));
       const key = `${this.interval}:${x0}:${y0}:${x1}:${y1}`;
       if (key !== this.key) {
-        this.lines = contours(this.elev, this.interval, x0, y0, x1, y1);
+        this.lines = reliefContours(this.elev, this.interval, x0, y0, x1, y1);
         this.key = key;
       }
       ctx.lineWidth = 0.85 / (step * s);
@@ -116,12 +161,19 @@ export class ReliefLayer {
     ctx.font = '600 11px monospace'; ctx.textAlign = 'left';
     ctx.fillStyle = '#d2dee4'; ctx.strokeStyle = '#192226'; ctx.lineWidth = 3;
     for (const peak of peaks) {
-      const p = view.toScreen(CITY_BOUNDS.minX + peak.x * DEM.step, CITY_BOUNDS.minY + peak.y * DEM.step);
+      const p = view.toScreen(DEM_BOUNDS.minX + peak.x * DEM.step, DEM_BOUNDS.minY + peak.y * DEM.step);
       if (p.x < 16 || p.y < (w < 860 ? 106 : 76) || p.x > w - 66 || p.y > h - 66) continue;
       if (occupied.some(q => Math.abs(q.x - p.x) < 150 && Math.abs(q.y - p.y) < 90)) continue;
       const text = `▲ ${peak.h} м`;
       ctx.strokeText(text, p.x - 3, p.y + 4); ctx.fillText(text, p.x - 3, p.y + 4);
       occupied.push(p);
+    }
+    for(const peak of this.contextPeaks){
+      const p=view.toScreen(peak.x,peak.y);
+      if(p.x<16||p.y<(w<860?106:76)||p.x>w-100||p.y>h-66)continue;
+      if(occupied.some(q=>Math.abs(q.x-p.x)<150&&Math.abs(q.y-p.y)<90))continue;
+      const text=`▲ ≈${Math.round(peak.h/10)*10} м · ETOPO`;
+      ctx.strokeText(text,p.x-3,p.y+4);ctx.fillText(text,p.x-3,p.y+4);occupied.push(p);
     }
     ctx.restore();
   }

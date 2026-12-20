@@ -15,6 +15,8 @@ export const emptyInfrastructure=()=>({terminals:[],houses:[],links:[],enforce:f
 export const terminalModel=id=>TERMINALS.find(m=>m.id===id);
 export function initInfrastructure(st) {
  const i=st.infrastructure ||= emptyInfrastructure();
+ // Regional modes always require backhaul, including restored legacy saves.
+ if(st.city&&!st.fullSandbox)i.enforce=true;
  for(const k of ['terminals','houses','links'])if(!Array.isArray(i[k]))i[k]=[];
  return i;
 }
@@ -27,7 +29,8 @@ export function radioRelay(link,a,b,terrain,env={}) {
  const d=Math.max(.05,Math.hypot(a.x-b.x,a.y-b.y)),f=link.ghz*1000;
  const tr=terrain.trace(a.x,a.y,terrain.height(a.x,a.y)+(a.mastH||10),b.x,b.y,terrain.height(b.x,b.y)+(b.mastH||10),{freqMHz:f});
  const gain=20*Math.log10(Math.PI*link.dish/(.3/link.ghz)*.6);
- const rain=(env.climate?.precipitation||0)*.008*link.ghz*d;
+ const c=env.climate;
+ const rain=(c?.rainMmHour??c?.precipitation??0)*.008*link.ghz*d+(c?.snowMmHour||0)*.001*link.ghz*d+(c?.icingMm||0)*.06*link.ghz;
  const rx=link.power+2*gain-(32.44+20*Math.log10(d)+20*Math.log10(f))-tr.diffLoss-rain-3;
  const threshold=-84+10*Math.log10(link.width/7);
  return {ok:tr.los&&rx>=threshold,reason:!tr.los?'Рельеф закрывает РРЛ':rx<threshold?'Недостаточный запас':'РРЛ в норме',rx,margin:rx-threshold,km:d,capacity:['fm-video','fm-radio'].includes(link.waveform)?0:link.width*3};
@@ -36,7 +39,7 @@ export function transportStatus(st,terrain) {
  const i=initInfrastructure(st),all=nodes(st),byId=new Map(all.map(n=>[n.id,n]));
  const links=i.links.map(l=>{
    const a=byId.get(l.from),b=byId.get(l.to);
-   return {...l,status:l.type==='rrl'?radioRelay(l,a,b,terrain,st.env):{ok:!!a&&!!b,reason:a&&b?'Оптика в норме':'Узел удалён'}};
+   return {...l,status:st.weatherDamage?.fiber?.[l.id]?{ok:false,reason:st.weatherDamage.fiber[l.id].reason||'Обрыв воздушной оптики'}:l.type==='rrl'?radioRelay(l,a,b,terrain,st.env):{ok:!!a&&!!b,reason:a&&b?'Оптика в норме':'Узел удалён'}};
  });
  const shared=cellularSiteEdges(st.stations);
  const reached=new Set(['core']);let changed=true;
@@ -70,7 +73,7 @@ export function terminalStatus(t,st,terrain,transport) {
 export function placeTerminalRow(st,point,modelId,connection,count,terrain) {
  const i=initInfrastructure(st),model=terminalModel(modelId);
  count=Math.max(1,Math.min(12,Math.floor(Number(count)||1)));
- if(!st.retro||!model||st.retroStage<model.stage||!model.connections.includes(connection))throw Error('Модель или подключение недоступны');
+ if((!st.retro&&!st.fullSandbox)||!model||st.retroStage<model.stage||!model.connections.includes(connection))throw Error('Модель или подключение недоступны');
  if(i.terminals.length+count>200)throw Error('Лимит: 200 терминалов');
  const row=Array.from({length:count},(_,n)=>({id:`terminal-${Date.now()}-${i.terminals.length+n}`,model:modelId,connection,target:'auto',x:point.x+n*.025,y:point.y}));
  if(row.some(p=>terrain.isWater(p.x,p.y)))throw Error('Весь ряд должен находиться на суше');

@@ -314,11 +314,11 @@ export class TerrainModel {
       if (d < 0.25 || d > 4.6) continue;
       candidates.push({ type: 'rrl', targetId: n.id, targetName: n.short || n.name, ok: chk.ok, cost: bs.prewired ? 0 : 10, rsl: chk.rsl, reason: chk.craneBlock ? 'В луче радиомоста работает автокран' : (chk.maxObs >= -0.6 * chk.f1 ? 'Сопка перекрывает створ радиомоста' : ''), dKm: chk.dKm, chk });
     }
-    const fiberKm = this.roadLength(bs.x, bs.y);
+    const fiberKm = bs.trainingFiberPath?.length>1?bs.trainingFiberPath.slice(1).reduce((d,p,i)=>d+Math.hypot(p.x-bs.trainingFiberPath[i].x,p.y-bs.trainingFiberPath[i].y),0):this.roadLength(bs.x, bs.y);
     const fiberCut = env.fiberCut && env.fiberCut.active && !bs.rerouted && fiberKm > env.fiberCut.km && (bs.x > 2.4);
     const fiberCost = Math.max(8, Math.ceil(fiberKm * 4.2));
     if (bs.forceType !== 'rrl') {
-      candidates.push({ type: 'fiber', targetId: 'core', targetName: 'ядро (оптика вдоль дороги)', ok: !fiberCut, cost: bs.prewired ? 0 : fiberCost, fiberKm, reason: fiberCut ? `Оптика оборвана на ${env.fiberCut.km.toFixed(1)} км` : '' });
+      candidates.push({ type: 'fiber', targetId: 'core', targetName: bs.trainingFiberPath?'ядро (проложенная оптика)':'ядро (оптика вдоль дороги)', ok: !fiberCut, cost: bs.prewired ? 0 : fiberCost, fiberKm, reason: fiberCut ? `Оптика оборвана на ${env.fiberCut.km.toFixed(1)} км` : '' });
     }
     candidates.sort((a, b) => a.cost - b.cost);
     let chosen;

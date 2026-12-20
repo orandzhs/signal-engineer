@@ -37,14 +37,14 @@ export class MastView {
     const m = state.build;
     const placed = m.placed;
     const cables = m.cables;
-    const accent = '#e8edf2';
+    const accent = state.accent || '#fe8019';
     const P = (nx, ny) => this.toPx(w, h, nx, ny);
     const top = 34, bot = 14;
     const gh = P(0, 0.84).y;
 
     // Night engineering sky + distant Primorye ridges
     const sky = ctx.createLinearGradient(0, 0, 0, gh);
-    sky.addColorStop(0, '#080a0d'); sky.addColorStop(0.65, '#121416'); sky.addColorStop(1, '#1e2024');
+    sky.addColorStop(0, '#282828'); sky.addColorStop(0.65, '#32302f'); sky.addColorStop(1, '#3c3836');
     ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
 
     ctx.fillStyle = '#151719';
@@ -73,7 +73,7 @@ export class MastView {
 
     // Ground & concrete pad
     const ground = ctx.createLinearGradient(0, gh, 0, h);
-    ground.addColorStop(0, '#16181a'); ground.addColorStop(1, '#080a0d');
+    ground.addColorStop(0, '#16181a'); ground.addColorStop(1, '#282828');
     ctx.fillStyle = ground; ctx.fillRect(0, gh, w, h - gh);
     ctx.strokeStyle = '#3b3f45'; ctx.beginPath(); ctx.moveTo(0, gh + 0.5); ctx.lineTo(w, gh + 0.5); ctx.stroke();
     const padA = P(0.40, 0.84), padB = P(0.79, 0.86);
@@ -86,7 +86,7 @@ export class MastView {
     const remBase = P(0.89, 0.72);
     ctx.strokeStyle = '#6b727d'; ctx.lineWidth = 1.4;
     ctx.beginPath(); ctx.moveTo(remBase.x, remBase.y); ctx.lineTo(rem.x, rem.y); ctx.stroke();
-    drawDish(ctx, rem.x, rem.y, -1, placed.has('backhaul') ? '#e6eaef' : '#565b64');
+    drawDish(ctx, rem.x, rem.y, -1, placed.has('backhaul') ? accent : '#565b64');
     drawTag(ctx, rem.x, rem.y + 24, 'Опорный узел · соседняя сопка', '#bec5ce');
 
     // RRL beam when backhaul placed & wired
@@ -108,7 +108,7 @@ export class MastView {
 
     // Power feed from utility pillar (left)
     const util = P(0.30, 0.81);
-    ctx.fillStyle = '#1e2024'; ctx.strokeStyle = '#4b4f57';
+    ctx.fillStyle = '#3c3836'; ctx.strokeStyle = '#4b4f57';
     ctx.fillRect(util.x - 8, util.y - 18, 16, 20); ctx.strokeRect(util.x - 8, util.y - 18, 16, 20);
     ctx.fillStyle = state.env && state.env.mainsFail && state.env.mainsFail.active ? '#d9825f' : '#d0a95c';
     ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('~', util.x, util.y - 5);
@@ -120,7 +120,7 @@ export class MastView {
       ctx.fillStyle = '#2a2d32'; ctx.strokeStyle = '#747b88';
       ctx.beginPath(); ctx.roundRect(van.x - 26, van.y - 15, 48, 14, 3); ctx.fill(); ctx.stroke();
       ctx.fillStyle = accent; ctx.fillRect(van.x - 24, van.y - 8, 44, 3);
-      ctx.fillStyle = '#e4eaf0'; ctx.fillRect(van.x + 8, van.y - 13, 11, 5);
+      ctx.fillStyle = accent; ctx.fillRect(van.x + 8, van.y - 13, 11, 5);
       ctx.fillStyle = '#0c0d0e';
       ctx.beginPath(); ctx.arc(van.x - 15, van.y, 5, 0, Math.PI * 2); ctx.arc(van.x + 12, van.y, 5, 0, Math.PI * 2); ctx.fill();
       const plat = P(0.455, 0.33);
@@ -130,11 +130,11 @@ export class MastView {
       ctx.fillRect(plat.x - 15, plat.y - 2, 16, 8); ctx.strokeRect(plat.x - 15, plat.y - 2, 16, 8);
       // Tiny engineer with helmet & harness
       const ex = plat.x - 7, ey = plat.y - 10;
-      ctx.fillStyle = '#eaeef3'; ctx.beginPath(); ctx.arc(ex, ey, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = accent; ctx.beginPath(); ctx.arc(ex, ey, 3, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#d0a95c'; ctx.fillRect(ex - 3.5, ey - 3.5, 7, 2.2);
       ctx.strokeStyle = accent; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(ex, ey + 3); ctx.lineTo(plat.x + 4, plat.y - 8); ctx.stroke();
-      drawTag(ctx, van.x, van.y + 15, 'Автовышка · страховка', '#e0e4e9');
+      drawTag(ctx, van.x, van.y + 15, 'Автовышка · страховка', accent);
     }
 
     // Mast foundation ghost or lattice tower
@@ -194,7 +194,7 @@ export class MastView {
       if (placed.has('panels')) {
         const p = P(a.ax, a.ay);
         const aw = Math.max(7, w * 0.018), ah = (h - top - bot) * 0.165;
-        ctx.fillStyle = '#e8ecf1'; ctx.strokeStyle = '#bec5ce'; ctx.lineWidth = 1;
+        ctx.fillStyle = accent; ctx.strokeStyle = '#bec5ce'; ctx.lineWidth = 1;
         ctx.beginPath(); ctx.roundRect(p.x - aw / 2, p.y, aw, ah, 2); ctx.fill(); ctx.stroke();
         ctx.fillStyle = '#bdc4cd'; ctx.fillRect(p.x - aw / 2, p.y + ah * 0.32, aw, 2); ctx.fillRect(p.x - aw / 2, p.y + ah * 0.72, aw, 2);
         const mastX = P(0.49, a.ay + 0.08).x;
@@ -224,15 +224,15 @@ export class MastView {
 
     if (placed.has('panels')) {
       const p = P(0.355, 0.12);
-      drawTag(ctx, p.x + 6, p.y, 'Панельные антенны ×3', '#eaeef3');
+      drawTag(ctx, p.x + 6, p.y, 'Панельные антенны ×3', accent);
     }
     if (placed.has('rrh')) {
       const p = P(0.35, 0.40);
       drawTag(ctx, p.x + 12, p.y + 6, 'Приёмопередатчики RRH', '#dde1e6');
     }
     if (placed.has('backhaul')) {
-      drawDish(ctx, dishPos.x, dishPos.y, 1, '#e5e9ee');
-      drawTag(ctx, dishPos.x + 18, dishPos.y + 16, 'Радиорелейная', '#e5e9ee');
+      drawDish(ctx, dishPos.x, dishPos.y, 1, accent);
+      drawTag(ctx, dishPos.x + 18, dishPos.y + 16, 'Радиорелейная', accent);
     }
 
     // Climatic cabinet with visible BBU & battery shelves
@@ -266,7 +266,7 @@ export class MastView {
         ctx.fillStyle = cables.has('cpri') ? (k % 2 ? '#c9d3dd' : '#55b493') : '#46628c';
         ctx.fillRect(c0.x + 10 + k * 6, by + 4, 3, 3);
       }
-      ctx.fillStyle = '#eaeef3'; ctx.font = '8.5px "JetBrains Mono", monospace';
+      ctx.fillStyle = accent; ctx.font = '8.5px "JetBrains Mono", monospace';
       ctx.fillText('BBU', c0.x + 10, by + ch * 0.22 - 3);
 
       // Battery shelf
@@ -376,6 +376,6 @@ function drawCallout(ctx, x, y, text, col) {
   const w = ctx.measureText(text).width + 16;
   ctx.fillStyle = 'rgba(8,15,30,.94)'; ctx.strokeStyle = col; ctx.lineWidth = 1.2;
   ctx.beginPath(); ctx.roundRect(x - w / 2, y - 10, w, 19, 4); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText(text, x, y + 3);
+  ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.fillText(text, x, y + 3);
   ctx.restore();
 }
