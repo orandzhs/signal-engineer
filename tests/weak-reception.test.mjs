@@ -32,3 +32,12 @@ test('broadcast green requires level and SINR reserve and excludes substantial d
  for(const mode of ['coverage','quality'])assert.deepEqual(regionalHeatColor(cell('bc-fm',-70,15),mode),regionalHeatColor(cell('bc-fm',-70,15),'coverage'));
  assert.ok(regionalHeatColor(cell('bc-fm',-60,50),'coverage')[3]<=105);
 });
+test('cellular green needs signal reserve and SINR and is restrained in shadow',()=>{
+ const cell=(rsrp,sinr,diffLoss=0)=>({rsrp,sinr,link:{formatId:'gsm900',minRsrp:-108,diffLoss}});
+ const green=c=>{const [r,g]=regionalHeatColor(c,'coverage');return g>r;};
+ assert.equal(green(cell(-105,20)),false);
+ assert.equal(green(cell(-85,0)),false);
+ assert.equal(green(cell(-85,20,15)),false);
+ assert.equal(green(cell(-85,20)),true);
+ assert.ok(regionalHeatColor(cell(-85,20),'coverage')[3]<=98);
+});

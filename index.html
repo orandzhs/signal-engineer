@@ -1541,6 +1541,17 @@ function broadcastFrequencyAllowed(fmt,frequency) {
  return Number.isFinite(frequency) && (fmt.service==='tv'?tvBandsFor(fmt).some(b=>frequency>=b.min&&frequency<=b.max):frequency>=fmt.min&&frequency<=fmt.max);
 }
 
+function broadcastPowerLimitKw(state,fmt,frequency=fmt.freqMHz){
+ return !state.fullSandbox&&state.broadcast&&frequency>=30&&(fmt.service==='tv'||fmt.id==='bc-fm')?5:100;
+}
+function enforceBroadcastPowerLimits(state){
+ for(const station of state.stations){
+  const fmt=broadcastFormat(station.formatId);if(!fmt)continue;
+  const limitDbm=60+10*Math.log10(broadcastPowerLimitKw(state,fmt,station.freqMHz??fmt.freqMHz));
+  if(station.powerDbm>limitDbm)station.powerDbm=limitDbm;
+ }
+}
+
 __exports.BROADCAST_FORMATS = BROADCAST_FORMATS;
 __exports.BROADCAST_IDS = BROADCAST_IDS;
 __exports.broadcastFormat = broadcastFormat;
@@ -1552,6 +1563,8 @@ __exports.broadcastAzimuthGain = broadcastAzimuthGain;
 __exports.tvBandsFor = tvBandsFor;
 __exports.selectedTvBand = selectedTvBand;
 __exports.broadcastFrequencyAllowed = broadcastFrequencyAllowed;
+__exports.broadcastPowerLimitKw = broadcastPowerLimitKw;
+__exports.enforceBroadcastPowerLimits = enforceBroadcastPowerLimits;
 return __exports;
 });
 
@@ -2184,7 +2197,7 @@ class MastView {
     const remBase = {x:rem.x,y:mastRidgeY(w,h,rem.x)+2};
     if(!workshop){
     drawRemoteCellTower(ctx,rem,remBase,placed.has('backhaul')?accent:'#89939e');
-    drawTag(ctx, rem.x, rem.y + 24, 'Опорный узел · соседняя сопка', '#bec5ce');
+    drawTag(ctx, rem.x, remBase.y + 20, 'Опорный узел · соседняя сопка', '#bec5ce');
     }
 
     // RRL beam when backhaul placed & wired
@@ -2465,7 +2478,7 @@ class MastView {
 // Distant cellular site: keep the dish/beam anchor and the ridge footing fixed.
 function drawRemoteCellTower(ctx, dish, base, accent){
   ctx.save();
-  const height=Math.max(12,base.y-dish.y),tipY=dish.y-Math.min(25,height*.18);
+  const height=Math.max(12,base.y-dish.y),tipY=dish.y-Math.max(34,Math.min(42,height*.22));
   const halfWidth=clamp(height*.075,7,16),topHalf=2.5;
   const at=t=>({y:lerp(base.y,tipY,t),half:lerp(halfWidth,topHalf,t)});
   ctx.strokeStyle='#8d969f';ctx.lineWidth=1.4;
@@ -2480,7 +2493,7 @@ function drawRemoteCellTower(ctx, dish, base, accent){
     ctx.moveTo(base.x-a.half,a.y);ctx.lineTo(base.x+a.half,a.y);ctx.stroke();
   }
   // Crossarm and three slim panel radomes distinguish this from a relay pole.
-  const panelY=tipY+5,panelH=clamp(height*.12,10,23),span=halfWidth+5;
+  const panelY=tipY+5,panelH=clamp(height*.10,10,20),span=halfWidth+5;
   ctx.strokeStyle='#b0bac4';ctx.lineWidth=1.4;
   ctx.beginPath();ctx.moveTo(base.x-span,panelY+panelH*.65);ctx.lineTo(base.x+span,panelY+panelH*.65);ctx.stroke();
   for(const offset of [-span,0,span]){
@@ -4637,8 +4650,9 @@ function reception(links) {
   const bc=broadcastFormat(best.formatId);
   const broadcast=bc?broadcastReception(bc,sinr,best.rsrp):null;
   const digital=digitalReception(best.formatId,best.modulation,sinr,best.bwMHz);
-  const online = broadcast?broadcast.ok:best.rsrp >= best.minRsrp && sinr >= -3 && (!digital||digital.ok);
-  return { rsrp: best.rsrp, sinr, digital, broadcast, link: best, status: online ? 'good' : 'weak', quality: online && (broadcast?broadcast.score>=70:sinr >= 3 && !best.voiceOnly) };
+  const cellular=isCellularFormat(best.formatId);
+  const online = broadcast?broadcast.ok:best.rsrp >= best.minRsrp+(cellular?3:0) && sinr >= (cellular?0:-3) && (!digital||digital.ok);
+  return { rsrp: best.rsrp, sinr, digital, broadcast, link: best, status: online ? 'good' : 'weak', quality: online && (broadcast?broadcast.score>=70:sinr >= (cellular?8:3) && (!cellular||best.rsrp>=best.minRsrp+8) && !best.voiceOnly) };
 }
 
 const RX_HEIGHT = 1.6; // handheld receiver above ground, metres
@@ -5176,7 +5190,10 @@ function appendFiberPoint(st,point){
  if(d.points.length&&Math.hypot(point.x-d.points.at(-1).x,point.y-d.points.at(-1).y)<.005)return false;
  d.points.push({x:point.x,y:point.y});return true;
 }
-function finishFiberDraft(st){
+const FIBER_LAND_LIMIT_KM=20;
+// Illustrative construction costs in dollars, not commercial quotations.
+function fiberConstructionCost(stats){return Math.round(stats.landKm*1000+stats.waterKm*5000);}
+function finishFiberDraft(st,terrain){
  const d=st.infraDraft;if(!d)throw Error('Нет проекта оптики');
  const end=fiberDraftTarget(st);if(!end)throw Error('Конечный узел удалён');
  if(!fiberNodes(st).some(n=>n.id===d.from))throw Error('Начальный узел удалён');
@@ -5184,13 +5201,16 @@ function finishFiberDraft(st){
  const points=[...d.points];
  if(!points.length||Math.hypot(points.at(-1).x-end.x,points.at(-1).y-end.y)>.001)points.push({x:end.x,y:end.y});
  if(points.length<2||routeStats(points).km<.001)throw Error('Выберите разные площадки для соединения');
- const link={...d,type:'fiber',points};
+ const stats=fiberRouteStats(points,terrain);
+ if(st.city&&stats.landKm>FIBER_LAND_LIMIT_KM+1e-6)throw Error(`За одну прокладку допускается до 20 км по суше (сейчас ${stats.landKm.toFixed(2)} км). Разбейте линию на соединения через промежуточные узлы. Морской участок в лимит не входит.`);
+ const link={...d,type:'fiber',points,...(st.city?{landKm:stats.landKm,waterKm:stats.waterKm,cost:fiberConstructionCost(stats)}:{})};
  const i=initInfrastructure(st);i.links=i.links.filter(l=>l.id!==link.id);i.links.push(link);
  if(!st.city){const target=st.stations.find(s=>s.id===d.to);target.trainingFiberPath=points;target.forceType='fiber';}
  st.infraDraft=null;return link;
 }
 function undoFiberPoint(st){if(st.infraDraft?.points.length>1)st.infraDraft.points.pop();}
 
+__exports.FIBER_LAND_LIMIT_KM = FIBER_LAND_LIMIT_KM;
 __exports.fiberNodes = fiberNodes;
 __exports.trainingFiberDone = trainingFiberDone;
 __exports.beginFiberRoute = beginFiberRoute;
@@ -5198,6 +5218,7 @@ __exports.beginTrainingFiber = beginTrainingFiber;
 __exports.fiberRouteStats = fiberRouteStats;
 __exports.fiberDraftTarget = fiberDraftTarget;
 __exports.appendFiberPoint = appendFiberPoint;
+__exports.fiberConstructionCost = fiberConstructionCost;
 __exports.finishFiberDraft = finishFiberDraft;
 __exports.undoFiberPoint = undoFiberPoint;
 return __exports;
@@ -5673,7 +5694,7 @@ const __exports = {};
 const { canShareBroadcastSite: canShareBroadcastSite, siteFormatAllowed: siteFormatAllowed, normalizeRds: normalizeRds } = __load("broadcast-site.js");
 const { TV_AUDIO_SYSTEMS: TV_AUDIO_SYSTEMS, tvAudioSystem: tvAudioSystem } = __load("tv-audio.js");
 // SPDX-License-Identifier: AGPL-3.0-or-later
-const { BROADCAST_FORMATS: BROADCAST_FORMATS, broadcastFormat: broadcastFormat, tvBandsFor: tvBandsFor, selectedTvBand: selectedTvBand, tvBandFor: tvBandFor, broadcastFrequencyAllowed: broadcastFrequencyAllowed } = __load("broadcast.js");
+const { BROADCAST_FORMATS: BROADCAST_FORMATS, broadcastFormat: broadcastFormat, tvBandsFor: tvBandsFor, selectedTvBand: selectedTvBand, tvBandFor: tvBandFor, broadcastPowerLimitKw: broadcastPowerLimitKw, broadcastFrequencyAllowed: broadcastFrequencyAllowed } = __load("broadcast.js");
 const { toast: toast } = __load("ui.js");
 const { formatFor: formatFor } = __load("data.js");
 const { escapeHtml: esc, wrap360: wrap360 } = __load("utils.js");
@@ -5695,6 +5716,7 @@ function renderBroadcastTools(game,title,body) {
   if(s&&!broadcastFrequencyAllowed(base,s.freqMHz))s.freqMHz=selectedTvBand(base,st.broadcastTvBand).frequency;
  }
  const f=formatFor(s||{formatId:st.nextFormatId}),r=st.cityMeasurement;
+ const powerLimit=broadcastPowerLimitKw(st,f);
  body.classList.add('broadcast-tools');
  title.textContent='РАДИОВЕЩАНИЕ И ТЕЛЕВИДЕНИЕ';
  body.innerHTML=`<div class="info-box">Свободное проектирование. Выберите стандарт и поставьте передатчик на суше. «Замер» показывает качество приёма. Частоты примерные, не разрешение на вещание.</div>
@@ -5706,7 +5728,7 @@ function renderBroadcastTools(game,title,body) {
  <h3>Общая площадка</h3><p class="dim">${s.siteHostId?`На площадке ${esc(st.stations.find(t=>t.id===s.siteHostId)?.name||s.siteHostId)}; координаты и высота задаются основным передатчиком.`:'Основной передатчик площадки.'} FM/DAB/ТВ можно добавлять на FM/DAB/ТВ и КВ/СВ; обратное размещение КВ/СВ запрещено. ДВ — отдельно.</p>
  ${!s.siteHostId&&BROADCAST_FORMATS.some(b=>canShareBroadcastSite(s.formatId,b.id))?`<label class="field-label">Добавить передатчик на эту площадку<select data-broadcast-guest>${BROADCAST_FORMATS.filter(b=>canShareBroadcastSite(s.formatId,b.id)).map(b=>`<option value="${b.id}">${b.label}</option>`).join('')}</select></label><button class="btn" data-broadcast-attach>+ На эту площадку</button>`:''}
  ${/^bc-sw-/.test(f.id)?`<label class="field-label">КВ: угол максимального излучения, °<input data-broadcast-elevation type="number" min="3" max="89" step="1" value="${s.hfElevationDeg||35}"></label><small class="dim">Отдельно от наклона наземной антенны: высокие углы — ближний NVIS-приём, низкие — дальние скачки. День/ночь определяются игровыми часами.</small>`:''}
- <label class="field-label">Мощность, кВт (0,1–100)<input type="number" data-broadcast-power min="0.1" max="100" step="0.1" value="${(10**((s.powerDbm-30)/10)/1000).toFixed(1)}"></label>
+ <label class="field-label">Мощность, кВт (0,1–${powerLimit})<input type="number" data-broadcast-power min="0.1" max="${powerLimit}" step="0.1" value="${(10**((s.powerDbm-30)/10)/1000).toFixed(1)}"></label>
  <label class="field-label">Высота вышки, м (10–600)<input type="number" data-broadcast-height min="10" max="600" value="${s.mastH}"></label>
  <label class="field-label">Диаграмма антенны<select data-broadcast-pattern><option value="omni" ${s.antennaPattern!=='directional'?'selected':''}>Круговая</option><option value="directional" ${s.antennaPattern==='directional'?'selected':''}>Направленная · один лепесток</option></select></label>
  <label class="field-label">Азимут, ° от севера (0–360)<input type="number" data-broadcast-azimuth min="0" max="360" step="1" value="${s.azimuth||0}"></label>
@@ -5721,7 +5743,7 @@ function renderBroadcastTools(game,title,body) {
  const el=k=>body.querySelector(`[data-broadcast-${k}]`);
  body.querySelectorAll('[data-broadcast-format]').forEach(button=>button.onclick=()=>{const f=broadcastFormat(button.dataset.broadcastFormat);if(s&&!siteFormatAllowed(st.stations,s,f.id)){return toast('Этот стандарт несовместим с общей площадкой','warn');}st.nextFormatId=f.id;if(f.service==='tv')st.broadcastTvBand=selectedTvBand(f,st.broadcastTvBand).id;if(!s)beginBroadcastPlacement(game,f.id);if(s){s.formatId=f.id;s.freqMHz=f.service==='tv'?selectedTvBand(f,st.broadcastTvBand).frequency:f.freqMHz;}game.recompute();game._tuneBroadcast(s);game.say(`${formatFor(s||{formatId:st.nextFormatId}).label}: параметры передатчика обновлены. Выберите точку замера для оценки приёма.`);});
  if(el('tv-band'))el('tv-band').onchange=e=>{const band=selectedTvBand(f,e.target.value);st.broadcastTvBand=band.id;if(s)s.freqMHz=band.frequency;game.recompute();game._tuneBroadcast(s);game.say(`${formatFor(s||{formatId:st.nextFormatId}).label}: параметры передатчика обновлены. Выберите точку замера для оценки приёма.`);};
- if(s){el('apply').onclick=()=>{const freq=Number(el('frequency').value),kw=Number(el('power').value),height=Number(el('height').value),azimuth=Number(el('azimuth').value),tilt=Number(el('tilt').value);if(!broadcastFrequencyAllowed(f,freq)||freq<f.min||freq>f.max||!Number.isFinite(kw)||kw<.1||kw>100||!Number.isFinite(height)||height<10||height>600||!Number.isFinite(azimuth)||azimuth<0||azimuth>360||!Number.isFinite(tilt)||tilt< -15||tilt>20)return toast('Проверьте частоту, мощность, высоту и углы: значения вне диапазона','warn'); if(el('elevation')){const e=Number(el('elevation').value);if(!Number.isFinite(e)||e<3||e>89)return toast('Угол КВ: 3–89°','warn');s.hfElevationDeg=e;}if(el('rds')){try{s.rds=normalizeRds({enabled:el('rds').checked,ps:el('ps').value,text:el('rt').value,pi:el('pi').value,pty:el('pty').value});}catch(error){return toast(error.message,'warn');}}if(el('audio'))s.tvAudioSystem=el('audio').value;s.freqMHz=freq;s.powerDbm=60+10*Math.log10(kw);s.mastH=height;s.azimuth=wrap360(azimuth);s.tilt=tilt;s.antennaPattern=el('pattern').value;game.recompute();game._tuneBroadcast(s);game.say(`${formatFor(s||{formatId:st.nextFormatId}).label}: параметры передатчика обновлены. Выберите точку замера для оценки приёма.`);};
+ if(s){el('apply').onclick=()=>{const freq=Number(el('frequency').value),kw=Number(el('power').value),height=Number(el('height').value),azimuth=Number(el('azimuth').value),tilt=Number(el('tilt').value);if(!broadcastFrequencyAllowed(f,freq)||freq<f.min||freq>f.max||!Number.isFinite(kw)||kw<.1||kw>broadcastPowerLimitKw(st,f,freq)||!Number.isFinite(height)||height<10||height>600||!Number.isFinite(azimuth)||azimuth<0||azimuth>360||!Number.isFinite(tilt)||tilt< -15||tilt>20)return toast('Проверьте частоту, мощность, высоту и углы: значения вне диапазона','warn'); if(el('elevation')){const e=Number(el('elevation').value);if(!Number.isFinite(e)||e<3||e>89)return toast('Угол КВ: 3–89°','warn');s.hfElevationDeg=e;}if(el('rds')){try{s.rds=normalizeRds({enabled:el('rds').checked,ps:el('ps').value,text:el('rt').value,pi:el('pi').value,pty:el('pty').value});}catch(error){return toast(error.message,'warn');}}if(el('audio'))s.tvAudioSystem=el('audio').value;s.freqMHz=freq;s.powerDbm=60+10*Math.log10(kw);s.mastH=height;s.azimuth=wrap360(azimuth);s.tilt=tilt;s.antennaPattern=el('pattern').value;game.recompute();game._tuneBroadcast(s);game.say(`${formatFor(s||{formatId:st.nextFormatId}).label}: параметры передатчика обновлены. Выберите точку замера для оценки приёма.`);};
  if(el('sound'))el('sound').onclick=()=>{s.tvAudioSystem=el('audio').value;const a=tvAudioSystem(s);game.spectrum.resetView(s.freqMHz+a.offset,.5,s.freqMHz+a.offset);game.spectrum.setBandwidth(a.mode==='AM'?.012:.15);const detector=a.mode==='AM'?'AM':'NFM';game.audio.demodulation=detector;document.getElementById('sdr-demodulation').value=detector;game.setStage('sdr');};
  if(el('attach'))el('attach').onclick=()=>{
  if(st.stations.length>=st.maxStations)return toast('Достигнут лимит передатчиков','warn');
@@ -5774,12 +5796,13 @@ function openInfrastructure(game) {
  ${st.stations.map(s=>`<section class="save-row"><b data-live-thermal="${s.id}">${esc(s.name)} · ${st.thermal?.[s.id]?.tempC?.toFixed(1)??'—'} °C ${st.thermal?.[s.id]?.tripped?'⚠ Термозащита':'· норма'}</b><label>Охлаждение<select data-cooling="${s.id}"><option value="passive" ${!s.cooling||s.cooling==='passive'?'selected':''}>Пассивное</option><option value="shade" ${s.cooling==='shade'?'selected':''}>Солнцезащитный кожух</option><option value="active" ${s.cooling==='active'?'selected':''}>Активное охлаждение</option></select></label></section>`).join('')}
  <h3>РРЛ и оптика</h3>${st.fullSandbox?`<label><input type="checkbox" data-free-transport ${i.enforce?'checked':''}> Требовать путь к узлу связи</label>`:''}<p class="dim">${st.fullSandbox?'Проверка транспорта настраивается для этой песочницы.':'Для сотовых БС подключение к узлу связи обязательно; радио и ТВ могут работать от местного источника программы.'} РРЛ проверяет рельеф и запас сигнала; оптика соединяет узлы по нарисованной трассе.</p>
  <button class="btn btn-small" data-house-place>+ Абонентский дом на карте</button>
+ <p class="dim">Оптика: до 20 км по суше за одну линию. Морская часть без лимита. Учебная стоимость: $1 000/км суши, $5 000/км моря.</p>
  <div class="infra-form"><label>Откуда<select data-link-from>${options}</select></label><label>Куда<select data-link-to>${options}</select></label><label>Тип<select data-link-type><option value="fiber">Оптика по точкам</option><option value="rrl">РРЛ</option></select></label>
  ${media?'<label>Сигнал РРЛ<select data-link-waveform><option value="data">Цифровые данные</option><option value="fm-radio">ЧМ-аудио · радио РРЛ</option><option value="fm-video">ЧМ-видео · РРЛ</option><option value="mmds">ЧМ-видео · MMDS (учебный канал 2,5 ГГц)</option></select></label>':''}
  <label>Прокладка оптики<select data-link-deployment><option value="overhead">Воздушная · риск гололёда/ветра</option><option value="underground">Подземная · защита от гололёда/ветра</option></select></label>
  <label>РРЛ, ГГц<select data-link-ghz>${media?'<option>2.5</option>':''}<option>6</option><option>11</option><option>18</option></select></label><label>Полоса, МГц<select data-link-width><option>7</option><option>14</option><option selected>28</option><option>56</option></select></label><label>Антенна, м<select data-link-dish><option>0.3</option><option selected>0.6</option><option>1.2</option></select></label><label>Мощность, dBm<input data-link-power type="number" min="5" max="30" value="20"></label><button class="btn" data-link-add>Создать соединение</button></div>
  ${st.infraDraft?`<div class="info-box">Проект оптики: ${st.infraDraft.points.length} точек. Добавляйте изгибы на карте. Конец будет привязан к выбранному узлу.<div><button class="btn" data-link-finish>Завершить</button><button class="btn" data-link-undo>Убрать точку</button><button class="btn" data-infra-cancel>Отменить</button><button class="btn" data-infra-continue>К карте</button></div></div>`:''}
- ${transport.links.map(l=>`<section class="save-row"><b>${l.type==='fiber'?'Оптика':'РРЛ'} · ${esc(l.from)} → ${esc(l.to)} · ${l.status.ok?'✓':'✕'}</b><small data-live-link="${l.id}">${esc(l.status.reason)}${l.type==='rrl'?` · ${l.ghz} ГГц / ${l.width} МГц / ${l.dish} м · запас ${l.status.margin?.toFixed(1)||'—'} дБ ${['fm-video','fm-radio'].includes(l.waveform)?` · ${l.waveform==='fm-radio'?'ЧМ-аудио':'ЧМ-видео'} (не IP-транспорт)`:` · ~${l.status.capacity||0} Мбит/с`}`:` · ${routeStats(l.points).km.toFixed(2)} км`}</small>${l.type==='rrl'?`<button class="btn btn-small" data-link-edit="${l.id}">Настроить РРЛ</button>${media?`<button class="btn btn-small" data-link-monitor="${l.id}">SDR / прослушать ${l.service==='mmds'?'MMDS':'РРЛ'}</button>`:''}`:''}<button class="btn btn-small" data-link-delete="${l.id}">Удалить</button></section>`).join('')}
+ ${transport.links.map(l=>`<section class="save-row"><b>${l.type==='fiber'?'Оптика':'РРЛ'} · ${esc(l.from)} → ${esc(l.to)} · ${l.status.ok?'✓':'✕'}</b><small data-live-link="${l.id}">${esc(l.status.reason)}${l.type==='rrl'?` · ${l.ghz} ГГц / ${l.width} МГц / ${l.dish} м · запас ${l.status.margin?.toFixed(1)||'—'} дБ ${['fm-video','fm-radio'].includes(l.waveform)?` · ${l.waveform==='fm-radio'?'ЧМ-аудио':'ЧМ-видео'} (не IP-транспорт)`:` · ~${l.status.capacity||0} Мбит/с`}`:` · ${routeStats(l.points).km.toFixed(2)} км · $${(l.cost||0).toLocaleString()} (море ×5)`}</small>${l.type==='rrl'?`<button class="btn btn-small" data-link-edit="${l.id}">Настроить РРЛ</button>${media?`<button class="btn btn-small" data-link-monitor="${l.id}">SDR / прослушать ${l.service==='mmds'?'MMDS':'РРЛ'}</button>`:''}`:''}<button class="btn btn-small" data-link-delete="${l.id}">Удалить</button></section>`).join('')}
  ${st.monitoredRelayId?'<button class="btn" data-link-monitor-stop>Вернуться к абонентскому приёму</button>':''}
  ${st.broadcast?`<p class="dim">ЧМ-видео — звуковая имитация демодулированного видеосигнала 625/50. РРЛ/MMDS прослушивается на приёмном конце линии, не в точке замера. Учебный MMDS — отдельный канал, не полноценная многоканальная система; не все реальные MMDS использовали ЧМ-видео. ЧМ-видеолиния не даёт IP-подключения БС.</p>`:''}
  ${i.links.filter(l=>l.type==='fiber').map(l=>`<section class="save-row">Оптика ${esc(l.id)} · ${l.deployment==='underground'?'подземная':'воздушная'}<select data-fiber-type="${l.id}"><option value="overhead" ${l.deployment!=='underground'?'selected':''}>Воздушная</option><option value="underground" ${l.deployment==='underground'?'selected':''}>Подземная</option></select><button class="btn btn-small" data-weather-repair="fiber" data-asset="${l.id}" ${st.weatherDamage?.fiber?.[l.id]?'':'disabled'}>Устранить обрыв</button></section>`).join('')}
@@ -5802,7 +5825,7 @@ function openInfrastructure(game) {
   const waveform=type==='rrl'?(get('link-waveform')?.value||'data'):'data';link.waveform=waveform==='mmds'?'fm-video':waveform;link.service=waveform==='mmds'?'mmds':'rrl';if(waveform==='mmds')link.ghz=2.5;
   if(type==='rrl'){const index=i.links.findIndex(l=>l.id===st.infraEdit);if(index>=0){link.id=st.infraEdit;i.links[index]=link;}else i.links.push(link);st.infraEdit=null;redraw();}else{try{beginFiberRoute(st,from,to,{deployment:link.deployment});st.infraEdit=null;game.setStage('map');closeModal();game.renderToolbar();game.say('Оптика: начало закреплено. Клики добавляют изгибы; нажмите на подсвеченный конечный узел или «Завершить оптику» сверху. Esc — отмена.');}catch(error){toast(esc(error.message),'warn');}}
  });
- on('link-finish',()=>{try{finishFiberDraft(st);redraw();}catch(error){toast(esc(error.message),'warn');}});
+ on('link-finish',()=>{try{finishFiberDraft(st,game.terrain);redraw();}catch(error){toast(esc(error.message),'warn');}});
  on('link-undo',()=>{undoFiberPoint(st);openInfrastructure(game);});
  on('infra-continue',closeModal);on('infra-cancel',()=>{st.infraPlacement=null;st.infraDraft=null;redraw();});
  for(const [attr,fn] of [
@@ -6405,6 +6428,7 @@ return __exports;
 // ---- mapview.js ----
 __cache["mapview.js"] = (function(){
 const __exports = {};
+const { isCellularFormat: isCellularFormat } = __load("cellular-site.js");
 const { fiberNodes: fiberNodes, fiberRouteStats: fiberRouteStats } = __load("fiber-editor.js");
 const { CONTEXT_RF: CONTEXT_RF } = __load("context-rf.js");
 const { CONTEXT_BOUNDS: CONTEXT_BOUNDS, REGION_CONTEXT: REGION_CONTEXT, PRIMORYE_GEOMETRY: PRIMORYE_GEOMETRY, polygonsOf: polygonsOf, isPrimorye: isPrimorye, contextRegionAt: contextRegionAt } = __load("region-geography.js");
@@ -6445,6 +6469,14 @@ function regionalHeatColor(g, mode) {
     return [99,170,143,Math.round(78+strength*27)];
   }
   if (!g?.link || g.rsrp < g.link.minRsrp - 5) return null;
+  if(isCellularFormat(g.link.formatId)){
+    const reserve=g.rsrp-g.link.minRsrp;
+    let score=Math.min((reserve-3)/17,g.sinr/15);
+    if((g.link.diffLoss||0)>=10)score=Math.min(score,.35);
+    const value=clamp(score,0,1),fade=clamp((reserve+5)/10,0,1);
+    // Green needs both level reserve and SINR; shadow remains amber.
+    return [Math.round(210-110*value),Math.round(153+22*value),Math.round(90+55*value),Math.round((58+40*value)*fade)];
+  }
   const metric = mode === 'quality' ? g.sinr : g.rsrp - g.link.minRsrp;
   const value = clamp((metric + 5) / (mode === 'quality' ? 25 : 30), 0, 1);
   return [Math.round(230 - value * 125), Math.round(130 + value * 85), Math.round(80 + value * 90), Math.round((65 + value * 70)*clamp((g.rsrp-g.link.minRsrp+5)/10,0,1))];
@@ -6735,15 +6767,24 @@ class MapView {
     ctx.restore();
   }
 
+  _coverageCellVisible(index,x,y,context=false){
+    if(this.showWaterCoverage!==false)return true;
+    const key=context?'contextWaterMask':'cityWaterMask';
+    this[key]??=new Map();
+    if(!this[key].has(index))this[key].set(index,!this.terrain.isWater(x,y));
+    return this[key].get(index);
+  }
+
   _drawCityHeat(ctx, ev, overlay) {
     if (!this.cityHeat) {
       this.cityHeat = document.createElement('canvas');
       this.cityHeat.width = CITY_NX; this.cityHeat.height = CITY_NY;
     }
-    if (this.cityHeatKey !== `${ev.revision??ev.stamp}:${overlay}`) {
-      this.cityHeatKey = `${ev.revision??ev.stamp}:${overlay}`;
+    if (this.cityHeatKey !== `${ev.revision??ev.stamp}:${overlay}:${this.showWaterCoverage!==false}`) {
+      this.cityHeatKey = `${ev.revision??ev.stamp}:${overlay}:${this.showWaterCoverage!==false}`;
       const hc = this.cityHeat.getContext('2d'), img = hc.createImageData(CITY_NX, CITY_NY);
       for (const i of ev.indices) {
+        if(!this._coverageCellVisible(i,CITY_BOUNDS.minX+(i%CITY_NX+.5)*CITY_STEP,CITY_BOUNDS.minY+(Math.floor(i/CITY_NX)+.5)*CITY_STEP))continue;
         const col = regionalHeatColor(ev.grid[i], overlay);
         if (col) img.data.set(col, i * 4);
       }
@@ -6754,11 +6795,11 @@ class MapView {
     ctx.imageSmoothingEnabled = true;
     if(ev.contextGrid){
       if(!this.contextHeat)this.contextHeat=document.createElement('canvas');
-      if(this.contextHeatKey!==`${ev.revision??ev.stamp}:${overlay}`){
-        this.contextHeatKey=`${ev.revision??ev.stamp}:${overlay}`;
+      if(this.contextHeatKey!==`${ev.revision??ev.stamp}:${overlay}:${this.showWaterCoverage!==false}`){
+        this.contextHeatKey=`${ev.revision??ev.stamp}:${overlay}:${this.showWaterCoverage!==false}`;
         this.contextHeat.width=CONTEXT_RF.nx;this.contextHeat.height=CONTEXT_RF.ny;
         const cc=this.contextHeat.getContext('2d'),im=cc.createImageData(CONTEXT_RF.nx,CONTEXT_RF.ny);
-        for(const idx of ev.contextIndices){const col=regionalHeatColor(ev.contextGrid[idx],overlay);if(col)im.data.set(col,idx*4);}
+        for(const idx of ev.contextIndices){if(!this._coverageCellVisible(idx,CONTEXT_RF.minX+(idx%CONTEXT_RF.nx+.5)*CONTEXT_RF.step,CONTEXT_RF.minY+(Math.floor(idx/CONTEXT_RF.nx)+.5)*CONTEXT_RF.step,true))continue;const col=regionalHeatColor(ev.contextGrid[idx],overlay);if(col)im.data.set(col,idx*4);}
         cc.putImageData(im,0,0);
       }
       ctx.drawImage(this.contextHeat,CONTEXT_RF.minX,CONTEXT_RF.minY,CONTEXT_RF.nx*CONTEXT_RF.step,CONTEXT_RF.ny*CONTEXT_RF.step);
@@ -6775,7 +6816,7 @@ class MapView {
   }
 
   _updateHeat(evalRes, mode) {
-    const key = `${mode}|${evalRes ? evalRes.stations.map(s => `${s.id}:${s.online}:${s.overloaded}:${s.loadMbps}`).join(',') : 'none'}|${evalRes ? evalRes.stamp : ''}`;
+    const key = `${this.showWaterCoverage!==false}|${mode}|${evalRes ? evalRes.stations.map(s => `${s.id}:${s.online}:${s.overloaded}:${s.loadMbps}`).join(',') : 'none'}|${evalRes ? evalRes.stamp : ''}`;
     if (key === this.heatKey) return;
     this.heatKey = key;
     const ctx = this.heat.getContext('2d');
@@ -6784,6 +6825,7 @@ class MapView {
       for (let idx = 0; idx < evalRes.grid.length; idx++) {
         const g = evalRes.grid[idx];
         if (!g) continue;
+        if(this.showWaterCoverage===false&&this.terrain.isWater((idx%WORLD.nx+.5)*WORLD.w/WORLD.nx,(Math.floor(idx/WORLD.nx)+.5)*WORLD.h/WORLD.ny))continue;
         let r = 0, gg = 0, b = 0, a = 0;
         const gMin = g.link && g.link.minRsrp != null ? g.link.minRsrp : -108;
         if (mode === 'quality') {
@@ -9660,6 +9702,7 @@ class StartScreen {
           <div class="st-set-row"><div><b>Движение фона</b><small>По умолчанию фон статичный — меньше зрительного шума</small></div><button type="button" class="seg-btn ${this.liveBg ? 'active' : ''}" data-set="liveBg" style="min-width:92px">${this.liveBg ? 'Живой' : 'Статика'}</button></div>
           <div class="st-set-row"><div><b>Сглаживание текстуры фона</b><small>Мягче вертикальные несущие на фоне</small></div><button type="button" class="seg-btn ${this.denoise ? 'active' : ''}" data-set="denoise" style="min-width:92px">${this.denoise ? 'Вкл' : 'Выкл'}</button></div>
           <div class="st-set-row"><div><b>Звуки пульта</b><small>Клики и сигналы WebAudio · прослушка VFO включается отдельной кнопкой у SDR (при запуске на мьюте)</small></div><button type="button" class="seg-btn ${g.audio.enabled ? 'active' : ''}" data-set="sound" style="min-width:92px">${g.audio.enabled ? 'Вкл' : 'Выкл'}</button></div>
+          <div class="st-set-row"><div><b>Показывать покрытие на воде</b><small>Только заливка карты. Расчёт сигнала и замеры над морем сохраняются.</small></div><button type="button" class="seg-btn ${g.mapView.showWaterCoverage!==false?'active':''}" data-set="waterCoverage" aria-pressed="${g.mapView.showWaterCoverage!==false}" style="min-width:92px">${g.mapView.showWaterCoverage!==false?'Вкл':'Выкл'}</button></div>
           <div class="subhead">Акцентный цвет · Gruvbox</div>
           <div class="accent-options" role="group" aria-label="Акцентный цвет">${ACCENTS.map(a=>`<button type="button" class="seg-btn ${g.accentMode===a.id?'active':''}" data-set-accent="${a.id}" aria-pressed="${g.accentMode===a.id}" style="--swatch:${a.color}"><span class="accent-swatch" aria-hidden="true"></span>${a.name}</button>`).join('')}</div>
           <div class="subhead">Масштаб интерфейса</div>
@@ -9674,6 +9717,7 @@ class StartScreen {
             if (k === 'crt') { this.crt = !this.crt; storage.set('efir_crt', this.crt); }
             else if (k === 'denoise') { this.denoise = !this.denoise; storage.set('efir_start_denoise', this.denoise); }
             else if (k === 'liveBg') { this.liveBg = !this.liveBg; storage.set('efir_start_live', this.liveBg); }
+            else if(k==='waterCoverage'){g.mapView.showWaterCoverage=g.mapView.showWaterCoverage===false;storage.set('efir_show_water_coverage',g.mapView.showWaterCoverage);}
             else if (k === 'sound') await g.toggleAudio();
             this._applyPrefs(); this.syncChrome(); render();
           }));
@@ -9865,7 +9909,7 @@ const { rdsDescription: rdsDescription } = __load("broadcast-site.js");
 const { tvSoundCarrier: tvSoundCarrier } = __load("tv-audio.js");
 const { addAirActivity: addAirActivity } = __load("air-activity.js");
 const { signalAudioProfile: signalAudioProfile, SIGNAL_AUDIO_TEXT: SIGNAL_AUDIO_TEXT } = __load("signal-audio.js");
-const { BROADCAST_IDS: BROADCAST_IDS, broadcastNight: broadcastNight, TV_BANDS: TV_BANDS, selectedTvBand: selectedTvBand, broadcastFrequencyAllowed: broadcastFrequencyAllowed } = __load("broadcast.js");
+const { BROADCAST_IDS: BROADCAST_IDS, broadcastNight: broadcastNight, enforceBroadcastPowerLimits: enforceBroadcastPowerLimits, TV_BANDS: TV_BANDS, selectedTvBand: selectedTvBand, broadcastFrequencyAllowed: broadcastFrequencyAllowed } = __load("broadcast.js");
 const { renderBroadcastTools: renderBroadcastTools, broadcastFormatCards: broadcastFormatCards, beginBroadcastPlacement: beginBroadcastPlacement } = __load("broadcast-ui.js");
 const { initInfrastructure: initInfrastructure, transportStatus: transportStatus, placeTerminalRow: placeTerminalRow } = __load("infrastructure.js");
 const { openInfrastructure: openInfrastructure, updateInfrastructureLive: updateInfrastructureLive } = __load("infrastructure-ui.js");
@@ -9992,6 +10036,7 @@ class Game {
     this.trainingTerrain = new TerrainModel();
     this.terrain = this.trainingTerrain;
     this.mapView = new MapView(this.terrain);
+    this.mapView.showWaterCoverage=storage.get('efir_show_water_coverage',true)!==false;
     this.streetRecords = [];
     this.streetStatus = '';
     this.streetCacheReady = readStreetCache().then(records => {
@@ -10988,12 +11033,13 @@ class Game {
       for (const st of BUILD_STEPS) if (this.state.build.placed.has(st.id)) sum += st.cost;
       return sum;
     }
-    return this.state.stations.reduce((a, s) => a + this.stationCost(s), 0) + (this.state.extraSpent || 0);
+    return this.state.stations.reduce((a, s) => a + this.stationCost(s), 0) + (this.state.extraSpent || 0) + (this.state.city?(this.state.infrastructure?.links||[]).reduce((sum,l)=>sum+(l.type==='fiber'?(l.cost||0):0),0):0);
   }
 
   recompute({ keepTools = false } = {}) {
     const st = this.state;
     if (!st) return;
+    enforceBroadcastPowerLimits(st);
     if(st.city&&!st.broadcast)syncCellularSites(st.stations);
     if(st.broadcast||st.fullSandbox)for(const guest of st.stations){const host=st.stations.find(s=>s.id===guest.siteHostId);if(host){guest.x=host.x;guest.y=host.y;guest.mastH=host.mastH;}}
     if(st.city) {
@@ -11553,7 +11599,7 @@ class Game {
     try{
       const target=fiberDraftTarget(st),screen=target&&this.mapView.toScreen(target.x,target.y);
       if(screen&&Math.hypot(px-screen.x,py-screen.y)<=12){
-        finishFiberDraft(st);this.recompute();this.renderToolbar();
+        finishFiberDraft(st,this.terrain);this.recompute();this.renderToolbar();
         if(st.missionId!=='m2')this.say('Оптика проложена! Кабель соединяет выбранные узлы. Доступность сети зависит от пути к ядру, питания и исправности линий.');
         if(st.missionId==='m2')this.say('Оптика подключена! БС передаёт данные к узлу связи по нарисованному кабелю. Теперь добейтесь покрытия школы и ФАПа, качества и бюджета.');return;
       }
@@ -11976,7 +12022,7 @@ class Game {
           <label>Прокладка<select data-map-fiber-deployment><option value="overhead">Воздушная</option><option value="underground">Подземная</option></select></label>
           <button class="tool-btn accent" type="submit" ${fiberEndpoints.length<2?'disabled':''}>Начать трассу</button>
           <button class="tool-btn" type="button" data-map-fiber-close>Закрыть</button>
-          <small>${fiberEndpoints.length<2?'Сначала поставьте станцию на карте.':'2 · Клики по карте — изгибы. 3 · Нажмите на подсвеченный конечный узел — кабель подключён.'}</small>
+          <small>${fiberEndpoints.length<2?'Сначала поставьте станцию на карте.':'2 · Клики по карте — изгибы. До 20 км суши за линию; море без лимита, тариф ×5. 3 · Нажмите на подсвеченный конечный узел — кабель подключён.'}</small>
         </form>`:''}
         ${st.infraDraft?`<div class="tool-group fiber-draft-tools" role="group" aria-label="Прокладка оптики"><span>Оптика · ${escapeHtml(fiberEndpoints.find(n=>n.id===st.infraDraft.from)?.name||st.infraDraft.from)} → ${escapeHtml(fiberDraftTarget(st)?.name||st.infraDraft.to)} · ${routeStats(st.infraDraft.points).km.toFixed(2)} км · ${st.infraDraft.points.length} точек</span><small>Клик — изгиб · конечный узел — подключить · Esc — отмена</small><button class="tool-btn accent active" data-fiber-finish ${st.missionId==='m2'&&st.infraDraft.points.length<2?'disabled':''}>✓ Завершить оптику</button><button class="tool-btn" data-fiber-undo ${st.infraDraft.points.length<2?'disabled':''}>↶ Убрать точку</button><button class="tool-btn" data-fiber-cancel>✕ Отменить</button></div>`:''}
         <div class="tool-group" aria-label="Масштаб карты" title="Колесо мыши или жест двумя пальцами — масштаб; перетаскивание — перемещение">
@@ -12003,7 +12049,7 @@ class Game {
       box.querySelector('[data-map-fiber]')?.addEventListener('click',()=>{st.fiberPicker=!st.fiberPicker;this.renderToolbar();if(st.fiberPicker)this.say('Оптика: выберите начальный и конечный узлы прямо над картой, затем нажмите «Начать трассу».');});
       box.querySelector('[data-map-fiber-close]')?.addEventListener('click',()=>{st.fiberPicker=false;this.renderToolbar();});
       box.querySelector('[data-fiber-picker]')?.addEventListener('submit',e=>{e.preventDefault();this.startMapFiber(box.querySelector('[data-map-fiber-from]').value,box.querySelector('[data-map-fiber-to]').value,box.querySelector('[data-map-fiber-deployment]').value);});
-      box.querySelector('[data-fiber-finish]')?.addEventListener('click',()=>{try{finishFiberDraft(st);this.recompute();this.renderToolbar();this.say('Оптика проложена! Выбранные узлы соединены кабелем.');}catch(error){toast(escapeHtml(error.message),'warn');}});
+      box.querySelector('[data-fiber-finish]')?.addEventListener('click',()=>{try{finishFiberDraft(st,this.terrain);this.recompute();this.renderToolbar();this.say('Оптика проложена! Выбранные узлы соединены кабелем.');}catch(error){toast(escapeHtml(error.message),'warn');}});
       box.querySelector('[data-fiber-undo]')?.addEventListener('click',()=>{undoFiberPoint(st);this.renderToolbar();if(st.missionId==='m2')this.renderTools();});
       box.querySelector('[data-fiber-cancel]')?.addEventListener('click',()=>{st.infraDraft=null;this.renderToolbar();if(st.missionId==='m2')this.renderTools();this.say('Прокладка оптики отменена.');});
       box.querySelector('[data-infrastructure]')?.addEventListener('click',()=>openInfrastructure(this));

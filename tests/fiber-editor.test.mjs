@@ -43,8 +43,8 @@ test('fiber editor exposes map controls and shares completion with the infrastru
  const ui=readFileSync(new URL('../src/infrastructure-ui.js',import.meta.url),'utf8');
  for(const control of ['data-fiber-finish','data-fiber-undo','data-fiber-cancel'])assert.ok(game.includes(control));
  assert.ok(game.includes('appendFiberPoint(st,point)'));
- assert.ok(game.includes('finishFiberDraft(st)'));
- assert.ok(ui.includes('finishFiberDraft(st)'));
+ assert.ok(game.includes('finishFiberDraft(st,this.terrain)'));
+ assert.ok(ui.includes('finishFiberDraft(st,game.terrain)'));
  const map=readFileSync(new URL('../src/mapview.js',import.meta.url),'utf8');
  assert.ok(map.includes('this.fiberGeometry'));
  assert.ok(map.includes('До узла · всего ≈'));

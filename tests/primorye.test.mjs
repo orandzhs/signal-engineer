@@ -5,7 +5,7 @@ import { MapView, regionalHeatColor } from '../src/mapview.js';
 import { sectorGain } from '../src/terrain.js';
 
 const terrain = new CityTerrain();
-const site = () => ({ id: 'a', ...cityCoord(131.91, 43.13), mastH: 30, formatId: 'umts2100', azimuth: 0 });
+const site = () => ({ id: 'a', ...cityCoord(131.91, 43.13), mastH: 30, formatId: 'umts2100', powerDbm:49, azimuth: 0 });
 const altitude = (lon, lat) => {
   const { x, y } = cityCoord(lon, lat);
   return terrain.height(x, y);

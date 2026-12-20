@@ -43,7 +43,10 @@ export function appendFiberPoint(st,point){
  if(d.points.length&&Math.hypot(point.x-d.points.at(-1).x,point.y-d.points.at(-1).y)<.005)return false;
  d.points.push({x:point.x,y:point.y});return true;
 }
-export function finishFiberDraft(st){
+export const FIBER_LAND_LIMIT_KM=20;
+// Illustrative construction costs in dollars, not commercial quotations.
+export function fiberConstructionCost(stats){return Math.round(stats.landKm*1000+stats.waterKm*5000);}
+export function finishFiberDraft(st,terrain){
  const d=st.infraDraft;if(!d)throw Error('Нет проекта оптики');
  const end=fiberDraftTarget(st);if(!end)throw Error('Конечный узел удалён');
  if(!fiberNodes(st).some(n=>n.id===d.from))throw Error('Начальный узел удалён');
@@ -51,7 +54,9 @@ export function finishFiberDraft(st){
  const points=[...d.points];
  if(!points.length||Math.hypot(points.at(-1).x-end.x,points.at(-1).y-end.y)>.001)points.push({x:end.x,y:end.y});
  if(points.length<2||routeStats(points).km<.001)throw Error('Выберите разные площадки для соединения');
- const link={...d,type:'fiber',points};
+ const stats=fiberRouteStats(points,terrain);
+ if(st.city&&stats.landKm>FIBER_LAND_LIMIT_KM+1e-6)throw Error(`За одну прокладку допускается до 20 км по суше (сейчас ${stats.landKm.toFixed(2)} км). Разбейте линию на соединения через промежуточные узлы. Морской участок в лимит не входит.`);
+ const link={...d,type:'fiber',points,...(st.city?{landKm:stats.landKm,waterKm:stats.waterKm,cost:fiberConstructionCost(stats)}:{})};
  const i=initInfrastructure(st);i.links=i.links.filter(l=>l.id!==link.id);i.links.push(link);
  if(!st.city){const target=st.stations.find(s=>s.id===d.to);target.trainingFiberPath=points;target.forceType='fiber';}
  st.infraDraft=null;return link;

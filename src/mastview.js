@@ -106,7 +106,7 @@ export class MastView {
     const remBase = {x:rem.x,y:mastRidgeY(w,h,rem.x)+2};
     if(!workshop){
     drawRemoteCellTower(ctx,rem,remBase,placed.has('backhaul')?accent:'#89939e');
-    drawTag(ctx, rem.x, rem.y + 24, 'Опорный узел · соседняя сопка', '#bec5ce');
+    drawTag(ctx, rem.x, remBase.y + 20, 'Опорный узел · соседняя сопка', '#bec5ce');
     }
 
     // RRL beam when backhaul placed & wired
@@ -387,7 +387,7 @@ export class MastView {
 // Distant cellular site: keep the dish/beam anchor and the ridge footing fixed.
 export function drawRemoteCellTower(ctx, dish, base, accent){
   ctx.save();
-  const height=Math.max(12,base.y-dish.y),tipY=dish.y-Math.min(25,height*.18);
+  const height=Math.max(12,base.y-dish.y),tipY=dish.y-Math.max(34,Math.min(42,height*.22));
   const halfWidth=clamp(height*.075,7,16),topHalf=2.5;
   const at=t=>({y:lerp(base.y,tipY,t),half:lerp(halfWidth,topHalf,t)});
   ctx.strokeStyle='#8d969f';ctx.lineWidth=1.4;
@@ -402,7 +402,7 @@ export function drawRemoteCellTower(ctx, dish, base, accent){
     ctx.moveTo(base.x-a.half,a.y);ctx.lineTo(base.x+a.half,a.y);ctx.stroke();
   }
   // Crossarm and three slim panel radomes distinguish this from a relay pole.
-  const panelY=tipY+5,panelH=clamp(height*.12,10,23),span=halfWidth+5;
+  const panelY=tipY+5,panelH=clamp(height*.10,10,20),span=halfWidth+5;
   ctx.strokeStyle='#b0bac4';ctx.lineWidth=1.4;
   ctx.beginPath();ctx.moveTo(base.x-span,panelY+panelH*.65);ctx.lineTo(base.x+span,panelY+panelH*.65);ctx.stroke();
   for(const offset of [-span,0,span]){
