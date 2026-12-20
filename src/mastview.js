@@ -28,9 +28,11 @@ export class MastView {
     return { x: nx * w, y: top + ny * (h - top - bot) };
   }
 
-  pick(px, py, w, h, placed = null) {
+  pick(px, py, w, h, placed = null, equipment = null) {
     const top = 34, bot = 14;
-    const nx = px / w, ny = (py - top) / (h - top - bot);
+    const nx = px / w;
+    let ny = (py - top) / (h - top - bot);
+    if(equipment&&nx>=.33&&nx<.60)ny=.84-(.84-ny)/(equipment.mastH/40);
     for (const st of BUILD_STEPS) {
       if(placed?.has(st.id))continue;
       const s = st.slot;
@@ -46,7 +48,9 @@ export class MastView {
     const placed = m.placed;
     const cables = m.cables;
     const accent = state.accent || '#fe8019';
-    const P = (nx, ny) => this.toPx(w, h, nx, ny);
+    const equipment=state.workshop?{mastH:30,powerDbm:46,tilt:5,cooling:'passive',...state.workshopEquipment}:null;
+    const towerScale=equipment?equipment.mastH/40:1;
+    const P = (nx, ny) => this.toPx(w, h, nx, equipment&&nx>=.33&&nx<.60?.84-(.84-ny)*towerScale:ny);
     const top = 34, bot = 14;
     const gh = P(0, 0.84).y,workshop=!!state.workshop;
 
@@ -71,7 +75,7 @@ export class MastView {
     // Blueprint grid + height ruler (0..40 m)
     ctx.strokeStyle = 'rgba(105,112,123,0.132)'; ctx.lineWidth = 1;
     const y40 = P(0, 0.08).y;
-    const rulerMax=workshop?(state.workshopEquipment?.mastH||30):40;
+    const rulerMax=40;
     for (let mtr = 0; mtr <= rulerMax; mtr += 5) {
       const y = lerp(gh, y40, mtr / rulerMax);
       ctx.beginPath(); ctx.moveTo(38, y); ctx.lineTo(w - 12, y); ctx.stroke();
@@ -164,7 +168,7 @@ export class MastView {
       ctx.setLineDash([]);
     } else {
       ctx.strokeStyle = '#bbc2cb'; ctx.lineWidth = 1.6;
-      const segs = 11;
+      const segs = equipment?Math.round(equipment.mastH/3):11;
       const leftAt = k => lerp(baseL.x, topP.x - 3, k), rightAt = k => lerp(baseR.x, topP.x + 3, k);
       const yAt = k => lerp(baseL.y, topP.y, k);
       ctx.beginPath(); ctx.moveTo(baseL.x, baseL.y); ctx.lineTo(topP.x - 3, topP.y);
@@ -226,10 +230,13 @@ export class MastView {
       const a = ants[i];
       if (placed.has('panels')) {
         const p = P(a.ax, a.ay);
-        const aw = Math.max(7, w * 0.018), ah = (h - top - bot) * 0.165;
+        const aw = Math.max(7, w * 0.018), ah = (h - top - bot) * 0.165*towerScale;
+        // Mechanical downtilt pivots each panel about its mounting centre.
+        ctx.save();ctx.translate(p.x,p.y+ah/2);ctx.rotate((equipment?.tilt||0)*Math.PI/180*(i===0?-1:1));ctx.translate(-p.x,-p.y-ah/2);
         ctx.fillStyle = accent; ctx.strokeStyle = '#bec5ce'; ctx.lineWidth = 1;
         ctx.beginPath(); ctx.roundRect(p.x - aw / 2, p.y, aw, ah, 2); ctx.fill(); ctx.stroke();
         ctx.fillStyle = '#bdc4cd'; ctx.fillRect(p.x - aw / 2, p.y + ah * 0.32, aw, 2); ctx.fillRect(p.x - aw / 2, p.y + ah * 0.72, aw, 2);
+        ctx.restore();
         const mastX = P(0.49, a.ay + 0.08).x;
         ctx.strokeStyle = '#939aa3'; ctx.beginPath(); ctx.moveTo(p.x, p.y + ah * 0.5); ctx.lineTo(mastX, p.y + ah * 0.5); ctx.stroke();
         if (m.powerOn) {
@@ -243,9 +250,15 @@ export class MastView {
       }
       if (placed.has('rrh')) {
         const r = P(a.rx, a.ry);
-        const rw = Math.max(9, w * 0.024), rh = (h - top - bot) * 0.075;
+        const powerScale=equipment?({43:.78,46:1,49:1.27}[equipment.powerDbm]):1;
+        const rw = Math.max(9, w * 0.024)*powerScale, rh = (h - top - bot) * 0.075*powerScale;
         ctx.fillStyle = '#9aa1aa'; ctx.strokeStyle = '#dde1e6';
         ctx.beginPath(); ctx.roundRect(r.x - rw / 2, r.y, rw, rh, 2); ctx.fill(); ctx.stroke();
+        if(equipment){
+          ctx.strokeStyle='#68717d';ctx.lineWidth=1;
+          const fins={43:3,46:5,49:8}[equipment.powerDbm];
+          for(let k=1;k<=fins;k++){const x=r.x-rw/2+rw*k/(fins+1);ctx.beginPath();ctx.moveTo(x,r.y+5);ctx.lineTo(x,r.y+rh-4);ctx.stroke();}
+        }
         ctx.fillStyle = cables.has('rf') ? '#55b493' : '#d0a95c';
         ctx.fillRect(r.x + rw / 2 - 3, r.y + 3, 2, 2);
         if (cables.has('rf') && placed.has('panels')) {
@@ -257,11 +270,11 @@ export class MastView {
 
     if (placed.has('panels')) {
       const p = P(0.355, 0.12);
-      drawTag(ctx, p.x + 6, p.y, 'Панельные антенны ×3', accent);
+      drawTag(ctx, p.x + 6, p.y, equipment?`Панели ×3 · наклон ${equipment.tilt}°`:'Панельные антенны ×3', accent);
     }
     if (placed.has('rrh')) {
       const p = P(0.35, 0.40);
-      drawTag(ctx, p.x + 12, p.y + 6, 'Приёмопередатчики RRH', '#dde1e6');
+      drawTag(ctx, p.x + 12, p.y + 6, equipment?`RRH ×3 · ${{43:20,46:40,49:80}[equipment.powerDbm]} Вт`:'Приёмопередатчики RRH', '#dde1e6');
     }
     if (placed.has('backhaul')) {
       drawDish(ctx, dishPos.x, dishPos.y, 1, accent);
@@ -284,6 +297,20 @@ export class MastView {
       ctx.beginPath(); ctx.moveTo(c1.x, c0.y); ctx.lineTo(c1.x + cw * 0.42, c0.y + 5); ctx.lineTo(c1.x + cw * 0.42, c1.y - 3); ctx.lineTo(c1.x, c1.y); ctx.closePath(); ctx.fill(); ctx.stroke();
       ctx.strokeStyle = '#3e5f8f';
       for (let v = 0; v < 4; v++) { ctx.beginPath(); ctx.moveTo(c1.x + 4, c0.y + 12 + v * 4); ctx.lineTo(c1.x + cw * 0.32, c0.y + 15 + v * 4); ctx.stroke(); }
+
+      if(equipment?.cooling==='shade'){
+        // Ventilated double roof, with a visible air gap above the cabinet.
+        ctx.fillStyle='#abb2bb';ctx.strokeStyle='#d1d7df';
+        ctx.beginPath();ctx.moveTo(c0.x-9,c0.y-7);ctx.lineTo(c1.x+cw*.42+7,c0.y-7);ctx.lineTo(c1.x+cw*.42+12,c0.y-14);ctx.lineTo(c0.x-4,c0.y-14);ctx.closePath();ctx.fill();ctx.stroke();
+        ctx.beginPath();ctx.moveTo(c0.x+5,c0.y-7);ctx.lineTo(c0.x+5,c0.y);ctx.moveTo(c1.x-5,c0.y-7);ctx.lineTo(c1.x-5,c0.y);ctx.stroke();
+      }else if(equipment?.cooling==='active'){
+        const fx=c1.x+cw*.22,fy=c0.y+ch*.56,fr=Math.min(cw*.13,ch*.19);
+        ctx.fillStyle='#435366';ctx.strokeStyle='#b6c4d1';ctx.fillRect(fx-fr-4,fy-fr-5,fr*2+8,fr*2+10);ctx.strokeRect(fx-fr-4,fy-fr-5,fr*2+8,fr*2+10);
+        ctx.beginPath();ctx.arc(fx,fy,fr,0,Math.PI*2);ctx.stroke();
+        for(let k=0;k<4;k++){const a=k*Math.PI/2;ctx.beginPath();ctx.moveTo(fx,fy);ctx.lineTo(fx+Math.cos(a)*fr,fy+Math.sin(a)*fr);ctx.stroke();}
+        ctx.fillStyle='#55b493';ctx.fillRect(fx-2,fy+fr+2,4,2);
+      }
+      if(equipment)drawTag(ctx,c0.x+cw*.65,c0.y-22,{passive:'Пассивные жалюзи',shade:'Солнцезащитный кожух',active:'Активное охлаждение'}[equipment.cooling],'#c9dcf5');
 
       // IDU shelf
       if (placed.has('backhaul')) {

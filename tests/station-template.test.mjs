@@ -16,7 +16,7 @@ test('template requires all six parts, ordered internal connections and explicit
  assert.equal(stationTemplateReady(approveStationTemplate(d)),true);
 });
 test('one approved template is reusable for new cellular sites, without gating broadcast or the first lesson',()=>{
- const state={missionId:'sandbox'};
+ const state={missionId:'sandbox',city:true};
  for(const format of ['gsm900','lte1800','nmt450','nr3500'])assert.equal(needsStationTemplate(state,format),true);
  for(const format of ['bc-fm','bc-tv-pal','wifi2400'])assert.equal(needsStationTemplate(state,format),false);
  assert.equal(needsStationTemplate({missionId:'m1'},'lte1800'),false);
@@ -46,4 +46,19 @@ test('approved templates and unfinished drafts survive session saves without coo
  assert.equal('x' in template,false);assert.equal('y' in template,false);
  const ui=readFileSync(new URL('../src/station-workshop.js',import.meta.url),'utf8');
  assert.ok(ui.includes('station-template-diagram'));assert.ok(ui.includes('MastView'));assert.ok(ui.includes('workshop:true'));assert.ok(!ui.includes('terrain.js'));
+});
+test('training missions never demand the regional station template',()=>{
+ for(const missionId of ['m1','m2','m3','sandbox']){
+  for(const format of ['gsm900','lte1800','nr3500'])assert.equal(needsStationTemplate({missionId,city:false},format),false);
+ }
+ const ui=readFileSync(new URL('../src/station-workshop.js',import.meta.url),'utf8');
+ assert.ok(!ui.includes('template-connections'));
+ assert.ok(!ui.includes('data-template-cable'));
+ assert.ok(ui.includes("id==='cable'&&allParts&&next"));
+});
+test('training begins with hands-on station assembly before propagation theory',async()=>{
+ const {TRAINING_MENU}=await import('../src/training.js');
+ const lessons=TRAINING_MENU.sections.flatMap(s=>s.lessons);
+ assert.equal(lessons[0].id,'bs');assert.equal(lessons[0].practice.mission,'m1');
+ assert.equal(lessons[1].id,'wave');assert.equal(new Set(lessons.map(l=>l.id)).size,8);
 });

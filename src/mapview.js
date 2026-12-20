@@ -24,15 +24,15 @@ export function regionalHeatColor(g, mode) {
     const level=g.rsrp-g.link.minRsrp;
     const metric=mode==='quality'?Math.min(level,g.sinr-(g.broadcast?.digital?formatFor({formatId:g.link.formatId}).threshold:0)):level;
     if(metric< -25)return null;
-    if(metric< -5)return [115,145,195,Math.round(18+(metric+25)*1.8)];
+    if(metric< -5)return [115,145,195,Math.round((18+(metric+25)*1.8)*clamp((metric+25)/10,0,1))];
     if(metric<0)return [220,130,80,70];
     if(metric<10)return [225,185,95,95];
     return [110,215,165,Math.round(Math.min(155,110+metric))];
   }
-  if (!g || g.rsrp < g.link.minRsrp - 5) return null;
+  if (!g?.link || g.rsrp < g.link.minRsrp - 5) return null;
   const metric = mode === 'quality' ? g.sinr : g.rsrp - g.link.minRsrp;
   const value = clamp((metric + 5) / (mode === 'quality' ? 25 : 30), 0, 1);
-  return [Math.round(230 - value * 125), Math.round(130 + value * 85), Math.round(80 + value * 90), Math.round(65 + value * 70)];
+  return [Math.round(230 - value * 125), Math.round(130 + value * 85), Math.round(80 + value * 90), Math.round((65 + value * 70)*clamp((g.rsrp-g.link.minRsrp+5)/10,0,1))];
 }
 
 const SCALE = 7; // offscreen px per 50 m cell -> 840 x 630
@@ -227,7 +227,7 @@ export class MapView {
       this.cityBaseKey = key;
     }
     ctx.drawImage(this.cityBase, 0, 0, w, h);
-    if (!detail && state.evalRes?.stations.length) this._drawCityHeat(ctx, state.mapEval||state.evalRes, state.overlay);
+    if (state.evalRes?.stations.length) this._drawCityHeat(ctx, state.mapEval||state.evalRes, state.overlay);
     ctx.save();
     const regionLabels=[['КИТАЙ',130.2,45.6],['КНДР',130.1,42.05],['ХАБАРОВСКИЙ КРАЙ',136,48.7],['САХАЛИН',142.45,47],['ПРИМОРСКИЙ КРАЙ',135.9,46.1]];
     if(this.zoom<.12)for(const [name,lon,lat] of regionLabels){
@@ -283,8 +283,8 @@ export class MapView {
       this.cityHeat = document.createElement('canvas');
       this.cityHeat.width = CITY_NX; this.cityHeat.height = CITY_NY;
     }
-    if (this.cityHeatKey !== `${ev.stamp}:${overlay}`) {
-      this.cityHeatKey = `${ev.stamp}:${overlay}`;
+    if (this.cityHeatKey !== `${ev.revision??ev.stamp}:${overlay}`) {
+      this.cityHeatKey = `${ev.revision??ev.stamp}:${overlay}`;
       const hc = this.cityHeat.getContext('2d'), img = hc.createImageData(CITY_NX, CITY_NY);
       for (const i of ev.indices) {
         const col = regionalHeatColor(ev.grid[i], overlay);
@@ -297,8 +297,8 @@ export class MapView {
     ctx.imageSmoothingEnabled = true;
     if(ev.contextGrid){
       if(!this.contextHeat)this.contextHeat=document.createElement('canvas');
-      if(this.contextHeatKey!==`${ev.stamp}:${overlay}`){
-        this.contextHeatKey=`${ev.stamp}:${overlay}`;
+      if(this.contextHeatKey!==`${ev.revision??ev.stamp}:${overlay}`){
+        this.contextHeatKey=`${ev.revision??ev.stamp}:${overlay}`;
         this.contextHeat.width=CONTEXT_RF.nx;this.contextHeat.height=CONTEXT_RF.ny;
         const cc=this.contextHeat.getContext('2d'),im=cc.createImageData(CONTEXT_RF.nx,CONTEXT_RF.ny);
         for(const idx of ev.contextIndices){const col=regionalHeatColor(ev.contextGrid[idx],overlay);if(col)im.data.set(col,idx*4);}
@@ -330,7 +330,7 @@ export class MapView {
         let r = 0, gg = 0, b = 0, a = 0;
         const gMin = g.link && g.link.minRsrp != null ? g.link.minRsrp : -108;
         if (mode === 'quality') {
-          if (g.rsrp < gMin - 4) { r = 150; gg = 160; b = 170; a = 22; }
+          if (g.rsrp < gMin - 4) { r = 150; gg = 160; b = 170; a = 0; }
           else if (g.sinr >= 12) { r = 150; gg = 208; b = 180; a = 104; }
           else if (g.sinr >= 3) { r = 125; gg = 180; b = 156; a = 90; }
           else if (g.sinr >= -3) { r = 205; gg = 168; b = 95; a = 90; }
@@ -340,7 +340,8 @@ export class MapView {
         else if (g.rsrp >= -102 && g.sinr >= -3) { r = 140; gg = 185; b = 165; a = 84; }
         else if (g.rsrp >= gMin && g.sinr >= -3) { r = 205; gg = 168; b = 95; a = 78; }
         else if (g.rsrp >= gMin - 5) { r = 175; gg = 145; b = 85; a = 48; }
-        else { r = 140; gg = 150; b = 160; a = 22; }
+        else { r = 140; gg = 150; b = 160; a = 0; }
+        a*=clamp((g.rsrp-gMin+5)/8,0,1);
         img.data[idx * 4] = r; img.data[idx * 4 + 1] = gg; img.data[idx * 4 + 2] = b; img.data[idx * 4 + 3] = a;
       }
     }

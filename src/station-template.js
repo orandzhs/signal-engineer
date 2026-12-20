@@ -27,7 +27,7 @@ export function templateComplete(template){
  return template?.version===1&&TEMPLATE_PARTS.every(p=>Array.isArray(template.parts)&&template.parts.includes(p.id))&&TEMPLATE_CABLES.every(p=>Array.isArray(template.cables)&&template.cables.includes(p.id))&&Object.keys(defaults).every(k=>TEMPLATE_OPTIONS[k].includes(template.equipment?.[k]));
 }
 export function stationTemplateReady(template){return template?.approved===true&&templateComplete(template);}
-export function needsStationTemplate(state,formatId){return state.missionId!=='m1'&&isCellularFormat(formatId)&&!stationTemplateReady(state.stationTemplate);}
+export function needsStationTemplate(state,formatId){return !!state.city&&isCellularFormat(formatId)&&!stationTemplateReady(state.stationTemplate);}
 export function addTemplatePart(draft,id){
  if(!TEMPLATE_PARTS.some(p=>p.id===id))throw Error('Неизвестный узел');
  if(!draft.parts.includes(id))draft.parts.push(id);draft.approved=false;

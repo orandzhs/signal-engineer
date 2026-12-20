@@ -347,21 +347,35 @@ export class CityTerrain {
       // Broadcasting: a coarse outer halo reveals weak reception beyond the
       // old local circle, without tracing every distant 250 m cell separately.
       if(fmt.broadcast) {
-        const stride=8; // 2 km sampling over the entire available map
-        const left=0,right=CITY_NX-1,top=0,bottom=CITY_NY-1;
-        for(let j=top;j<=bottom;j+=stride)for(let i=left;i<=right;i+=stride) {
-          const targets=[];
-          for(let dy=0;dy<stride&&j+dy<=bottom;dy++)for(let dx=0;dx<stride&&i+dx<=right;dx++) {
-            const idx=(j+dy)*CITY_NX+i+dx;
-            if(!this.cityCells[idx])continue;
-            const x=CITY_BOUNDS.minX+(i+dx+.5)*CITY_STEP,y=CITY_BOUNDS.minY+(j+dy+.5)*CITY_STEP;
-            if((x-s.x)**2+(y-s.y)**2>radius**2)targets.push(idx);
+        // The land mask and 2 km block membership are station-independent.
+        // Build them once, not by scanning 8 million cells per transmitter.
+        if(!this.broadcastBlocks){
+          this.broadcastBlocks=[];
+          const stride=8;
+          for(let j=0;j<CITY_NY;j+=stride)for(let i=0;i<CITY_NX;i+=stride){
+            const targets=[];
+            for(let dy=0;dy<stride&&j+dy<CITY_NY;dy++)for(let dx=0;dx<stride&&i+dx<CITY_NX;dx++){
+              const idx=(j+dy)*CITY_NX+i+dx;
+              if(this.cityCells[idx])targets.push(idx);
+            }
+            if(targets.length)this.broadcastBlocks.push(Uint32Array.from(targets));
+          }
+        }
+        for(const block of this.broadcastBlocks){
+          // Only blocks crossing the small high-resolution disk need filtering.
+          const first=block[0],bx=CITY_BOUNDS.minX+(first%CITY_NX+.5)*CITY_STEP,by=CITY_BOUNDS.minY+(Math.floor(first/CITY_NX)+.5)*CITY_STEP;
+          let targets=block;
+          if(Math.abs(bx-s.x)<radius+2&&Math.abs(by-s.y)<radius+2){
+            targets=block.filter(idx=>{
+              const x=CITY_BOUNDS.minX+(idx%CITY_NX+.5)*CITY_STEP,y=CITY_BOUNDS.minY+(Math.floor(idx/CITY_NX)+.5)*CITY_STEP;
+              return (x-s.x)**2+(y-s.y)**2>radius**2;
+            });
           }
           if(!targets.length)continue;
           const idx=targets[Math.floor(targets.length/2)];
           const x=CITY_BOUNDS.minX+(idx%CITY_NX+.5)*CITY_STEP,y=CITY_BOUNDS.minY+(Math.floor(idx/CITY_NX)+.5)*CITY_STEP;
           const link=this.linkAt(s,{x,y},env,{...options,coarse:true});
-          if(link && (fmt.longwave&&fmt.freqMHz>=3||link.level+26>=fmt.minRsrp-25))for(const idx of targets)cells.push({idx,link});
+          if(link&&(fmt.longwave&&fmt.freqMHz>=3||link.level+26>=fmt.minRsrp-25))for(const idx of targets)cells.push({idx,link});
         }
       }
       const contextCells=[];
@@ -374,7 +388,7 @@ export class CityTerrain {
         const link=this.linkAt(s,{x,y},env,{...options,coarse:true});
         if(link)contextCells.push({idx:j*CONTEXT_RF.nx+i,link});
       }
-      field = { key, cells, contextCells, azimuth: s.azimuth, weather: weatherSignature(env) };
+      field = { key, station:s, cells, contextCells, azimuth: s.azimuth, weather: weatherSignature(env) };
       this.fields.set(s, field);
     }
     return field;
@@ -406,33 +420,59 @@ export class CityTerrain {
       this.network = { fields, paths, indices,contextPaths,contextIndices };
     }
     const { paths, indices } = this.network;
-    const changed = [];
-    fields.forEach((field, i) => {
-      const { azimuth } = stations.find(s=>this.fields.get(s)===field);
-      if (field.azimuth === azimuth && field.weather === weatherSignature(env)) return;
-      for (const c of [...field.cells,...field.contextCells]) c.link = receive(c.link, azimuth, env);
-      field.azimuth = azimuth;
-      field.weather = weatherSignature(env);
-      changed.push(field);
-    });
-    const partial = sameSites && changed.length === 1;
-    const grid = partial ? {...prev.grid} : Object.create(null);
-    let covered = partial ? prev.covered : 0, quality = partial ? prev.quality : 0;
-    const affected = partial ? changed[0].cells.map(c => c.idx) : indices;
-    for (const idx of affected) {
-      if (this.cityCells[idx]&&grid[idx]?.status === 'good') covered--;
-      if (this.cityCells[idx]&&grid[idx]?.quality) quality--;
-      const r = reception(paths[idx].map(c => c.link));
-      grid[idx] = r;
-      if (this.cityCells[idx]&&r.status === 'good') covered++;
-      if (this.cityCells[idx]&&r.quality) quality++;
+    const changed = [], signature=weatherSignature(env);
+    for(const field of fields){
+      const azimuth=field.station.azimuth;
+      if(field.azimuth===azimuth&&field.weather===signature)continue;
+      // A broadcast halo deliberately shares one path across a 2 km block.
+      // Preserve that sharing when weather/azimuth changes instead of creating
+      // and recalculating up to 64 identical receiver objects per block.
+      const updated=new Map();
+      const update=c=>{
+        let link=updated.get(c.link);
+        if(!link){link=receive(c.link,azimuth,env);updated.set(c.link,link);}
+        c.link=link;
+      };
+      field.cells.forEach(update);field.contextCells.forEach(update);
+      field.azimuth=azimuth;field.weather=signature;changed.push(field);
     }
-    Object.assign(this.network, { grid, covered, quality });
-    const contextGrid=Object.create(null);
-    for(const idx of this.network.contextIndices)contextGrid[idx]=reception(this.network.contextPaths[idx].map(c=>c.link));
+    // Repeated UI recomputes must not rebuild an unchanged reception grid.
+    // A trie also shares reception results for identical coarse-path tuples,
+    // including overlapping transmitters; interference is still calculated.
+    const memo=new Map();let memoNodes=0;
+    const cellReception=cells=>{
+      let node=memo;
+      for(const c of cells){
+        let child=node.get(c.link);
+        if(!child){
+          if(memoNodes>=100000)return reception(cells.map(c=>c.link));
+          child=new Map();node.set(c.link,child);memoNodes++;
+        }
+        node=child;
+      }
+      if(!node.result)node.result=reception(cells.map(c=>c.link));
+      return node.result;
+    };
+    const unchanged=sameSites&&changed.length===0;
+    const partial=sameSites&&changed.length===1;
+    const grid=unchanged?prev.grid:partial?Object.assign(Object.create(null),prev.grid):Object.create(null);
+    let covered=unchanged||partial?prev.covered:0,quality=unchanged||partial?prev.quality:0;
+    const affected=unchanged?[]:partial?changed[0].cells.map(c=>c.idx):indices;
+    for(const idx of affected){
+      if(this.cityCells[idx]&&grid[idx]?.status==='good')covered--;
+      if(this.cityCells[idx]&&grid[idx]?.quality)quality--;
+      const r=cellReception(paths[idx]);grid[idx]=r;
+      if(this.cityCells[idx]&&r.status==='good')covered++;
+      if(this.cityCells[idx]&&r.quality)quality++;
+    }
+    const contextGrid=unchanged?prev.contextGrid:partial?Object.assign(Object.create(null),prev.contextGrid):Object.create(null);
+    const contextAffected=unchanged?[]:partial?changed[0].contextCells.map(c=>c.idx):this.network.contextIndices;
+    for(const idx of contextAffected)contextGrid[idx]=cellReception(this.network.contextPaths[idx]);
+    Object.assign(this.network,{grid,covered,quality,contextGrid});
+    if(!unchanged)this.coverageRevision=(this.coverageRevision||0)+1;
     const pct = n => Math.round(10000 * n / this.landCount) / 100;
     return {
-      stations, clusters: [], grid, indices, contextGrid,contextIndices:this.network.contextIndices, covPct: pct(covered), qualPct: pct(quality),
+      revision:this.coverageRevision, stations, clusters: [], grid, indices, contextGrid,contextIndices:this.network.contextIndices, covPct: pct(covered), qualPct: pct(quality),
       coveredKm2: covered * CITY_STEP ** 2, capOk: true, totalPop: 0, onlinePop: 0, demandMbps: 0, capacityMbps: 0,
     };
   }

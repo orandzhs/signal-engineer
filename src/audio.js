@@ -8,7 +8,7 @@ import { SIGNAL_AUDIO_PROFILES, synthesizeSignature } from './signal-audio.js';
 // Everything is synthesized locally (no audio files); receiver audio ALWAYS starts muted.
 import { clamp } from './utils.js';
 
-export function rxProfileOf(sig, powerDbm = -110, squelch = -99) {
+export function rxProfileOf(sig, powerDbm = -110, squelch = -128) {
   if (!sig || powerDbm <= squelch) return 'noise';
   if (sig.kind === 'rogue') return 'rogue';
   if (sig.audioKind) return sig.audioKind;
@@ -22,6 +22,9 @@ export function rxProfileOf(sig, powerDbm = -110, squelch = -99) {
   if (f < 900) return 'damps';
   return 'lte';
 }
+
+// Audible monitor AGC, not a claim that the digital payload can be decoded.
+export function weakSignalGain(powerDbm){return clamp((powerDbm+128)/18,0,1);}
 
 export class RadioAudio {
   constructor() {
@@ -225,7 +228,7 @@ export class RadioAudio {
     } else this.signatureGain.gain.setTargetAtTime(level,this.ctx.currentTime,.05);
   }
 
-  update({ powerDbm = -110, snrDb = 0, squelch = -99, offTuneHz = 0, jammed = false, paused = false, signal = null, noiseDbm = -105, receiverBandwidthHz = 20e6 } = {}) {
+  update({ powerDbm = -110, snrDb = 0, squelch = -128, offTuneHz = 0, jammed = false, paused = false, signal = null, noiseDbm = -105, receiverBandwidthHz = 20e6 } = {}) {
     const prof = rxProfileOf(signal, powerDbm, squelch);
     this.lastProfile = prof;
     if (!this.ctx) return;
@@ -248,9 +251,9 @@ export class RadioAudio {
     const skirtHz = narrow ? 750e3 : Math.max(2.5e6, bwHz * 0.35);
     const tune = open ? (off <= coreHz ? 1 : clamp(1 - (off - coreHz) / skirtHz, 0.12, 1)) : 0;
     const het = open && off > coreHz * 0.7 && off < coreHz + skirtHz ? clamp(1 - Math.abs(off - coreHz) / skirtHz, 0, 1) * strong : 0;
-    const lvl = tune * (0.35 + 0.65 * strong);
+    const lvl = tune * (0.35 + 0.65 * strong)*weakSignalGain(powerDbm);
     const hasSignature=SIGNAL_AUDIO_PROFILES.includes(prof);
-    this._signature(prof,hasSignature&&open?.16*lvl*(.25+.75*snrN):0);
+    this._signature(prof,hasSignature&&open?.24*lvl*(.4+.6*snrN):0);
 
     let nf = 1000, nq = 0.8, ng = 0.014 + (noiseDbm + 106) * 0.001;
     let tg = 0, tf = 520 + clamp(off / 6e6, 0, 1) * 900;
