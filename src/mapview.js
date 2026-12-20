@@ -49,12 +49,17 @@ export function drawDetailedCoast(ctx,view,detail){
   ctx.save();
   ctx.beginPath();ctx.rect(b.minX,b.minY,b.maxX-b.minX,b.maxY-b.minY);ctx.clip();
   ctx.fillStyle='#101c27';ctx.fillRect(b.minX,b.minY,b.maxX-b.minX,b.maxY-b.minY);
-  ctx.fillStyle='#424943';ctx.fill(view.cityCoastPath,'evenodd');
+  ctx.fillStyle='#343332';ctx.fill(view.cityCoastPath,'evenodd');
   ctx.save();ctx.clip(view.cityCoastPath,'evenodd');
+  // Match neighbouring-country shading outside the playable region rather
+  // than painting the entire rectangular extract as Primorye.
+  view.relief.drawContext(ctx,view,detail);
+  ctx.save();ctx.clip(view.cityLandPath,'evenodd');
+  ctx.fillStyle='#424943';ctx.fill(view.cityLandPath,'evenodd');
   view.relief.drawContext(ctx,view,detail,true);
   view.relief.drawRegional(ctx,view,detail,true);
-  view.relief.draw(ctx,view,detail);ctx.restore();
-  ctx.strokeStyle='#718688';ctx.lineWidth=1/view.box.s;ctx.stroke(view.cityCoastPath);
+  view.relief.draw(ctx,view,detail);ctx.restore();ctx.restore();
+  ctx.strokeStyle='#718688';ctx.lineWidth=1/view.box.s;ctx.stroke(view.cityCoastOutline);
   ctx.restore();
 }
 
@@ -213,6 +218,16 @@ export class MapView {
     // Exact bounds of tools/pack-coast.py, not the administrative polygon.
     const nw=cityCoord(130.40,44.40),se=cityCoord(133.56,42.20);
     this.cityCoastBounds={minX:nw.x,minY:nw.y,maxX:se.x,maxY:se.y};
+    this.cityCoastOutline=new Path2D();
+    for(const ring of CITY_LAND.flat())for(let i=1;i<ring.length;i++){
+      const a=ring[i-1],b=ring[i];
+      // Clipped polygon edges are not coastlines. Never stroke extract bounds.
+      const clipped=(axis,value)=>Math.abs(a[axis]-value)<.000002&&Math.abs(b[axis]-value)<.000002;
+      if(clipped(0,130.40)||clipped(0,133.56)||clipped(1,42.20)||clipped(1,44.40))continue;
+      const p=cityCoord(...a),q=cityCoord(...b);
+      this.cityCoastOutline.moveTo(p.x,p.y);this.cityCoastOutline.lineTo(q.x,q.y);
+    }
+
     this.contextPaths=REGION_CONTEXT.filter(r=>r.id!=='Primorsky Krai').map(r=>({...r,path:pathFor(polygonsOf(r.geometry).flat(),true)}));
     this.cityRoadPath = pathFor([...CITY_ROADS, ...(this.extraStreets || [])]);
     this.regionRoadPath = pathFor([...REGION_ROADS,...(this.extraRegionRoads||[])]);
@@ -248,6 +263,11 @@ export class MapView {
       // Replace the coarse political shoreline inside the OSM extract. Clearing
       // first is essential: merely painting detailed land cannot reopen bays.
       drawDetailedCoast(bg,this,detail);
+      // Administrative borders belong above all terrain/coast replacement.
+      bg.strokeStyle='#a39179';bg.lineWidth=1/s;bg.setLineDash([5/s,4/s]);
+      for(const region of this.contextPaths)bg.stroke(region.path);
+      bg.setLineDash([]);
+
 
       bg.strokeStyle = 'rgba(11,18,21,.65)'; bg.lineWidth = 2.8 / s; bg.stroke(this.regionRoadPath);
       bg.strokeStyle = 'rgba(213,220,217,.72)'; bg.lineWidth = 1.1 / s; bg.stroke(this.regionRoadPath);
