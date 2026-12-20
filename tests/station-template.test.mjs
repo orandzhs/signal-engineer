@@ -45,5 +45,5 @@ test('approved templates and unfinished drafts survive session saves without coo
  const restored=restoreState(makeSnapshot(game));assert.deepEqual(restored.stationTemplate,template);assert.deepEqual(restored.stationTemplateDraft,draft);
  assert.equal('x' in template,false);assert.equal('y' in template,false);
  const ui=readFileSync(new URL('../src/station-workshop.js',import.meta.url),'utf8');
- assert.ok(ui.includes('station-template-diagram'));assert.ok(!ui.includes('MastView'));assert.ok(!ui.includes('terrain.js'));
+ assert.ok(ui.includes('station-template-diagram'));assert.ok(ui.includes('MastView'));assert.ok(ui.includes('workshop:true'));assert.ok(!ui.includes('terrain.js'));
 });

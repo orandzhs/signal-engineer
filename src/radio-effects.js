@@ -7,7 +7,19 @@ export function modulationOptions(id='') {
   return [];
 }
 export function multipath(path) {
+  // No invented specular sea-reflection gain when the direct path is beyond the horizon.
+  if(path.seaDiffractionDb>0)return {gainDb:0,delayUs:0,penaltyDb:0,strength:0};
   const water=Math.min(1,(path.waterKm||0)/Math.max(.05,path.dKm));
+  if(water>=.98&&Number.isFinite(path.txHeightM)&&Number.isFinite(path.rxHeightM)&&path.freqMHz>=30){
+    // Idealized calm-sea, direct + inverted specular ray. Excess path length,
+    // phase and delay follow the antenna heights and wavelength, not distance noise.
+    if(path.los===false||path.dKm>(path.radioHorizonKm||Infinity)*.5)return {gainDb:0,delayUs:0,penaltyDb:0,strength:0};
+    const d=path.dKm*1000,ht=Math.max(0,path.txHeightM),hr=Math.max(0,path.rxHeightM);
+    const extra=4*ht*hr/(Math.hypot(d,ht+hr)+Math.hypot(d,ht-hr));
+    const phase=2*Math.PI*extra*path.freqMHz/299.792458+Math.PI,strength=.43;
+    const gainDb=10*Math.log10(Math.max(.1,1+strength*strength+2*strength*Math.cos(phase)));
+    return {gainDb:Math.max(-7,Math.min(6,gainDb)),delayUs:extra/299.792458,penaltyDb:0,strength};
+  }
   const shadow=Math.min(1,(path.diffLoss||0)/40);
   const strength=Math.min(.65,.08+water*.35+shadow*.22);
   // Stable spatial phase: no flicker or new random outcomes after loading.

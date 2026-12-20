@@ -1,3 +1,4 @@
+import {earthBulge,seaDiffraction} from './earth-propagation.js';
 import {regionalElevation,regionalTile} from './region-elevation.js';
 import {contextElevation,hasContextElevation} from './context-elevation.js';
 import {CONTEXT_RF} from './context-rf.js';
@@ -238,7 +239,7 @@ export class CityTerrain {
   trace(ax, ay, ah, bx, by, bh, { freqMHz = 1800, pts, maxLoss = Infinity, coarse = false } = {}) {
     const dKm = Math.hypot(bx - ax, by - ay);
     // Detailed sampling where the native southern raster is available; the
-    // regional ETOPO source is far coarser, so 250 m ray steps suffice outside it.
+    // rest of the region uses 250 m ray steps; overview-only traces are coarser.
     const traceStep=coarse?4:inDetailedMap(ax,ay)&&inDetailedMap(bx,by)?DEM.step:.5;
     const n = Math.max(4, Math.min(coarse?48:Infinity,Math.ceil(dKm * 2 / traceStep)));
     const fScale = 17.32 * Math.sqrt(dKm / (freqMHz / 1000));
@@ -255,7 +256,7 @@ export class CityTerrain {
         : this.isWater(x,y);
       if (water) waterSamples++;
       const h = water ? 0 : this.height(x, y, true);
-      const ray = lerp(ah, bh, t) - d * (dKm - d) * 0.0589;
+      const ray = lerp(ah, bh, t) - earthBulge(d,dKm);
       const f1 = fScale * Math.sqrt(t * (1 - t));
       // Mark the highest obstruction. The worst *relative* Fresnel
       // clearance may be elsewhere, even on a line-of-sight path.
@@ -265,9 +266,12 @@ export class CityTerrain {
       if (pts) pts.push({ d, x, y, h, water, ray, fTop: ray + f1, fBot: ray - f1 });
     }
     if (pts) pts.push({ d: dKm, x: bx, y: by, h: this.height(bx, by), ray: bh, fTop: bh, fBot: bh });
-    // Single knife-edge approximation (ITU-R P.526), capped for the game.
-    const diffLoss = v <= -0.78 ? 0 : clamp(6.9 + 20 * Math.asinh(v - 0.1) / Math.LN10, 0, MAX_DIFF_DB);
-    return { dKm, waterKm: dKm * waterSamples / (n - 1), maxObs, obsKm, obsH, diffLoss, los: maxObs <= 0, buildLoss: 0, glassBlock: false, forestKm: 0 };
+    // Land: single knife edge, capped for the game. Beyond the marine horizon,
+    // use smooth-Earth diffraction instead of treating the whole Earth as one ridge.
+    const knifeLoss = v <= -0.78 ? 0 : clamp(6.9 + 20 * Math.asinh(v - 0.1) / Math.LN10, 0, MAX_DIFF_DB);
+    const waterFraction=waterSamples/(n-1),sea=seaDiffraction(dKm,freqMHz,ah,bh,waterFraction);
+    const diffLoss=Math.max(knifeLoss,sea.lossDb);
+    return { dKm, radioHorizonKm:sea.horizonKm,seaDiffractionDb:sea.lossDb,diffractionModel:sea.lossDb>knifeLoss?'smooth-earth-sea':'knife-edge',waterKm: dKm * waterFraction, maxObs, obsKm, obsH, diffLoss, los: maxObs <= 0, buildLoss: 0, glassBlock: false, forestKm: 0 };
   }
 
   profile(bs, x, y) {
@@ -277,6 +281,9 @@ export class CityTerrain {
     const ha = this.height(bs.x, bs.y) + (bs.mastH || 30), hb = this.height(x, y) + RX_HEIGHT;
     const pts = [];
     const tr = this.trace(bs.x, bs.y, ha, x, y, hb, { freqMHz, pts });
+    // Endpoint surface classification is needed to draw continuous coastlines.
+    pts[0].water=this.isWater(bs.x,bs.y);
+    pts[pts.length-1].water=this.isWater(x,y);
     this.profileKey = key;
     this.lastProfile = { pts, dKm: tr.dKm, ha, hb, tr, blocked: !tr.los, maxObs: tr.maxObs, obsKm: tr.obsKm };
     return this.lastProfile;
@@ -290,17 +297,20 @@ export class CityTerrain {
     const bearing = bearingDeg(bs.x, bs.y, rx.x, rx.y);
     const gv = fmt.omni && !fmt.broadcast ? 0 : verticalGain(hr - ha, dKm, bs.tilt);
     const rangePenalty = fmt.broadcast ? (fmt.longwave?dKm*(fmt.freqMHz<.4?.65:fmt.freqMHz<3?.9:1.1):0) : fmt.id === 'dect' ? Math.max(0, dKm - 0.3) * 80 : fmt.omni ? Math.max(0, dKm - fmt.coverageRadius / 3) * 100 : 0;
-    const clutterLoss = rangePenalty + 12 + 15 * Math.log10(Math.max(1, dKm / 0.35));
+    const landClutter = 12 + 15 * Math.log10(Math.max(1, dKm / 0.35));
     const eirp = (fmt.txDbm ?? bs.powerDbm ?? 46) + (fmt.antennaGain ?? 16.2);
-    const freeLevel = eirp + gv - fspl - clutterLoss - (fmt.referenceOffset ?? RS_OFFSET_DB);
+    const freeUpperLevel = eirp + gv - fspl - rangePenalty - (fmt.referenceOffset ?? RS_OFFSET_DB);
     const reserve=fmt.broadcast?26:14;
-    if (!(fmt.broadcast&&fmt.freqMHz>=3&&fmt.freqMHz<=30)&&freeLevel + reserve < minLevel) return null;
-    const tr = fmt.longwave?{dKm,waterKm:0,diffLoss:0,los:true,maxObs:0,obsKm:0}:this.trace(bs.x, bs.y, ha, rx.x, rx.y, hr, { freqMHz: fmt.freqMHz, maxLoss: freeLevel + reserve - minLevel, coarse });
+    if (!(fmt.broadcast&&fmt.freqMHz>=3&&fmt.freqMHz<=30)&&freeUpperLevel + reserve < minLevel) return null;
+    const tr = fmt.longwave?{dKm,waterKm:0,diffLoss:0,los:true,maxObs:0,obsKm:0}:this.trace(bs.x, bs.y, ha, rx.x, rx.y, hr, { freqMHz: fmt.freqMHz, maxLoss: freeUpperLevel + reserve - minLevel, coarse });
     if (!tr) return null;
-    const level = freeLevel - tr.diffLoss;
+    // Land clutter is not accumulated as if an open sea path were a city street.
+    const landFraction=Math.max(0,1-(tr.waterKm||0)/dKm);
+    const clutterLoss=rangePenalty+landClutter*landFraction;
+    const level=freeUpperLevel-landClutter*landFraction-tr.diffLoss;
     if(grid&&!(fmt.broadcast&&fmt.freqMHz>=3&&fmt.freqMHz<=30)&&level+reserve<minLevel)return null;
     return receive({
-      aircraftPath:grid?null:{tx:{x:bs.x,y:bs.y,mastH:bs.mastH},rx:{x:rx.x,y:rx.y,mastH:RX_HEIGHT}},bsId: bs.id, hfElevationDeg:bs.hfElevationDeg||35,broadcast:!!fmt.broadcast, freqMHz: fmt.freqMHz, ...tr, omni: !!fmt.omni, bearing, gv, fspl, eirp, level, clutterLoss,
+      aircraftPath:grid?null:{tx:{x:bs.x,y:bs.y,mastH:bs.mastH},rx:{x:rx.x,y:rx.y,mastH:RX_HEIGHT}},bsId: bs.id, hfElevationDeg:bs.hfElevationDeg||35,broadcast:!!fmt.broadcast, freqMHz: fmt.freqMHz,txHeightM:ha,rxHeightM:hr, ...tr, omni: !!fmt.omni, bearing, gv, fspl, eirp, level, clutterLoss,
       forestLoss: 0, indoorLoss: 0, excess: 0, formatId: fmt.id, interf: fmt.interf,
       voiceOnly: !!fmt.voiceOnly, minRsrp: fmt.minRsrp, modulation:bs.modulation||'auto', bwMHz:fmt.bwMHz ?? (fmt.id==='nr3500'?18:fmt.id.startsWith('lte')?10:5),
     }, bs.azimuth, env);

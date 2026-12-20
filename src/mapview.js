@@ -447,6 +447,7 @@ export class MapView {
         }
       }
       ctx.restore();
+      if(state.missionId==='m2'&&state.selectedBsId===s.id&&!s.trainingFiberPath){drawPill(ctx,(from.x+to.x)/2,(from.y+to.y)/2-12,`${bh.type==='rrl'?'РРЛ':'Оптика'} · автотранспорт`,'#bdae93');}
       if (!ok) {
         const mx = (from.x + to.x) / 2, my = (from.y + to.y) / 2;
         drawBadge(ctx, mx, my, bh.craneBlock ? '↟' : '✕', '#d9825f', tSec);

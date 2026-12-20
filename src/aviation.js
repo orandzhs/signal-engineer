@@ -23,26 +23,43 @@ export const AIRCRAFT_MODELS={
 };
 export const aviationProject=(lon,lat)=>({x:2.3+(lon-131.91)*81.3,y:2.9+(43.13-lat)*111.1});
 export const AIRPORTS=CIVIL_AIRPORTS.map(a=>({...a,...aviationProject(a.lon,a.lat)}));
+// Illustrative domestic corridor, not a published airway or navigation advice.
+// First travel north through Primorye/Khabarovsk, then west above the Amur border.
+// The last point is an off-map exit towards Moscow, not Moscow's coordinates.
+export const MOSCOW_ROUTE=[
+ [132.148155,43.396256],[132.55,44.1],[133.5,45.2],[134.75,46.5],
+ [135.25,48],[135.35,48.9],[133.5,50.1],[130.5,52.4],[126,54]
+].map(([lon,lat])=>aviationProject(lon,lat));
+const KHABAROVSK_ROUTE=[...MOSCOW_ROUTE.slice(0,5),aviationProject(135.188,48.528)];
+function routePosition(points,t){
+ const lengths=points.slice(1).map((p,i)=>Math.hypot(p.x-points[i].x,p.y-points[i].y));
+ const distance=lengths.reduce((sum,d)=>sum+d,0);
+ let remaining=t*distance,index=0;
+ while(index<lengths.length-1&&remaining>lengths[index])remaining-=lengths[index++];
+ const a=points[index],b=points[index+1],segment=lengths[index],u=Math.min(1,remaining/segment);
+ return {x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u,dx:(b.x-a.x)/segment,dy:(b.y-a.y)/segment,distance};
+}
 export function flightsAt(seconds=0,retro=false){
  const hub=AIRPORTS[0],local=AIRPORTS[1];
  const routes=[
   {from:AIRPORTS.find(a=>a.id==='RU-0539'),to:aviationProject(132.15,43.82),destination:'Уссурийск · спортивный полёт',model:'an2',offset:0},
-  {to:{x:-420,y:-520},destination:'Москва',model:retro?'tu154':'b777',offset:0},
-  {to:{x:-360,y:-450},destination:'Москва → Владивосток',model:retro?'il62':'a330',offset:1600,inbound:true},
+  {path:MOSCOW_ROUTE,destination:'Москва',model:retro?'tu154':'b777',offset:0},
+  {path:MOSCOW_ROUTE,destination:'Москва → Владивосток',model:retro?'il62':'a330',offset:1600,inbound:true},
   {to:local,destination:'Преображение',model:retro?'an24':'dhc6',offset:700},
-  {to:{x:60,y:-500},destination:'Хабаровск',model:retro?'tu154':'b737',offset:1000}
+  {path:KHABAROVSK_ROUTE,destination:'Хабаровск',model:retro?'tu154':'b737',offset:1000}
  ];
  return routes.map((r,index)=>{
   const origin=r.from||hub;
-  const model=AIRCRAFT_MODELS[r.model],distance=Math.hypot(r.to.x-origin.x,r.to.y-origin.y),duration=distance/model.speedKmh*3600;
+  const path=r.path||[origin,r.to],model=AIRCRAFT_MODELS[r.model];
+  const distance=routePosition(path,0).distance,duration=distance/model.speedKmh*3600;
   const cycle=duration+600,elapsed=((seconds+r.offset)%cycle+cycle)%cycle;
   if(elapsed>duration)return null;
   const u=elapsed/duration,t=r.inbound?1-u:u;
-  const x=origin.x+(r.to.x-origin.x)*t,y=origin.y+(r.to.y-origin.y)*t;
+  const position=routePosition(path,t),{x,y}=position;
   return {id:`civil-${index}`,model:r.model,name:model.name,destination:r.destination,x,y,
    altitudeKm:Math.min(model.altitudeKm,Math.max(.05,Math.min(t,1-t)*distance*.085)),
-   vx:(r.to.x-origin.x)/distance*model.speedKmh/3600*(r.inbound?-1:1),
-   vy:(r.to.y-origin.y)/distance*model.speedKmh/3600*(r.inbound?-1:1),rcs:model.rcs};
+   vx:position.dx*model.speedKmh/3600*(r.inbound?-1:1),
+   vy:position.dy*model.speedKmh/3600*(r.inbound?-1:1),rcs:model.rcs};
  }).filter(Boolean);
 }
 export function aircraftScatter({tx,rx,frequencyMHz,planes=[],seconds=0}){
