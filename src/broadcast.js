@@ -44,3 +44,14 @@ export function selectedTvBand(fmt,id){return tvBandsFor(fmt).find(b=>b.id===id)
 export function broadcastFrequencyAllowed(fmt,frequency) {
  return Number.isFinite(frequency) && (fmt.service==='tv'?tvBandsFor(fmt).some(b=>frequency>=b.min&&frequency<=b.max):frequency>=fmt.min&&frequency<=fmt.max);
 }
+
+export function broadcastPowerLimitKw(state,fmt,frequency=fmt.freqMHz){
+ return !state.fullSandbox&&state.broadcast&&frequency>=30&&(fmt.service==='tv'||fmt.id==='bc-fm')?5:100;
+}
+export function enforceBroadcastPowerLimits(state){
+ for(const station of state.stations){
+  const fmt=broadcastFormat(station.formatId);if(!fmt)continue;
+  const limitDbm=60+10*Math.log10(broadcastPowerLimitKw(state,fmt,station.freqMHz??fmt.freqMHz));
+  if(station.powerDbm>limitDbm)station.powerDbm=limitDbm;
+ }
+}

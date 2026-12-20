@@ -185,8 +185,9 @@ function reception(links) {
   const bc=broadcastFormat(best.formatId);
   const broadcast=bc?broadcastReception(bc,sinr,best.rsrp):null;
   const digital=digitalReception(best.formatId,best.modulation,sinr,best.bwMHz);
-  const online = broadcast?broadcast.ok:best.rsrp >= best.minRsrp && sinr >= -3 && (!digital||digital.ok);
-  return { rsrp: best.rsrp, sinr, digital, broadcast, link: best, status: online ? 'good' : 'weak', quality: online && (broadcast?broadcast.score>=70:sinr >= 3 && !best.voiceOnly) };
+  const cellular=isCellularFormat(best.formatId);
+  const online = broadcast?broadcast.ok:best.rsrp >= best.minRsrp+(cellular?3:0) && sinr >= (cellular?0:-3) && (!digital||digital.ok);
+  return { rsrp: best.rsrp, sinr, digital, broadcast, link: best, status: online ? 'good' : 'weak', quality: online && (broadcast?broadcast.score>=70:sinr >= (cellular?8:3) && (!cellular||best.rsrp>=best.minRsrp+8) && !best.voiceOnly) };
 }
 
 const RX_HEIGHT = 1.6; // handheld receiver above ground, metres

@@ -23,7 +23,10 @@ assert.equal(cityCostTotal({ ...station, formatId: 'nr3500' }), 385000);
 const empty = terrain.evaluate([], { weather: 'clear' });
 const ev = terrain.evaluate([station], { weather: 'clear' });
 assert.equal(empty.covPct, 0);
-assert.ok(ev.covPct > 0 && ev.qualPct > 0);
+assert.ok(ev.covPct > 0);
+// With the stricter quality reserve, a single site may round to 0.00%
+// high-quality area on the whole-region denominator.
+assert.ok(ev.qualPct >= 0 && ev.qualPct <= ev.covPct);
 assert.ok(terrain.linkAt(station, spots[1], {}).rsrp > terrain.linkAt(station, spots[3], {}).rsrp);
 assert.equal(station.backhaul.ok, true);
 const assembled=templateDraft();assembled.parts=TEMPLATE_PARTS.map(p=>p.id);assembled.cables=TEMPLATE_CABLES.map(p=>p.id);

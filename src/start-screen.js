@@ -295,6 +295,7 @@ export class StartScreen {
           <div class="st-set-row"><div><b>Движение фона</b><small>По умолчанию фон статичный — меньше зрительного шума</small></div><button type="button" class="seg-btn ${this.liveBg ? 'active' : ''}" data-set="liveBg" style="min-width:92px">${this.liveBg ? 'Живой' : 'Статика'}</button></div>
           <div class="st-set-row"><div><b>Сглаживание текстуры фона</b><small>Мягче вертикальные несущие на фоне</small></div><button type="button" class="seg-btn ${this.denoise ? 'active' : ''}" data-set="denoise" style="min-width:92px">${this.denoise ? 'Вкл' : 'Выкл'}</button></div>
           <div class="st-set-row"><div><b>Звуки пульта</b><small>Клики и сигналы WebAudio · прослушка VFO включается отдельной кнопкой у SDR (при запуске на мьюте)</small></div><button type="button" class="seg-btn ${g.audio.enabled ? 'active' : ''}" data-set="sound" style="min-width:92px">${g.audio.enabled ? 'Вкл' : 'Выкл'}</button></div>
+          <div class="st-set-row"><div><b>Показывать покрытие на воде</b><small>Только заливка карты. Расчёт сигнала и замеры над морем сохраняются.</small></div><button type="button" class="seg-btn ${g.mapView.showWaterCoverage!==false?'active':''}" data-set="waterCoverage" aria-pressed="${g.mapView.showWaterCoverage!==false}" style="min-width:92px">${g.mapView.showWaterCoverage!==false?'Вкл':'Выкл'}</button></div>
           <div class="subhead">Акцентный цвет · Gruvbox</div>
           <div class="accent-options" role="group" aria-label="Акцентный цвет">${ACCENTS.map(a=>`<button type="button" class="seg-btn ${g.accentMode===a.id?'active':''}" data-set-accent="${a.id}" aria-pressed="${g.accentMode===a.id}" style="--swatch:${a.color}"><span class="accent-swatch" aria-hidden="true"></span>${a.name}</button>`).join('')}</div>
           <div class="subhead">Масштаб интерфейса</div>
@@ -309,6 +310,7 @@ export class StartScreen {
             if (k === 'crt') { this.crt = !this.crt; storage.set('efir_crt', this.crt); }
             else if (k === 'denoise') { this.denoise = !this.denoise; storage.set('efir_start_denoise', this.denoise); }
             else if (k === 'liveBg') { this.liveBg = !this.liveBg; storage.set('efir_start_live', this.liveBg); }
+            else if(k==='waterCoverage'){g.mapView.showWaterCoverage=g.mapView.showWaterCoverage===false;storage.set('efir_show_water_coverage',g.mapView.showWaterCoverage);}
             else if (k === 'sound') await g.toggleAudio();
             this._applyPrefs(); this.syncChrome(); render();
           }));

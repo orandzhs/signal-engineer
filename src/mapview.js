@@ -1,3 +1,4 @@
+import {isCellularFormat} from './cellular-site.js';
 import {fiberNodes,fiberRouteStats} from './fiber-editor.js';
 import {CONTEXT_RF} from './context-rf.js';
 import {CONTEXT_BOUNDS,REGION_CONTEXT,PRIMORYE_GEOMETRY,polygonsOf,isPrimorye,contextRegionAt} from './region-geography.js';
@@ -39,6 +40,14 @@ export function regionalHeatColor(g, mode) {
     return [99,170,143,Math.round(78+strength*27)];
   }
   if (!g?.link || g.rsrp < g.link.minRsrp - 5) return null;
+  if(isCellularFormat(g.link.formatId)){
+    const reserve=g.rsrp-g.link.minRsrp;
+    let score=Math.min((reserve-3)/17,g.sinr/15);
+    if((g.link.diffLoss||0)>=10)score=Math.min(score,.35);
+    const value=clamp(score,0,1),fade=clamp((reserve+5)/10,0,1);
+    // Green needs both level reserve and SINR; shadow remains amber.
+    return [Math.round(210-110*value),Math.round(153+22*value),Math.round(90+55*value),Math.round((58+40*value)*fade)];
+  }
   const metric = mode === 'quality' ? g.sinr : g.rsrp - g.link.minRsrp;
   const value = clamp((metric + 5) / (mode === 'quality' ? 25 : 30), 0, 1);
   return [Math.round(230 - value * 125), Math.round(130 + value * 85), Math.round(80 + value * 90), Math.round((65 + value * 70)*clamp((g.rsrp-g.link.minRsrp+5)/10,0,1))];
@@ -329,15 +338,24 @@ export class MapView {
     ctx.restore();
   }
 
+  _coverageCellVisible(index,x,y,context=false){
+    if(this.showWaterCoverage!==false)return true;
+    const key=context?'contextWaterMask':'cityWaterMask';
+    this[key]??=new Map();
+    if(!this[key].has(index))this[key].set(index,!this.terrain.isWater(x,y));
+    return this[key].get(index);
+  }
+
   _drawCityHeat(ctx, ev, overlay) {
     if (!this.cityHeat) {
       this.cityHeat = document.createElement('canvas');
       this.cityHeat.width = CITY_NX; this.cityHeat.height = CITY_NY;
     }
-    if (this.cityHeatKey !== `${ev.revision??ev.stamp}:${overlay}`) {
-      this.cityHeatKey = `${ev.revision??ev.stamp}:${overlay}`;
+    if (this.cityHeatKey !== `${ev.revision??ev.stamp}:${overlay}:${this.showWaterCoverage!==false}`) {
+      this.cityHeatKey = `${ev.revision??ev.stamp}:${overlay}:${this.showWaterCoverage!==false}`;
       const hc = this.cityHeat.getContext('2d'), img = hc.createImageData(CITY_NX, CITY_NY);
       for (const i of ev.indices) {
+        if(!this._coverageCellVisible(i,CITY_BOUNDS.minX+(i%CITY_NX+.5)*CITY_STEP,CITY_BOUNDS.minY+(Math.floor(i/CITY_NX)+.5)*CITY_STEP))continue;
         const col = regionalHeatColor(ev.grid[i], overlay);
         if (col) img.data.set(col, i * 4);
       }
@@ -348,11 +366,11 @@ export class MapView {
     ctx.imageSmoothingEnabled = true;
     if(ev.contextGrid){
       if(!this.contextHeat)this.contextHeat=document.createElement('canvas');
-      if(this.contextHeatKey!==`${ev.revision??ev.stamp}:${overlay}`){
-        this.contextHeatKey=`${ev.revision??ev.stamp}:${overlay}`;
+      if(this.contextHeatKey!==`${ev.revision??ev.stamp}:${overlay}:${this.showWaterCoverage!==false}`){
+        this.contextHeatKey=`${ev.revision??ev.stamp}:${overlay}:${this.showWaterCoverage!==false}`;
         this.contextHeat.width=CONTEXT_RF.nx;this.contextHeat.height=CONTEXT_RF.ny;
         const cc=this.contextHeat.getContext('2d'),im=cc.createImageData(CONTEXT_RF.nx,CONTEXT_RF.ny);
-        for(const idx of ev.contextIndices){const col=regionalHeatColor(ev.contextGrid[idx],overlay);if(col)im.data.set(col,idx*4);}
+        for(const idx of ev.contextIndices){if(!this._coverageCellVisible(idx,CONTEXT_RF.minX+(idx%CONTEXT_RF.nx+.5)*CONTEXT_RF.step,CONTEXT_RF.minY+(Math.floor(idx/CONTEXT_RF.nx)+.5)*CONTEXT_RF.step,true))continue;const col=regionalHeatColor(ev.contextGrid[idx],overlay);if(col)im.data.set(col,idx*4);}
         cc.putImageData(im,0,0);
       }
       ctx.drawImage(this.contextHeat,CONTEXT_RF.minX,CONTEXT_RF.minY,CONTEXT_RF.nx*CONTEXT_RF.step,CONTEXT_RF.ny*CONTEXT_RF.step);
@@ -369,7 +387,7 @@ export class MapView {
   }
 
   _updateHeat(evalRes, mode) {
-    const key = `${mode}|${evalRes ? evalRes.stations.map(s => `${s.id}:${s.online}:${s.overloaded}:${s.loadMbps}`).join(',') : 'none'}|${evalRes ? evalRes.stamp : ''}`;
+    const key = `${this.showWaterCoverage!==false}|${mode}|${evalRes ? evalRes.stations.map(s => `${s.id}:${s.online}:${s.overloaded}:${s.loadMbps}`).join(',') : 'none'}|${evalRes ? evalRes.stamp : ''}`;
     if (key === this.heatKey) return;
     this.heatKey = key;
     const ctx = this.heat.getContext('2d');
@@ -378,6 +396,7 @@ export class MapView {
       for (let idx = 0; idx < evalRes.grid.length; idx++) {
         const g = evalRes.grid[idx];
         if (!g) continue;
+        if(this.showWaterCoverage===false&&this.terrain.isWater((idx%WORLD.nx+.5)*WORLD.w/WORLD.nx,(Math.floor(idx/WORLD.nx)+.5)*WORLD.h/WORLD.ny))continue;
         let r = 0, gg = 0, b = 0, a = 0;
         const gMin = g.link && g.link.minRsrp != null ? g.link.minRsrp : -108;
         if (mode === 'quality') {

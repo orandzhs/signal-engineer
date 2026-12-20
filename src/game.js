@@ -13,7 +13,7 @@ import {rdsDescription} from './broadcast-site.js';
 import {tvSoundCarrier} from './tv-audio.js';
 import {addAirActivity} from './air-activity.js';
 import {signalAudioProfile,SIGNAL_AUDIO_TEXT} from './signal-audio.js';
-import { BROADCAST_IDS, broadcastNight, TV_BANDS, selectedTvBand, broadcastFrequencyAllowed } from './broadcast.js';
+import { BROADCAST_IDS, broadcastNight, enforceBroadcastPowerLimits, TV_BANDS, selectedTvBand, broadcastFrequencyAllowed } from './broadcast.js';
 import { renderBroadcastTools, broadcastFormatCards, beginBroadcastPlacement } from './broadcast-ui.js';
 import { initInfrastructure, transportStatus, placeTerminalRow } from './infrastructure.js';
 import { openInfrastructure,updateInfrastructureLive } from './infrastructure-ui.js';
@@ -141,6 +141,7 @@ export class Game {
     this.trainingTerrain = new TerrainModel();
     this.terrain = this.trainingTerrain;
     this.mapView = new MapView(this.terrain);
+    this.mapView.showWaterCoverage=storage.get('efir_show_water_coverage',true)!==false;
     this.streetRecords = [];
     this.streetStatus = '';
     this.streetCacheReady = readStreetCache().then(records => {
@@ -1137,12 +1138,13 @@ export class Game {
       for (const st of BUILD_STEPS) if (this.state.build.placed.has(st.id)) sum += st.cost;
       return sum;
     }
-    return this.state.stations.reduce((a, s) => a + this.stationCost(s), 0) + (this.state.extraSpent || 0);
+    return this.state.stations.reduce((a, s) => a + this.stationCost(s), 0) + (this.state.extraSpent || 0) + (this.state.city?(this.state.infrastructure?.links||[]).reduce((sum,l)=>sum+(l.type==='fiber'?(l.cost||0):0),0):0);
   }
 
   recompute({ keepTools = false } = {}) {
     const st = this.state;
     if (!st) return;
+    enforceBroadcastPowerLimits(st);
     if(st.city&&!st.broadcast)syncCellularSites(st.stations);
     if(st.broadcast||st.fullSandbox)for(const guest of st.stations){const host=st.stations.find(s=>s.id===guest.siteHostId);if(host){guest.x=host.x;guest.y=host.y;guest.mastH=host.mastH;}}
     if(st.city) {
@@ -1702,7 +1704,7 @@ export class Game {
     try{
       const target=fiberDraftTarget(st),screen=target&&this.mapView.toScreen(target.x,target.y);
       if(screen&&Math.hypot(px-screen.x,py-screen.y)<=12){
-        finishFiberDraft(st);this.recompute();this.renderToolbar();
+        finishFiberDraft(st,this.terrain);this.recompute();this.renderToolbar();
         if(st.missionId!=='m2')this.say('Оптика проложена! Кабель соединяет выбранные узлы. Доступность сети зависит от пути к ядру, питания и исправности линий.');
         if(st.missionId==='m2')this.say('Оптика подключена! БС передаёт данные к узлу связи по нарисованному кабелю. Теперь добейтесь покрытия школы и ФАПа, качества и бюджета.');return;
       }
@@ -2125,7 +2127,7 @@ export class Game {
           <label>Прокладка<select data-map-fiber-deployment><option value="overhead">Воздушная</option><option value="underground">Подземная</option></select></label>
           <button class="tool-btn accent" type="submit" ${fiberEndpoints.length<2?'disabled':''}>Начать трассу</button>
           <button class="tool-btn" type="button" data-map-fiber-close>Закрыть</button>
-          <small>${fiberEndpoints.length<2?'Сначала поставьте станцию на карте.':'2 · Клики по карте — изгибы. 3 · Нажмите на подсвеченный конечный узел — кабель подключён.'}</small>
+          <small>${fiberEndpoints.length<2?'Сначала поставьте станцию на карте.':'2 · Клики по карте — изгибы. До 20 км суши за линию; море без лимита, тариф ×5. 3 · Нажмите на подсвеченный конечный узел — кабель подключён.'}</small>
         </form>`:''}
         ${st.infraDraft?`<div class="tool-group fiber-draft-tools" role="group" aria-label="Прокладка оптики"><span>Оптика · ${escapeHtml(fiberEndpoints.find(n=>n.id===st.infraDraft.from)?.name||st.infraDraft.from)} → ${escapeHtml(fiberDraftTarget(st)?.name||st.infraDraft.to)} · ${routeStats(st.infraDraft.points).km.toFixed(2)} км · ${st.infraDraft.points.length} точек</span><small>Клик — изгиб · конечный узел — подключить · Esc — отмена</small><button class="tool-btn accent active" data-fiber-finish ${st.missionId==='m2'&&st.infraDraft.points.length<2?'disabled':''}>✓ Завершить оптику</button><button class="tool-btn" data-fiber-undo ${st.infraDraft.points.length<2?'disabled':''}>↶ Убрать точку</button><button class="tool-btn" data-fiber-cancel>✕ Отменить</button></div>`:''}
         <div class="tool-group" aria-label="Масштаб карты" title="Колесо мыши или жест двумя пальцами — масштаб; перетаскивание — перемещение">
@@ -2152,7 +2154,7 @@ export class Game {
       box.querySelector('[data-map-fiber]')?.addEventListener('click',()=>{st.fiberPicker=!st.fiberPicker;this.renderToolbar();if(st.fiberPicker)this.say('Оптика: выберите начальный и конечный узлы прямо над картой, затем нажмите «Начать трассу».');});
       box.querySelector('[data-map-fiber-close]')?.addEventListener('click',()=>{st.fiberPicker=false;this.renderToolbar();});
       box.querySelector('[data-fiber-picker]')?.addEventListener('submit',e=>{e.preventDefault();this.startMapFiber(box.querySelector('[data-map-fiber-from]').value,box.querySelector('[data-map-fiber-to]').value,box.querySelector('[data-map-fiber-deployment]').value);});
-      box.querySelector('[data-fiber-finish]')?.addEventListener('click',()=>{try{finishFiberDraft(st);this.recompute();this.renderToolbar();this.say('Оптика проложена! Выбранные узлы соединены кабелем.');}catch(error){toast(escapeHtml(error.message),'warn');}});
+      box.querySelector('[data-fiber-finish]')?.addEventListener('click',()=>{try{finishFiberDraft(st,this.terrain);this.recompute();this.renderToolbar();this.say('Оптика проложена! Выбранные узлы соединены кабелем.');}catch(error){toast(escapeHtml(error.message),'warn');}});
       box.querySelector('[data-fiber-undo]')?.addEventListener('click',()=>{undoFiberPoint(st);this.renderToolbar();if(st.missionId==='m2')this.renderTools();});
       box.querySelector('[data-fiber-cancel]')?.addEventListener('click',()=>{st.infraDraft=null;this.renderToolbar();if(st.missionId==='m2')this.renderTools();this.say('Прокладка оптики отменена.');});
       box.querySelector('[data-infrastructure]')?.addEventListener('click',()=>openInfrastructure(this));
