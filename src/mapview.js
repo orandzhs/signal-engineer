@@ -188,7 +188,7 @@ export class MapView {
     this.cityLandPath = pathFor(polygonsOf(PRIMORYE_GEOMETRY).flat(), true);
     this.contextPaths=REGION_CONTEXT.filter(r=>r.id!=='Primorsky Krai').map(r=>({...r,path:pathFor(polygonsOf(r.geometry).flat(),true)}));
     this.cityRoadPath = pathFor([...CITY_ROADS, ...(this.extraStreets || [])]);
-    this.regionRoadPath = pathFor(REGION_ROADS);
+    this.regionRoadPath = pathFor([...REGION_ROADS,...(this.extraRegionRoads||[])]);
   }
 
   drawCity(ctx, w, h, state) {

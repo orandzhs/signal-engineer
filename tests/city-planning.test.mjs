@@ -1,3 +1,4 @@
+import {approveStationTemplate,templateDraft,TEMPLATE_PARTS,TEMPLATE_CABLES} from '../src/station-template.js';
 import assert from 'node:assert/strict';
 import { CityTerrain, cityCoord, cityGeo, cityCost, cityCostTotal, isCityLand } from '../src/city.js';
 globalThis.document = { addEventListener() {} };
@@ -25,8 +26,9 @@ assert.equal(empty.covPct, 0);
 assert.ok(ev.covPct > 0 && ev.qualPct > 0);
 assert.ok(terrain.linkAt(station, spots[1], {}).rsrp > terrain.linkAt(station, spots[3], {}).rsrp);
 assert.equal(station.backhaul.ok, true);
+const assembled=templateDraft();assembled.parts=TEMPLATE_PARTS.map(p=>p.id);assembled.cables=TEMPLATE_CABLES.map(p=>p.id);
 const model = {
-  state: { city: true, regionStage: 3, regionLegacyCredit: 0, mapTool: 'place', stations: [], maxStations: 40, nextFormatId: 'lte1800' },
+  state: { stationTemplate:approveStationTemplate(assembled),city: true, regionStage: 3, regionLegacyCredit: 0, mapTool: 'place', stations: [], maxStations: 40, nextFormatId: 'lte1800' },
   terrain,
   mapView: { pick: (x, y) => ({ type: 'ground', wx: x, wy: y }) },
   makeStation(x, y, opts) { return { id: `bs${this.state.stations.length + 1}`, name: 'test', x, y, formatId: opts.formatId, mastH: opts.mastH }; },
