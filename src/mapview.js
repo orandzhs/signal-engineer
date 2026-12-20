@@ -1,3 +1,4 @@
+import {fiberNodes,fiberRouteStats} from './fiber-editor.js';
 import {CONTEXT_RF} from './context-rf.js';
 import {CONTEXT_BOUNDS,REGION_CONTEXT,PRIMORYE_GEOMETRY,polygonsOf,isPrimorye,contextRegionAt} from './region-geography.js';
 import {CIVIL_PORTS} from './maritime.js';
@@ -195,13 +196,13 @@ export class MapView {
       bg.translate(x, y); bg.scale(s, s);
       for(const region of this.contextPaths){
         bg.fillStyle='#343332';bg.fill(region.path,'evenodd');
-        bg.save();bg.clip(region.path,'evenodd');this.relief.drawContext(bg);bg.restore();
+        bg.save();bg.clip(region.path,'evenodd');this.relief.drawContext(bg,this,detail);bg.restore();
         bg.strokeStyle='#817363';bg.lineWidth=1/s;bg.setLineDash([5/s,4/s]);bg.stroke(region.path);
       }
       bg.setLineDash([]);
       bg.fillStyle='#424943';bg.fill(this.cityLandPath,'evenodd');
       bg.save(); bg.clip(this.cityLandPath, 'evenodd');
-      this.relief.drawContext(bg);
+      this.relief.drawContext(bg,this,detail,true);
       this.relief.draw(bg, this, detail);
       bg.restore();
       bg.strokeStyle = '#718688'; bg.lineWidth = 1 / s; bg.stroke(this.cityLandPath);
@@ -420,7 +421,7 @@ export class MapView {
       ctx.lineDashOffset = 0;
       if (bh.type === 'fiber') {
         // Draw along road spine for visual honesty.
-        const pts = [[target.x, target.y], ...ROADS[0].filter(([rx]) => rx > Math.min(s.x, target.x) && rx < Math.max(s.x, target.x)), [s.x, s.y]];
+        const pts = s.trainingFiberPath?s.trainingFiberPath.map(p=>[p.x,p.y]):[[target.x, target.y], ...ROADS[0].filter(([rx]) => rx > Math.min(s.x, target.x) && rx < Math.max(s.x, target.x)), [s.x, s.y]];
         if (s.x < target.x) pts.reverse();
         ctx.beginPath(); pts.forEach(([x, y], i) => { const p = this.toScreen(x, y); if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); }); ctx.stroke();
       } else {
@@ -587,6 +588,8 @@ export class MapView {
       drawCluster(ctx, p.x, p.y, cl, sel, b.s, tSec);
     }
 
+    if(state.missionId==='m2')this.drawInfrastructure(ctx,state);
+
     // Weather as a quiet static veil + small tag (no flying particles over the whole map).
     if (state.env && state.env.weather && !['clear','fog'].includes(state.env.weather)) {
       const snow = ['wetsnow','snow','blizzard'].includes(state.env.weather);
@@ -649,31 +652,11 @@ export class MapView {
     ctx.restore();
   }
 
-  drawPlayableCity(ctx, state) {
-    const networkStations=state.stations;
-    if(state.mapBand && state.mapBand!=='all')state={...state,stations:state.stations.filter(s=>String(formatFor(s).freqMHz)===String(state.mapBand))};
-    const { w, h } = this.viewport;
-    ctx.save();
-    if (state.retro||state.fullSandbox) {
-      this.phoneGeometry ??= new WeakMap();
-      for (const r of [...(state.telephoneRoutes || []), ...(state.phoneDraft ? [{points:state.phoneDraft,draft:true}] : [])]) {
-        let cached = this.phoneGeometry.get(r.points);
-        if (!cached || cached.n !== r.points.length || cached.last !== r.points.at(-1)) { cached = {n:r.points.length, last:r.points.at(-1), ...routeStats(r.points)}; this.phoneGeometry.set(r.points,cached); }
-        ctx.save(); ctx.lineWidth = r.draft ? 2 : 2.8;
-        ctx.setLineDash(r.draft ? [6,4] : []);
-        for (const s of cached.sections) {
-          const a=this.toScreen(s.a.x,s.a.y), b=this.toScreen(s.b.x,s.b.y);
-          ctx.strokeStyle=s.water?'#71d6ee':'#edc77d'; ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
-        }
-        ctx.setLineDash([]);
-        for (const pt of r.points) {const p=this.toScreen(pt.x,pt.y);ctx.fillStyle=r.draft?'#ffffff':'#edc77d';ctx.beginPath();ctx.arc(p.x,p.y,3.5,0,Math.PI*2);ctx.fill();}
-        if(r.points.length) {const p=this.toScreen(r.points.at(-1).x,r.points.at(-1).y); drawPill(ctx,p.x,p.y-16,`${r.draft?'Проект':'☎'} ${cached.km.toFixed(1)} км`, '#edc77d');}
-        ctx.restore();
-      }
-    }
+  drawInfrastructure(ctx,state) {
+    const {w,h}=this.viewport;
     const infrastructure=state.infrastructure;
     if(infrastructure) {
-      const all=[{...REGION_PHONE_ENDPOINTS[0],id:'core'},...networkStations,...infrastructure.houses];
+      const all=fiberNodes(state);
       for(const l of [...infrastructure.links,...(state.infraDraft?[state.infraDraft]:[])]) {
         const a=all.find(n=>n.id===l.from),b=all.find(n=>n.id===l.to);
         const pts=l.type==='fiber'?l.points:a&&b?[a,b]:[];
@@ -684,7 +667,7 @@ export class MapView {
           this.fiberGeometry??=new WeakMap();
           let geometry=this.fiberGeometry.get(pts);
           if(!geometry||geometry.n!==pts.length||geometry.last!==pts.at(-1)){
-            geometry={n:pts.length,last:pts.at(-1),...routeStats(pts)};this.fiberGeometry.set(pts,geometry);
+            geometry={n:pts.length,last:pts.at(-1),...fiberRouteStats(pts,state.city?null:this.terrain)};this.fiberGeometry.set(pts,geometry);
           }
           ctx.lineWidth=draft?3:3.2;ctx.setLineDash(draft?[7,4]:[]);
           for(const section of geometry.sections){
@@ -720,9 +703,34 @@ export class MapView {
         ctx.fillStyle=t.model?'#f3cf82':'#bda0e2';ctx.fillRect(p.x-4,p.y-4,8,8);
         if(this.zoom>=1.5){ctx.font='10px sans-serif';ctx.fillText(t.model?`${terminalModel(t.model)?.name||t.model} · ${CONNECTIONS[t.connection]||t.connection}`:t.name,p.x+7,p.y+3);}
       }
-      const core=this.toScreen(REGION_PHONE_ENDPOINTS[0].x,REGION_PHONE_ENDPOINTS[0].y);
+      const core=this.toScreen(all[0].x,all[0].y);
       if(infrastructure.links.length||state.infraDraft){ctx.fillStyle='#b4e3cf';ctx.fillRect(core.x-6,core.y-6,12,12);}
     }
+  }
+
+  drawPlayableCity(ctx, state) {
+    const networkStations=state.stations;
+    if(state.mapBand && state.mapBand!=='all')state={...state,stations:state.stations.filter(s=>String(formatFor(s).freqMHz)===String(state.mapBand))};
+    const { w, h } = this.viewport;
+    ctx.save();
+    if (state.retro||state.fullSandbox) {
+      this.phoneGeometry ??= new WeakMap();
+      for (const r of [...(state.telephoneRoutes || []), ...(state.phoneDraft ? [{points:state.phoneDraft,draft:true}] : [])]) {
+        let cached = this.phoneGeometry.get(r.points);
+        if (!cached || cached.n !== r.points.length || cached.last !== r.points.at(-1)) { cached = {n:r.points.length, last:r.points.at(-1), ...routeStats(r.points)}; this.phoneGeometry.set(r.points,cached); }
+        ctx.save(); ctx.lineWidth = r.draft ? 2 : 2.8;
+        ctx.setLineDash(r.draft ? [6,4] : []);
+        for (const s of cached.sections) {
+          const a=this.toScreen(s.a.x,s.a.y), b=this.toScreen(s.b.x,s.b.y);
+          ctx.strokeStyle=s.water?'#71d6ee':'#edc77d'; ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
+        }
+        ctx.setLineDash([]);
+        for (const pt of r.points) {const p=this.toScreen(pt.x,pt.y);ctx.fillStyle=r.draft?'#ffffff':'#edc77d';ctx.beginPath();ctx.arc(p.x,p.y,3.5,0,Math.PI*2);ctx.fill();}
+        if(r.points.length) {const p=this.toScreen(r.points.at(-1).x,r.points.at(-1).y); drawPill(ctx,p.x,p.y-16,`${r.draft?'Проект':'☎'} ${cached.km.toFixed(1)} км`, '#edc77d');}
+        ctx.restore();
+      }
+    }
+    this.drawInfrastructure(ctx,state);
     const selected = state.stations.find(s => s.id === state.selectedBsId);
     if (selected && formatFor(selected).omni && !formatFor(selected).broadcast) {
       const p=this.toScreen(selected.x,selected.y);ctx.save();ctx.strokeStyle='#8fd0b7';ctx.lineWidth=1.5;
@@ -813,7 +821,7 @@ export class MapView {
     ctx.beginPath(); ctx.moveTo(15, y - 9); ctx.lineTo(12, y - 2); ctx.lineTo(18, y - 2); ctx.fill();
     ctx.fillText(km < 1 ? `${1000 * km} м` : `${km} км`, 42 + len, y - 3);
     const terrain = state.overlay === 'terrain' || !state.stations.length;
-    const label = terrain ? (this.relief.interval ? `Горизонтали · ${this.relief.interval} м` : 'Рельеф · SRTM / ETOPO') : state.overlay === 'quality' ? 'SINR · дБ' : 'Запас · дБ';
+    const label = terrain ? (this.relief.interval ? `Горизонтали · SRTM / ETOPO` : 'Рельеф · SRTM / ETOPO') : state.overlay === 'quality' ? 'SINR · дБ' : 'Запас · дБ';
     const width = terrain ? ctx.measureText(label).width + 18 : 174;
     if (w > len + width + 110) {
       const x = w - width - 8;

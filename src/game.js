@@ -1,4 +1,4 @@
-import {appendFiberPoint,finishFiberDraft,undoFiberPoint,fiberDraftTarget} from './fiber-editor.js';
+import {appendFiberPoint,finishFiberDraft,undoFiberPoint,fiberDraftTarget,beginTrainingFiber,trainingFiberDone} from './fiber-editor.js';
 import {isPrimorye,CONTEXT_BOUNDS,FORBIDDEN_BUILD_CURSOR} from './region-geography.js';
 import {FREE_PLAY_FORMATS,FREE_PLAY_STATION_LIMIT} from './free-play.js';
 import {accentById,applyAccentTokens} from './theme.js';
@@ -496,6 +496,7 @@ export class Game {
         else if (e.key === 'Escape') { e.preventDefault(); this.startScreen.backMenu(); }
         return;
       }
+      if(e.key==='Escape'&&this.state?.infraDraft&&!isModalOpen()){e.preventDefault();this.state.infraDraft=null;this.renderToolbar();this.renderTools();this.say('Прокладка оптики отменена.');return;}
       if(e.key==='Escape'&&!isModalOpen()){e.preventDefault();this.openGameMenu();return;}
       if (this.state?.city && !isModalOpen() && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const action = e.code==='Space' || e.key===' ' ? 'pause' : ['+','=','Add'].includes(e.key) ? 'faster' : ['-','−','Subtract'].includes(e.key) ? 'slower' : null;
@@ -1238,6 +1239,7 @@ export class Game {
       const left = st.mission.budget - this.spent();
       const capIssue = ev.stations.find(s => s.overloaded);
       return [
+        { label: 'Проложить оптику от узла связи до БС', sub: trainingFiberDone(st)?'✓ Трасса с изгибом завершена, БС подключена оптикой':'Панель справа → «Учимся прокладывать оптику»: начало → изгиб → конечная БС', done:trainingFiberDone(st),current:st.stations.length>0&&!trainingFiberDone(st) },
         { label: `Покрытие ≥ 90% · сейчас ${ev.covPct}%`, sub: `${ev.onlinePop} из ${ev.totalPop} жителей со связью`, done: ev.covPct >= 90, current: ev.covPct < 90 },
         { label: `Качество ≥ 85% · сейчас ${ev.qualPct}%`, sub: capIssue ? `${capIssue.name}: ${capIssue.loadMbps}/${capIssue.capMbps} Мбит/с — нужна 2-я БС или шире полоса` : 'Без перегруза и с чистым SINR', done: ev.qualPct >= 85 && ev.capOk, current: ev.covPct >= 85 && (!ev.capOk || ev.qualPct < 85) },
         { label: 'Школа и ФАП онлайн', sub: `★ Школа: ${sch.ok ? '✓' : sch.reason} · ✚ ФАП: ${fap.ok ? '✓' : fap.reason}`, done: sch.ok && fap.ok, current: ev.covPct >= 80 && (!sch.ok || !fap.ok) },
@@ -1644,18 +1646,33 @@ export class Game {
     } finally { this.streetAbort = null; if (this.state?.city) this.renderTools(); }
   }
 
+  startFiberPractice(targetId){
+    try{
+      beginTrainingFiber(this.state,targetId);this.state.mapCardOpen=false;
+      this.setStage('map');this.setMapTool('place');this.renderAll();
+      this.say('Шаг 1: оптика начинается у узла связи. Шаг 2: кликните по свободному месту, чтобы сделать изгиб. Шаг 3: нажмите на подсвеченную БС или «Завершить оптику» сверху.');
+    }catch(error){toast(escapeHtml(error.message),'warn');}
+  }
+
+  _handleFiberClick(px,py){
+    const st=this.state,point=this.mapView.toWorld(px,py);
+    try{
+      const target=fiberDraftTarget(st),screen=target&&this.mapView.toScreen(target.x,target.y);
+      if(screen&&Math.hypot(px-screen.x,py-screen.y)<=12){
+        finishFiberDraft(st);this.recompute();this.renderToolbar();
+        if(st.missionId==='m2')this.say('Оптика подключена! БС передаёт данные к узлу связи по нарисованному кабелю. Теперь добейтесь покрытия школы и ФАПа, качества и бюджета.');return;
+      }
+      appendFiberPoint(st,point);this.renderToolbar();
+      if(st.missionId==='m2'){this.renderTools();this.renderTask();this.say('Изгиб добавлен. Можно добавить ещё точки или нажать на подсвеченную конечную БС, чтобы завершить кабель.');}
+    }catch(error){toast(escapeHtml(error.message),'warn');}
+  }
+
   _handleCityClick(px, py) {
     const st = this.state, hit = this.mapView.pick(px, py, st);
     if(st.infraPlacement || st.infraDraft) {
       const point=this.mapView.toWorld(px,py);
       if(!validRoutePoint(point))return toast('Точка за пределами региона','warn');
-      if(st.infraDraft) {
-        try{
-          const target=fiberDraftTarget(st),screen=target&&this.mapView.toScreen(target.x,target.y);
-          if(screen&&Math.hypot(px-screen.x,py-screen.y)<=12){finishFiberDraft(st);this.recompute();this.renderToolbar();return;}
-          appendFiberPoint(st,point);this.renderToolbar();return;
-        }catch(error){return toast(escapeHtml(error.message),'warn');}
-      }
+      if(st.infraDraft){this._handleFiberClick(px,py);return;}
       try {
         if(this.terrain.isWater(point.x,point.y))throw Error('Выберите сушу');
         const i=initInfrastructure(st),p=st.infraPlacement;
@@ -1715,7 +1732,13 @@ export class Game {
     if (st.city) { this._renderCityTools(title, body); return; }
     const sel = ev.stations.find(s => s.id === st.selectedBsId) || null;
     title.textContent = st.retro ? 'РЕТРО · СЕТЬ ПЕРВОЙ РЕЧКИ' : sandbox ? 'ОБУЧЕНИЕ · КОНСТРУКТОР СЕТИ' : 'АНТЕННЫ · УСТАНОВКА И НАСТРОЙКА';
-    let html = '';
+    let html = st.missionId==='m2'?`<section class="info-box fiber-lesson"><b>Практика · учимся прокладывать оптику</b>
+      <ol><li>${st.stations.length?'✓ БС поставлена. Выберите, какую подключить.':'Поставьте первую БС на площадке «+».'}</li>
+      <li>${st.infraDraft?'На карте нажмите на свободное место: это изгиб трассы.':'Выберите БС ниже и нажмите «Начать оптику от узла».'}</li>
+      <li>${trainingFiberDone(st)?'✓ Оптика подключена. Продолжайте планировать сеть.':'После изгиба нажмите на подсвеченную конечную БС или «Завершить оптику» сверху.'}</li></ol>
+      ${st.stations.length?`<label class="field-label">Конечная БС<select data-training-fiber-target>${st.stations.map(s=>`<option value="${s.id}" ${s.id===st.selectedBsId?'selected':''}>${escapeHtml(s.name)}</option>`).join('')}</select></label>
+      <button class="btn btn-accent btn-block" data-training-fiber-start ${st.infraDraft?'disabled':''}>${trainingFiberDone(st)?'Проложить другую трассу':'Начать оптику от узла'}</button>`:''}
+      <p class="dim">Начало — узел связи (квадрат на карте). Жёлтая линия — суша, голубая — вода. Клики добавляют изгибы; «Убрать точку» исправляет последний клик. Передача данных БС в сеть идёт по этому кабелю, а к абонентам — по радио. В региональной игре: «Терминалы / транспорт» → «РРЛ и оптика» → Откуда / Куда → Оптика → «Добавить».</p></section>`:'';
 
     const renderAntennaPane = () => {
       if (!sel) {
@@ -1811,6 +1834,7 @@ export class Game {
     }
 
     body.innerHTML = html;
+    body.querySelector('[data-training-fiber-start]')?.addEventListener('click',()=>this.startFiberPractice(body.querySelector('[data-training-fiber-target]').value));
     body.querySelectorAll('[data-phone-line]').forEach(b => b.addEventListener('click', () => { const id = b.dataset.phoneLine; st.telephoneLines = st.telephoneLines.includes(id) ? st.telephoneLines.filter(x => x !== id) : [...st.telephoneLines, id]; this.renderTools(); }));
     this._updateSandboxLiveReadout();
     body.querySelectorAll('[data-sbtab]').forEach(b => b.addEventListener('click', () => {
@@ -2042,7 +2066,7 @@ export class Game {
       if(st.mapBand && st.mapBand!=='all' && !bandOptions.includes(Number(st.mapBand)))bandOptions.push(Number(st.mapBand));
       box.innerHTML = `
         ${st.city?`<button class="tool-btn" data-infrastructure>${st.broadcast?'📡 РРЛ / MMDS · ТВ и радио':'☎ Терминалы / транспорт'}${st.infraDraft?' · Завершить оптику':''}</button><div class="tool-group band-filter"><label>Диапазон <select data-map-band aria-label="Диапазон карты"><option value="all">Все диапазоны</option>${bandOptions.map(f=>`<option value="${f}" ${String(st.mapBand)===String(f)?'selected':''}>${f} МГц · ${st.stations.filter(s=>formatFor(s).freqMHz===f).length} БС</option>`).join('')}</select></label><span data-band-summary>${(st.mapEval||st.evalRes)?.coveredKm2?.toFixed(2)||'0'} км² · ${(st.mapEval||st.evalRes)?.covPct||0}% суши</span>${st.broadcast?'<span class="broadcast-legend" title="Зелёный — уверенно; жёлтый — небольшой запас; оранжевый — ниже порога; синий — слабый сигнал, приём не гарантирован. Внешняя зона приближённая, сетка 2 км.">🟢 Уверенно · 🟡 На границе · 🟠 Ниже порога · 🔵 Слабо</span>':''}</div>`:''}
-        ${st.infraDraft?`<div class="tool-group fiber-draft-tools" role="group" aria-label="Прокладка оптики"><span>Оптика · ${routeStats(st.infraDraft.points).km.toFixed(2)} км · ${st.infraDraft.points.length} точек</span><button class="tool-btn accent active" data-fiber-finish>✓ Завершить оптику</button><button class="tool-btn" data-fiber-undo ${st.infraDraft.points.length<2?'disabled':''}>↶ Убрать точку</button><button class="tool-btn" data-fiber-cancel>✕ Отменить</button></div>`:''}
+        ${st.infraDraft?`<div class="tool-group fiber-draft-tools" role="group" aria-label="Прокладка оптики"><span>Оптика · ${routeStats(st.infraDraft.points).km.toFixed(2)} км · ${st.infraDraft.points.length} точек</span><button class="tool-btn accent active" data-fiber-finish ${st.missionId==='m2'&&st.infraDraft.points.length<2?'disabled':''}>✓ Завершить оптику</button><button class="tool-btn" data-fiber-undo ${st.infraDraft.points.length<2?'disabled':''}>↶ Убрать точку</button><button class="tool-btn" data-fiber-cancel>✕ Отменить</button></div>`:''}
         <div class="tool-group" aria-label="Масштаб карты" title="Колесо мыши или жест двумя пальцами — масштаб; перетаскивание — перемещение">
           <button class="tool-btn" data-map-zoom="out" aria-label="Отдалить карту" title="Отдалить">−</button>
           <button class="tool-btn" data-map-zoom="in" aria-label="Приблизить карту" title="Приблизить">+</button>
@@ -2064,8 +2088,8 @@ export class Game {
           <button class="tool-btn wx-btn ${wx === 'wetsnow' ? 'active' : ''}" data-wx="wetsnow" title="Мокрый снег · сильнее на 5G" aria-label="Мокрый снег"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 9h8a2.5 2.5 0 0 0 0-5A3.5 3.5 0 0 0 5.3 4.5 2.3 2.3 0 0 0 4 9Z"/><path d="M5 11v2M8 11v2M11 11v2M4.4 12h1.2M7.4 12h1.2M10.4 12h1.2"/></svg></button>
         </div>` : ''}`;
       box.querySelector('[data-fiber-finish]')?.addEventListener('click',()=>{try{finishFiberDraft(st);this.recompute();this.renderToolbar();}catch(error){toast(escapeHtml(error.message),'warn');}});
-      box.querySelector('[data-fiber-undo]')?.addEventListener('click',()=>{undoFiberPoint(st);this.renderToolbar();});
-      box.querySelector('[data-fiber-cancel]')?.addEventListener('click',()=>{st.infraDraft=null;this.renderToolbar();this.say('Прокладка оптики отменена.');});
+      box.querySelector('[data-fiber-undo]')?.addEventListener('click',()=>{undoFiberPoint(st);this.renderToolbar();if(st.missionId==='m2')this.renderTools();});
+      box.querySelector('[data-fiber-cancel]')?.addEventListener('click',()=>{st.infraDraft=null;this.renderToolbar();if(st.missionId==='m2')this.renderTools();this.say('Прокладка оптики отменена.');});
       box.querySelector('[data-infrastructure]')?.addEventListener('click',()=>openInfrastructure(this));
       box.querySelector('[data-map-band]')?.addEventListener('change',e=>{st.mapBand=e.target.value;this.recompute({keepTools:true});this.renderToolbar();});
       box.querySelectorAll('[data-map-zoom]').forEach(b => b.addEventListener('click', () => { const r = this.canvas.getBoundingClientRect(); const action = b.dataset.mapZoom; if (action === 'city') this.mapView.showCity(); else if (action === 'reset') this.mapView.resetView(); else this.mapView.zoomAt(action === 'in' ? 1.5 : 1 / 1.5, r.width / 2, r.height / 2); this._cardPosKey = ''; this.renderMapCard(); }));
@@ -2242,6 +2266,7 @@ export class Game {
     if (!st.stations.length) return sandbox
       ? 'Карта пустая: выбери формат следующей БС справа и кликни «+» на сопке или сухую точку — смета без потолка, до 6 станций.'
       : 'Кликни по кружку «+» на сопке: первая вышка сразу покажет, куда достаёт сигнал.';
+    if(st.missionId==='m2'&&!trainingFiberDone(st))return st.infraDraft?'Оптика: поставьте изгиб кликом по карте, затем нажмите на конечную БС или «Завершить оптику» сверху.':'Пройдите практику оптики справа: выберите БС → «Начать оптику от узла» → изгиб на карте → конечная БС.';
     const left = st.mission.budget - this.spent();
     if (!sandbox && left < 0) return `Смета превышена на ${-left}: в «1 · Установка» верни 30 м вместо 40 м, в «3 · Диапазон» выбери 4G 1800 без надбавки или убери лишний узел.`;
     const badBh = ev.stations.find(s => !s.online);
@@ -2274,7 +2299,7 @@ export class Game {
     const st = this.state, ev = st.evalRes;
     const sch = ev.clusters.find(c => c.id === 'school'), fap = ev.clusters.find(c => c.id === 'fap');
     const left = st.mission.budget - this.spent();
-    const ok = ev.covPct >= 90 && ev.qualPct >= 85 && ev.capOk && sch.ok && fap.ok && left >= 0;
+    const ok = trainingFiberDone(st) && ev.covPct >= 90 && ev.qualPct >= 85 && ev.capOk && sch.ok && fap.ok && left >= 0;
     if (!ok) {
       this.audio.blip('warn');
       const ov = ev.stations.find(s => s.overloaded);
@@ -2282,7 +2307,7 @@ export class Game {
       else if (!fap.ok || !sch.ok) { const c = !fap.ok ? fap : sch; st.selectedClusterId = c.id; st.measurePoint = { x: c.x, y: c.y, label: c.short }; }
       this.say(this.nextAdvice());
       this.recompute(); this.renderToolbar();
-      toast('Сеть почти готова — посмотри подсказку наставника внизу', 'warn', `Покрытие ${ev.covPct}% (нужно 90) · качество ${ev.qualPct}% (нужно 85) · бюджет ${left >= 0 ? 'ок' : 'минус ' + (-left)}`);
+      toast('Сеть почти готова — посмотри подсказку наставника внизу', 'warn', `Покрытие ${ev.covPct}% (нужно 90) · качество ${ev.qualPct}% (нужно 85) · бюджет ${left >= 0 ? 'ок' : 'минус ' + (-left)} · оптика ${trainingFiberDone(st)?'подключена':'нужно проложить'}`);
       return;
     }
     const wet = this.terrain.evaluate(st.stations, { ...st.env, weather: 'wetsnow' });
@@ -3386,7 +3411,7 @@ export class Game {
       }
       if (this.state.stage === 'map') {
         const hit = this.mapView.pick(px, py, this.state);
-        this.mapView.hover = hit;
+        this.mapView.hover = this.state.infraDraft?{...hit,wx:this.mapView.toWorld(px,py).x,wy:this.mapView.toWorld(px,py).y}:hit;
         const d = this.mapView.describe(hit, this.state);
         if (d && (hit.type !== 'ground' || d.lines.length > 1)) {
           tip.innerHTML = `<b>${escapeHtml(d.title)}</b>${d.lines.map(l => `<div class="sub">${escapeHtml(l)}</div>`).join('')}`;
@@ -3416,6 +3441,7 @@ export class Game {
   handleSceneClick(px, py, w, h) {
     const st = this.state;
     if (st.stage === 'map') {
+      if(st.infraDraft){this._handleFiberClick(px,py);return;}
       if (st.city) { this._handleCityClick(px, py); return; }
       if (st.missionId === 'sandbox' && st.mapTool === 'repeater') {
         const w = this.mapView.toWorld(px, py);

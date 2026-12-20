@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {appendFiberPoint,finishFiberDraft,undoFiberPoint} from '../src/fiber-editor.js';
+import {appendFiberPoint,finishFiberDraft,undoFiberPoint,beginTrainingFiber,trainingFiberDone,fiberNodes,fiberRouteStats} from '../src/fiber-editor.js';
 import {cityCoord,CityTerrain} from '../src/city.js';
 import {transportStatus} from '../src/infrastructure.js';
 import {readFileSync} from 'node:fs';
@@ -48,4 +48,28 @@ test('fiber editor exposes map controls and shares completion with the infrastru
  const map=readFileSync(new URL('../src/mapview.js',import.meta.url),'utf8');
  assert.ok(map.includes('this.fiberGeometry'));
  assert.ok(map.includes('До узла · всего ≈'));
+});
+
+test('second-stage fiber practice requires a bend and connects the selected station',()=>{
+ const st={missionId:'m2',stations:[{id:'bs1',name:'БС 1',x:3,y:2}]};
+ assert.equal(trainingFiberDone(st),false);
+ assert.throws(()=>beginTrainingFiber(st,'missing'),/БС/);
+ const draft=beginTrainingFiber(st,'bs1');
+ assert.equal(fiberNodes(st)[0].id,'core');
+ assert.deepEqual(draft.points,[{x:.52,y:2.52}]);
+ assert.throws(()=>finishFiberDraft(st),/изгиб/);
+ appendFiberPoint(st,{x:2,y:3});
+ const link=finishFiberDraft(st);
+ assert.equal(trainingFiberDone(st),true);
+ assert.deepEqual(link.points.at(-1),{x:3,y:2});
+ assert.equal(st.stations[0].forceType,'fiber');
+ assert.deepEqual(st.stations[0].trainingFiberPath,link.points);
+ assert.equal(trainingFiberDone(JSON.parse(JSON.stringify(st))),true);
+ beginTrainingFiber(st,'bs1');appendFiberPoint(st,{x:1,y:1});finishFiberDraft(st);
+ assert.equal(st.infrastructure.links.length,1);
+ st.stations=[];assert.equal(trainingFiberDone(st),false);
+});
+test('local fiber preview samples the training terrain instead of the regional coastline',()=>{
+ const stats=fiberRouteStats([{x:0,y:0},{x:2,y:0}],{isWater:x=>x>1});
+ assert.equal(stats.km,2);assert.equal(stats.waterKm,1);assert.equal(stats.landKm,1);
 });
