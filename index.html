@@ -2100,9 +2100,11 @@ class MastView {
     return { x: nx * w, y: top + ny * (h - top - bot) };
   }
 
-  pick(px, py, w, h, placed = null) {
+  pick(px, py, w, h, placed = null, equipment = null) {
     const top = 34, bot = 14;
-    const nx = px / w, ny = (py - top) / (h - top - bot);
+    const nx = px / w;
+    let ny = (py - top) / (h - top - bot);
+    if(equipment&&nx>=.33&&nx<.60)ny=.84-(.84-ny)/(equipment.mastH/40);
     for (const st of BUILD_STEPS) {
       if(placed?.has(st.id))continue;
       const s = st.slot;
@@ -2118,7 +2120,9 @@ class MastView {
     const placed = m.placed;
     const cables = m.cables;
     const accent = state.accent || '#fe8019';
-    const P = (nx, ny) => this.toPx(w, h, nx, ny);
+    const equipment=state.workshop?{mastH:30,powerDbm:46,tilt:5,cooling:'passive',...state.workshopEquipment}:null;
+    const towerScale=equipment?equipment.mastH/40:1;
+    const P = (nx, ny) => this.toPx(w, h, nx, equipment&&nx>=.33&&nx<.60?.84-(.84-ny)*towerScale:ny);
     const top = 34, bot = 14;
     const gh = P(0, 0.84).y,workshop=!!state.workshop;
 
@@ -2143,7 +2147,7 @@ class MastView {
     // Blueprint grid + height ruler (0..40 m)
     ctx.strokeStyle = 'rgba(105,112,123,0.132)'; ctx.lineWidth = 1;
     const y40 = P(0, 0.08).y;
-    const rulerMax=workshop?(state.workshopEquipment?.mastH||30):40;
+    const rulerMax=40;
     for (let mtr = 0; mtr <= rulerMax; mtr += 5) {
       const y = lerp(gh, y40, mtr / rulerMax);
       ctx.beginPath(); ctx.moveTo(38, y); ctx.lineTo(w - 12, y); ctx.stroke();
@@ -2236,7 +2240,7 @@ class MastView {
       ctx.setLineDash([]);
     } else {
       ctx.strokeStyle = '#bbc2cb'; ctx.lineWidth = 1.6;
-      const segs = 11;
+      const segs = equipment?Math.round(equipment.mastH/3):11;
       const leftAt = k => lerp(baseL.x, topP.x - 3, k), rightAt = k => lerp(baseR.x, topP.x + 3, k);
       const yAt = k => lerp(baseL.y, topP.y, k);
       ctx.beginPath(); ctx.moveTo(baseL.x, baseL.y); ctx.lineTo(topP.x - 3, topP.y);
@@ -2298,10 +2302,13 @@ class MastView {
       const a = ants[i];
       if (placed.has('panels')) {
         const p = P(a.ax, a.ay);
-        const aw = Math.max(7, w * 0.018), ah = (h - top - bot) * 0.165;
+        const aw = Math.max(7, w * 0.018), ah = (h - top - bot) * 0.165*towerScale;
+        // Mechanical downtilt pivots each panel about its mounting centre.
+        ctx.save();ctx.translate(p.x,p.y+ah/2);ctx.rotate((equipment?.tilt||0)*Math.PI/180*(i===0?-1:1));ctx.translate(-p.x,-p.y-ah/2);
         ctx.fillStyle = accent; ctx.strokeStyle = '#bec5ce'; ctx.lineWidth = 1;
         ctx.beginPath(); ctx.roundRect(p.x - aw / 2, p.y, aw, ah, 2); ctx.fill(); ctx.stroke();
         ctx.fillStyle = '#bdc4cd'; ctx.fillRect(p.x - aw / 2, p.y + ah * 0.32, aw, 2); ctx.fillRect(p.x - aw / 2, p.y + ah * 0.72, aw, 2);
+        ctx.restore();
         const mastX = P(0.49, a.ay + 0.08).x;
         ctx.strokeStyle = '#939aa3'; ctx.beginPath(); ctx.moveTo(p.x, p.y + ah * 0.5); ctx.lineTo(mastX, p.y + ah * 0.5); ctx.stroke();
         if (m.powerOn) {
@@ -2315,9 +2322,15 @@ class MastView {
       }
       if (placed.has('rrh')) {
         const r = P(a.rx, a.ry);
-        const rw = Math.max(9, w * 0.024), rh = (h - top - bot) * 0.075;
+        const powerScale=equipment?({43:.78,46:1,49:1.27}[equipment.powerDbm]):1;
+        const rw = Math.max(9, w * 0.024)*powerScale, rh = (h - top - bot) * 0.075*powerScale;
         ctx.fillStyle = '#9aa1aa'; ctx.strokeStyle = '#dde1e6';
         ctx.beginPath(); ctx.roundRect(r.x - rw / 2, r.y, rw, rh, 2); ctx.fill(); ctx.stroke();
+        if(equipment){
+          ctx.strokeStyle='#68717d';ctx.lineWidth=1;
+          const fins={43:3,46:5,49:8}[equipment.powerDbm];
+          for(let k=1;k<=fins;k++){const x=r.x-rw/2+rw*k/(fins+1);ctx.beginPath();ctx.moveTo(x,r.y+5);ctx.lineTo(x,r.y+rh-4);ctx.stroke();}
+        }
         ctx.fillStyle = cables.has('rf') ? '#55b493' : '#d0a95c';
         ctx.fillRect(r.x + rw / 2 - 3, r.y + 3, 2, 2);
         if (cables.has('rf') && placed.has('panels')) {
@@ -2329,11 +2342,11 @@ class MastView {
 
     if (placed.has('panels')) {
       const p = P(0.355, 0.12);
-      drawTag(ctx, p.x + 6, p.y, 'Панельные антенны ×3', accent);
+      drawTag(ctx, p.x + 6, p.y, equipment?`Панели ×3 · наклон ${equipment.tilt}°`:'Панельные антенны ×3', accent);
     }
     if (placed.has('rrh')) {
       const p = P(0.35, 0.40);
-      drawTag(ctx, p.x + 12, p.y + 6, 'Приёмопередатчики RRH', '#dde1e6');
+      drawTag(ctx, p.x + 12, p.y + 6, equipment?`RRH ×3 · ${{43:20,46:40,49:80}[equipment.powerDbm]} Вт`:'Приёмопередатчики RRH', '#dde1e6');
     }
     if (placed.has('backhaul')) {
       drawDish(ctx, dishPos.x, dishPos.y, 1, accent);
@@ -2356,6 +2369,20 @@ class MastView {
       ctx.beginPath(); ctx.moveTo(c1.x, c0.y); ctx.lineTo(c1.x + cw * 0.42, c0.y + 5); ctx.lineTo(c1.x + cw * 0.42, c1.y - 3); ctx.lineTo(c1.x, c1.y); ctx.closePath(); ctx.fill(); ctx.stroke();
       ctx.strokeStyle = '#3e5f8f';
       for (let v = 0; v < 4; v++) { ctx.beginPath(); ctx.moveTo(c1.x + 4, c0.y + 12 + v * 4); ctx.lineTo(c1.x + cw * 0.32, c0.y + 15 + v * 4); ctx.stroke(); }
+
+      if(equipment?.cooling==='shade'){
+        // Ventilated double roof, with a visible air gap above the cabinet.
+        ctx.fillStyle='#abb2bb';ctx.strokeStyle='#d1d7df';
+        ctx.beginPath();ctx.moveTo(c0.x-9,c0.y-7);ctx.lineTo(c1.x+cw*.42+7,c0.y-7);ctx.lineTo(c1.x+cw*.42+12,c0.y-14);ctx.lineTo(c0.x-4,c0.y-14);ctx.closePath();ctx.fill();ctx.stroke();
+        ctx.beginPath();ctx.moveTo(c0.x+5,c0.y-7);ctx.lineTo(c0.x+5,c0.y);ctx.moveTo(c1.x-5,c0.y-7);ctx.lineTo(c1.x-5,c0.y);ctx.stroke();
+      }else if(equipment?.cooling==='active'){
+        const fx=c1.x+cw*.22,fy=c0.y+ch*.56,fr=Math.min(cw*.13,ch*.19);
+        ctx.fillStyle='#435366';ctx.strokeStyle='#b6c4d1';ctx.fillRect(fx-fr-4,fy-fr-5,fr*2+8,fr*2+10);ctx.strokeRect(fx-fr-4,fy-fr-5,fr*2+8,fr*2+10);
+        ctx.beginPath();ctx.arc(fx,fy,fr,0,Math.PI*2);ctx.stroke();
+        for(let k=0;k<4;k++){const a=k*Math.PI/2;ctx.beginPath();ctx.moveTo(fx,fy);ctx.lineTo(fx+Math.cos(a)*fr,fy+Math.sin(a)*fr);ctx.stroke();}
+        ctx.fillStyle='#55b493';ctx.fillRect(fx-2,fy+fr+2,4,2);
+      }
+      if(equipment)drawTag(ctx,c0.x+cw*.65,c0.y-22,{passive:'Пассивные жалюзи',shade:'Солнцезащитный кожух',active:'Активное охлаждение'}[equipment.cooling],'#c9dcf5');
 
       // IDU shelf
       if (placed.has('backhaul')) {
@@ -2545,7 +2572,7 @@ function templateComplete(template){
  return template?.version===1&&TEMPLATE_PARTS.every(p=>Array.isArray(template.parts)&&template.parts.includes(p.id))&&TEMPLATE_CABLES.every(p=>Array.isArray(template.cables)&&template.cables.includes(p.id))&&Object.keys(defaults).every(k=>TEMPLATE_OPTIONS[k].includes(template.equipment?.[k]));
 }
 function stationTemplateReady(template){return template?.approved===true&&templateComplete(template);}
-function needsStationTemplate(state,formatId){return state.missionId!=='m1'&&isCellularFormat(formatId)&&!stationTemplateReady(state.stationTemplate);}
+function needsStationTemplate(state,formatId){return !!state.city&&isCellularFormat(formatId)&&!stationTemplateReady(state.stationTemplate);}
 function addTemplatePart(draft,id){
  if(!TEMPLATE_PARTS.some(p=>p.id===id))throw Error('Неизвестный узел');
  if(!draft.parts.includes(id))draft.parts.push(id);draft.approved=false;
@@ -3003,7 +3030,7 @@ function openStationWorkshop(game){
   const select=(key,labels)=>`<select data-template-choice="${key}">${TEMPLATE_OPTIONS[key].map((value,i)=>`<option value="${value}" ${draft.equipment[key]===value?'selected':''}>${labels[i]}</option>`).join('')}</select>`;
   const oldScroll=document.querySelector('.station-workshop .modal-body')?.scrollTop||0;
   openModal({title:'Мастерская · шаблон базовой станции',sub:'Один раз соберите комплект, затем используйте его для новых сотовых БС',wide:true,panelClass:'station-workshop',html:`
-   <p class="dim">Соберите мачту и шкаф, как в обучении: нажимайте на подсвеченные места или карточки оборудования справа. Это сборочный чертёж без земли и координат. Стандарт и диапазон выбираются в основной игре.</p>
+   <p class="dim">Соберите мачту и шкаф, как в обучении: нажимайте на подсвеченные места или карточки оборудования справа. После установки узлов соедините кабели кликами по подсказкам на чертеже. Это сборочный чертёж без земли и координат. Стандарт и диапазон выбираются в основной игре.</p>
    <div class="template-equipment">
     <label>Опора${select('mastH',['Мачта 30 м','Мачта 40 м'])}</label>
     <label>Радиоблоки${select('powerDbm',['Радиоблок 20 Вт · 43 дБм','Радиоблок 40 Вт · 46 дБм','Радиоблок 80 Вт · 49 дБм'])}</label>
@@ -3013,8 +3040,6 @@ function openStationWorkshop(game){
    <h3>1 · Установите узлы (${draft.parts.length}/${TEMPLATE_PARTS.length})</h3>
    <p class="dim">Выбранные высота, мощность, наклон и охлаждение будут перенесены на новые станции.</p>
    ${schematic(draft)}
-   <h3>2 · Соедините цепочку (${draft.cables.length}/${TEMPLATE_CABLES.length})</h3>
-   <div class="template-connections">${TEMPLATE_CABLES.map(c=>`<button type="button" class="btn ${draft.cables.includes(c.id)?'done':''}" data-template-cable="${c.id}" ${!allParts||draft.cables.includes(c.id)||next?.id!==c.id?'disabled':''}>${draft.cables.includes(c.id)?'✓':'→'} ${c.label}</button>`).join('')}</div>
    <p class="info-box">В шаблоне собирается внутренний тракт. После установки БС на карте всё равно нужен реальный путь к ядру — проложенная оптика или настроенная РРЛ. Опора не появится на карте до отдельного клика по площадке. Сборка шаблона бесплатная; каждая установленная станция оплачивается по обычным правилам.</p>
   `,actions:[{label:'Вернуться без установки',onClick:()=>closeModal()},{label:'Проверить и сохранить шаблон',kind:'btn-accent',disabled:!templateComplete(draft),onClick:()=>{
     try{
@@ -3032,11 +3057,10 @@ function openStationWorkshop(game){
     },0);
     const point=e=>{const r=canvas.getBoundingClientRect();return {x:(e.clientX-r.left)*canvas.width/r.width,y:(e.clientY-r.top)*canvas.height/r.height};};
     draw();
-    canvas.onpointermove=e=>{const p=point(e),id=view.pick(p.x,p.y,canvas.width,canvas.height,placed);canvas.style.cursor=id?'pointer':'default';draw(id==='cable'?null:id);};
+    canvas.onpointermove=e=>{const p=point(e),id=view.pick(p.x,p.y,canvas.width,canvas.height,placed,draft.equipment);canvas.style.cursor=id?'pointer':'default';draw(id==='cable'?null:id);};
     canvas.onpointerleave=()=>draw();
-    canvas.onclick=e=>{const p=point(e),id=view.pick(p.x,p.y,canvas.width,canvas.height,placed);try{if(id==='cable'&&allParts&&next)addTemplateCable(draft,next.id);else if(id&&id!=='cable')addTemplatePart(draft,id);else return;render();}catch(error){toast(esc(error.message),'warn');}};
+    canvas.onclick=e=>{const p=point(e),id=view.pick(p.x,p.y,canvas.width,canvas.height,placed,draft.equipment);try{if(id==='cable'&&allParts&&next)addTemplateCable(draft,next.id);else if(id&&id!=='cable')addTemplatePart(draft,id);else return;render();}catch(error){toast(esc(error.message),'warn');}};
     root.querySelectorAll('[data-template-part]').forEach(node=>node.onclick=()=>{addTemplatePart(draft,node.dataset.templatePart);render();});
-    root.querySelectorAll('[data-template-cable]').forEach(button=>button.onclick=()=>{try{addTemplateCable(draft,button.dataset.templateCable);render();}catch(error){toast(esc(error.message),'warn');}});
    }});
  };
  render();
@@ -4722,21 +4746,35 @@ class CityTerrain {
       // Broadcasting: a coarse outer halo reveals weak reception beyond the
       // old local circle, without tracing every distant 250 m cell separately.
       if(fmt.broadcast) {
-        const stride=8; // 2 km sampling over the entire available map
-        const left=0,right=CITY_NX-1,top=0,bottom=CITY_NY-1;
-        for(let j=top;j<=bottom;j+=stride)for(let i=left;i<=right;i+=stride) {
-          const targets=[];
-          for(let dy=0;dy<stride&&j+dy<=bottom;dy++)for(let dx=0;dx<stride&&i+dx<=right;dx++) {
-            const idx=(j+dy)*CITY_NX+i+dx;
-            if(!this.cityCells[idx])continue;
-            const x=CITY_BOUNDS.minX+(i+dx+.5)*CITY_STEP,y=CITY_BOUNDS.minY+(j+dy+.5)*CITY_STEP;
-            if((x-s.x)**2+(y-s.y)**2>radius**2)targets.push(idx);
+        // The land mask and 2 km block membership are station-independent.
+        // Build them once, not by scanning 8 million cells per transmitter.
+        if(!this.broadcastBlocks){
+          this.broadcastBlocks=[];
+          const stride=8;
+          for(let j=0;j<CITY_NY;j+=stride)for(let i=0;i<CITY_NX;i+=stride){
+            const targets=[];
+            for(let dy=0;dy<stride&&j+dy<CITY_NY;dy++)for(let dx=0;dx<stride&&i+dx<CITY_NX;dx++){
+              const idx=(j+dy)*CITY_NX+i+dx;
+              if(this.cityCells[idx])targets.push(idx);
+            }
+            if(targets.length)this.broadcastBlocks.push(Uint32Array.from(targets));
+          }
+        }
+        for(const block of this.broadcastBlocks){
+          // Only blocks crossing the small high-resolution disk need filtering.
+          const first=block[0],bx=CITY_BOUNDS.minX+(first%CITY_NX+.5)*CITY_STEP,by=CITY_BOUNDS.minY+(Math.floor(first/CITY_NX)+.5)*CITY_STEP;
+          let targets=block;
+          if(Math.abs(bx-s.x)<radius+2&&Math.abs(by-s.y)<radius+2){
+            targets=block.filter(idx=>{
+              const x=CITY_BOUNDS.minX+(idx%CITY_NX+.5)*CITY_STEP,y=CITY_BOUNDS.minY+(Math.floor(idx/CITY_NX)+.5)*CITY_STEP;
+              return (x-s.x)**2+(y-s.y)**2>radius**2;
+            });
           }
           if(!targets.length)continue;
           const idx=targets[Math.floor(targets.length/2)];
           const x=CITY_BOUNDS.minX+(idx%CITY_NX+.5)*CITY_STEP,y=CITY_BOUNDS.minY+(Math.floor(idx/CITY_NX)+.5)*CITY_STEP;
           const link=this.linkAt(s,{x,y},env,{...options,coarse:true});
-          if(link && (fmt.longwave&&fmt.freqMHz>=3||link.level+26>=fmt.minRsrp-25))for(const idx of targets)cells.push({idx,link});
+          if(link&&(fmt.longwave&&fmt.freqMHz>=3||link.level+26>=fmt.minRsrp-25))for(const idx of targets)cells.push({idx,link});
         }
       }
       const contextCells=[];
@@ -4749,7 +4787,7 @@ class CityTerrain {
         const link=this.linkAt(s,{x,y},env,{...options,coarse:true});
         if(link)contextCells.push({idx:j*CONTEXT_RF.nx+i,link});
       }
-      field = { key, cells, contextCells, azimuth: s.azimuth, weather: weatherSignature(env) };
+      field = { key, station:s, cells, contextCells, azimuth: s.azimuth, weather: weatherSignature(env) };
       this.fields.set(s, field);
     }
     return field;
@@ -4781,33 +4819,59 @@ class CityTerrain {
       this.network = { fields, paths, indices,contextPaths,contextIndices };
     }
     const { paths, indices } = this.network;
-    const changed = [];
-    fields.forEach((field, i) => {
-      const { azimuth } = stations.find(s=>this.fields.get(s)===field);
-      if (field.azimuth === azimuth && field.weather === weatherSignature(env)) return;
-      for (const c of [...field.cells,...field.contextCells]) c.link = receive(c.link, azimuth, env);
-      field.azimuth = azimuth;
-      field.weather = weatherSignature(env);
-      changed.push(field);
-    });
-    const partial = sameSites && changed.length === 1;
-    const grid = partial ? {...prev.grid} : Object.create(null);
-    let covered = partial ? prev.covered : 0, quality = partial ? prev.quality : 0;
-    const affected = partial ? changed[0].cells.map(c => c.idx) : indices;
-    for (const idx of affected) {
-      if (this.cityCells[idx]&&grid[idx]?.status === 'good') covered--;
-      if (this.cityCells[idx]&&grid[idx]?.quality) quality--;
-      const r = reception(paths[idx].map(c => c.link));
-      grid[idx] = r;
-      if (this.cityCells[idx]&&r.status === 'good') covered++;
-      if (this.cityCells[idx]&&r.quality) quality++;
+    const changed = [], signature=weatherSignature(env);
+    for(const field of fields){
+      const azimuth=field.station.azimuth;
+      if(field.azimuth===azimuth&&field.weather===signature)continue;
+      // A broadcast halo deliberately shares one path across a 2 km block.
+      // Preserve that sharing when weather/azimuth changes instead of creating
+      // and recalculating up to 64 identical receiver objects per block.
+      const updated=new Map();
+      const update=c=>{
+        let link=updated.get(c.link);
+        if(!link){link=receive(c.link,azimuth,env);updated.set(c.link,link);}
+        c.link=link;
+      };
+      field.cells.forEach(update);field.contextCells.forEach(update);
+      field.azimuth=azimuth;field.weather=signature;changed.push(field);
     }
-    Object.assign(this.network, { grid, covered, quality });
-    const contextGrid=Object.create(null);
-    for(const idx of this.network.contextIndices)contextGrid[idx]=reception(this.network.contextPaths[idx].map(c=>c.link));
+    // Repeated UI recomputes must not rebuild an unchanged reception grid.
+    // A trie also shares reception results for identical coarse-path tuples,
+    // including overlapping transmitters; interference is still calculated.
+    const memo=new Map();let memoNodes=0;
+    const cellReception=cells=>{
+      let node=memo;
+      for(const c of cells){
+        let child=node.get(c.link);
+        if(!child){
+          if(memoNodes>=100000)return reception(cells.map(c=>c.link));
+          child=new Map();node.set(c.link,child);memoNodes++;
+        }
+        node=child;
+      }
+      if(!node.result)node.result=reception(cells.map(c=>c.link));
+      return node.result;
+    };
+    const unchanged=sameSites&&changed.length===0;
+    const partial=sameSites&&changed.length===1;
+    const grid=unchanged?prev.grid:partial?Object.assign(Object.create(null),prev.grid):Object.create(null);
+    let covered=unchanged||partial?prev.covered:0,quality=unchanged||partial?prev.quality:0;
+    const affected=unchanged?[]:partial?changed[0].cells.map(c=>c.idx):indices;
+    for(const idx of affected){
+      if(this.cityCells[idx]&&grid[idx]?.status==='good')covered--;
+      if(this.cityCells[idx]&&grid[idx]?.quality)quality--;
+      const r=cellReception(paths[idx]);grid[idx]=r;
+      if(this.cityCells[idx]&&r.status==='good')covered++;
+      if(this.cityCells[idx]&&r.quality)quality++;
+    }
+    const contextGrid=unchanged?prev.contextGrid:partial?Object.assign(Object.create(null),prev.contextGrid):Object.create(null);
+    const contextAffected=unchanged?[]:partial?changed[0].contextCells.map(c=>c.idx):this.network.contextIndices;
+    for(const idx of contextAffected)contextGrid[idx]=cellReception(this.network.contextPaths[idx]);
+    Object.assign(this.network,{grid,covered,quality,contextGrid});
+    if(!unchanged)this.coverageRevision=(this.coverageRevision||0)+1;
     const pct = n => Math.round(10000 * n / this.landCount) / 100;
     return {
-      stations, clusters: [], grid, indices, contextGrid,contextIndices:this.network.contextIndices, covPct: pct(covered), qualPct: pct(quality),
+      revision:this.coverageRevision, stations, clusters: [], grid, indices, contextGrid,contextIndices:this.network.contextIndices, covPct: pct(covered), qualPct: pct(quality),
       coveredKm2: covered * CITY_STEP ** 2, capOk: true, totalPop: 0, onlinePop: 0, demandMbps: 0, capacityMbps: 0,
     };
   }
@@ -6305,15 +6369,15 @@ function regionalHeatColor(g, mode) {
     const level=g.rsrp-g.link.minRsrp;
     const metric=mode==='quality'?Math.min(level,g.sinr-(g.broadcast?.digital?formatFor({formatId:g.link.formatId}).threshold:0)):level;
     if(metric< -25)return null;
-    if(metric< -5)return [115,145,195,Math.round(18+(metric+25)*1.8)];
+    if(metric< -5)return [115,145,195,Math.round((18+(metric+25)*1.8)*clamp((metric+25)/10,0,1))];
     if(metric<0)return [220,130,80,70];
     if(metric<10)return [225,185,95,95];
     return [110,215,165,Math.round(Math.min(155,110+metric))];
   }
-  if (!g || g.rsrp < g.link.minRsrp - 5) return null;
+  if (!g?.link || g.rsrp < g.link.minRsrp - 5) return null;
   const metric = mode === 'quality' ? g.sinr : g.rsrp - g.link.minRsrp;
   const value = clamp((metric + 5) / (mode === 'quality' ? 25 : 30), 0, 1);
-  return [Math.round(230 - value * 125), Math.round(130 + value * 85), Math.round(80 + value * 90), Math.round(65 + value * 70)];
+  return [Math.round(230 - value * 125), Math.round(130 + value * 85), Math.round(80 + value * 90), Math.round((65 + value * 70)*clamp((g.rsrp-g.link.minRsrp+5)/10,0,1))];
 }
 
 const SCALE = 7; // offscreen px per 50 m cell -> 840 x 630
@@ -6508,7 +6572,7 @@ class MapView {
       this.cityBaseKey = key;
     }
     ctx.drawImage(this.cityBase, 0, 0, w, h);
-    if (!detail && state.evalRes?.stations.length) this._drawCityHeat(ctx, state.mapEval||state.evalRes, state.overlay);
+    if (state.evalRes?.stations.length) this._drawCityHeat(ctx, state.mapEval||state.evalRes, state.overlay);
     ctx.save();
     const regionLabels=[['КИТАЙ',130.2,45.6],['КНДР',130.1,42.05],['ХАБАРОВСКИЙ КРАЙ',136,48.7],['САХАЛИН',142.45,47],['ПРИМОРСКИЙ КРАЙ',135.9,46.1]];
     if(this.zoom<.12)for(const [name,lon,lat] of regionLabels){
@@ -6564,8 +6628,8 @@ class MapView {
       this.cityHeat = document.createElement('canvas');
       this.cityHeat.width = CITY_NX; this.cityHeat.height = CITY_NY;
     }
-    if (this.cityHeatKey !== `${ev.stamp}:${overlay}`) {
-      this.cityHeatKey = `${ev.stamp}:${overlay}`;
+    if (this.cityHeatKey !== `${ev.revision??ev.stamp}:${overlay}`) {
+      this.cityHeatKey = `${ev.revision??ev.stamp}:${overlay}`;
       const hc = this.cityHeat.getContext('2d'), img = hc.createImageData(CITY_NX, CITY_NY);
       for (const i of ev.indices) {
         const col = regionalHeatColor(ev.grid[i], overlay);
@@ -6578,8 +6642,8 @@ class MapView {
     ctx.imageSmoothingEnabled = true;
     if(ev.contextGrid){
       if(!this.contextHeat)this.contextHeat=document.createElement('canvas');
-      if(this.contextHeatKey!==`${ev.stamp}:${overlay}`){
-        this.contextHeatKey=`${ev.stamp}:${overlay}`;
+      if(this.contextHeatKey!==`${ev.revision??ev.stamp}:${overlay}`){
+        this.contextHeatKey=`${ev.revision??ev.stamp}:${overlay}`;
         this.contextHeat.width=CONTEXT_RF.nx;this.contextHeat.height=CONTEXT_RF.ny;
         const cc=this.contextHeat.getContext('2d'),im=cc.createImageData(CONTEXT_RF.nx,CONTEXT_RF.ny);
         for(const idx of ev.contextIndices){const col=regionalHeatColor(ev.contextGrid[idx],overlay);if(col)im.data.set(col,idx*4);}
@@ -6611,7 +6675,7 @@ class MapView {
         let r = 0, gg = 0, b = 0, a = 0;
         const gMin = g.link && g.link.minRsrp != null ? g.link.minRsrp : -108;
         if (mode === 'quality') {
-          if (g.rsrp < gMin - 4) { r = 150; gg = 160; b = 170; a = 22; }
+          if (g.rsrp < gMin - 4) { r = 150; gg = 160; b = 170; a = 0; }
           else if (g.sinr >= 12) { r = 150; gg = 208; b = 180; a = 104; }
           else if (g.sinr >= 3) { r = 125; gg = 180; b = 156; a = 90; }
           else if (g.sinr >= -3) { r = 205; gg = 168; b = 95; a = 90; }
@@ -6621,7 +6685,8 @@ class MapView {
         else if (g.rsrp >= -102 && g.sinr >= -3) { r = 140; gg = 185; b = 165; a = 84; }
         else if (g.rsrp >= gMin && g.sinr >= -3) { r = 205; gg = 168; b = 95; a = 78; }
         else if (g.rsrp >= gMin - 5) { r = 175; gg = 145; b = 85; a = 48; }
-        else { r = 140; gg = 150; b = 160; a = 22; }
+        else { r = 140; gg = 150; b = 160; a = 0; }
+        a*=clamp((g.rsrp-gMin+5)/8,0,1);
         img.data[idx * 4] = r; img.data[idx * 4 + 1] = gg; img.data[idx * 4 + 2] = b; img.data[idx * 4 + 3] = a;
       }
     }
@@ -8209,7 +8274,7 @@ const { SIGNAL_AUDIO_PROFILES: SIGNAL_AUDIO_PROFILES, synthesizeSignature: synth
 // Calm SDR-style WebAudio: UI blips on one bus, VFO receiver monitor on a separately muted bus.
 // Everything is synthesized locally (no audio files); receiver audio ALWAYS starts muted.
 const { clamp: clamp } = __load("utils.js");
-function rxProfileOf(sig, powerDbm = -110, squelch = -99) {
+function rxProfileOf(sig, powerDbm = -110, squelch = -128) {
   if (!sig || powerDbm <= squelch) return 'noise';
   if (sig.kind === 'rogue') return 'rogue';
   if (sig.audioKind) return sig.audioKind;
@@ -8223,6 +8288,9 @@ function rxProfileOf(sig, powerDbm = -110, squelch = -99) {
   if (f < 900) return 'damps';
   return 'lte';
 }
+
+// Audible monitor AGC, not a claim that the digital payload can be decoded.
+function weakSignalGain(powerDbm){return clamp((powerDbm+128)/18,0,1);}
 
 class RadioAudio {
   constructor() {
@@ -8426,7 +8494,7 @@ class RadioAudio {
     } else this.signatureGain.gain.setTargetAtTime(level,this.ctx.currentTime,.05);
   }
 
-  update({ powerDbm = -110, snrDb = 0, squelch = -99, offTuneHz = 0, jammed = false, paused = false, signal = null, noiseDbm = -105, receiverBandwidthHz = 20e6 } = {}) {
+  update({ powerDbm = -110, snrDb = 0, squelch = -128, offTuneHz = 0, jammed = false, paused = false, signal = null, noiseDbm = -105, receiverBandwidthHz = 20e6 } = {}) {
     const prof = rxProfileOf(signal, powerDbm, squelch);
     this.lastProfile = prof;
     if (!this.ctx) return;
@@ -8449,9 +8517,9 @@ class RadioAudio {
     const skirtHz = narrow ? 750e3 : Math.max(2.5e6, bwHz * 0.35);
     const tune = open ? (off <= coreHz ? 1 : clamp(1 - (off - coreHz) / skirtHz, 0.12, 1)) : 0;
     const het = open && off > coreHz * 0.7 && off < coreHz + skirtHz ? clamp(1 - Math.abs(off - coreHz) / skirtHz, 0, 1) * strong : 0;
-    const lvl = tune * (0.35 + 0.65 * strong);
+    const lvl = tune * (0.35 + 0.65 * strong)*weakSignalGain(powerDbm);
     const hasSignature=SIGNAL_AUDIO_PROFILES.includes(prof);
-    this._signature(prof,hasSignature&&open?.16*lvl*(.25+.75*snrN):0);
+    this._signature(prof,hasSignature&&open?.24*lvl*(.4+.6*snrN):0);
 
     let nf = 1000, nq = 0.8, ng = 0.014 + (noiseDbm + 106) * 0.001;
     let tg = 0, tf = 520 + clamp(off / 6e6, 0, 1) * 900;
@@ -8566,6 +8634,7 @@ class RadioAudio {
 }
 
 __exports.rxProfileOf = rxProfileOf;
+__exports.weakSignalGain = weakSignalGain;
 __exports.RadioAudio = RadioAudio;
 return __exports;
 });
@@ -8912,6 +8981,23 @@ const TRAINING_MENU = {
       id: 'basics', title: '1 · Как устроена связь вокруг нас',
       lessons: [
         {
+          id: 'bs', title: 'Сборка БС: мачта, антенны, RRH и климатический шкаф', tag: 'Устройство БС', minutes: 3,
+          summary: 'Собираем цепочку от панели на мачте до ядра сети без «магии в столбе».',
+          points: [
+            'Три панельные антенны делят местность вокруг опоры на сектора по 120°.',
+            'RRH (приёмопередатчики) вешают прямо под панелями: короткий ВЧ-джампер теряет меньше 1 дБ, а длинный фидер «съел» бы заметную долю мощности.',
+            'Вниз к системному блоку BBU в климатическом шкафу идёт оптика; там же стоят аккумуляторы −48 В на несколько часов резерва.',
+          ],
+          formula: 'КСВ при приёмке обычно < 1,5: высокий КСВ означает, что часть мощности отражается обратно из разъёма или кабеля.',
+          check: {
+            q: 'Почему RRH поднимают на мачту вплотную к антенне?',
+            options: ['Чтобы короткий ВЧ-кабель не съедал мощность', 'Чтобы RRH ловил спутники GPS', 'Чтобы охлаждать BBU ветром'],
+            answer: 0,
+            explain: 'ВЧ-фидер на каждом метре гасит сигнал. От RRH вниз данные идут уже по оптике почти без потерь.',
+          },
+          practice: { mission: 'm1', label: 'Собрать БС по категориям', coach: 'Справа оборудование разбито на 4 категории: опора → антенны и RRH → шкаф с BBU и АКБ → канал до ядра. Собери все 6 узлов.' },
+        },
+        {
           id: 'wave', title: 'Радиоволна почти как свет: сопка, лес и стекло', tag: 'Физика · волны', minutes: 3,
           summary: 'Почему за холмом связь пропадает, даже если до вышки на карте всего километр.',
           points: [
@@ -8927,23 +9013,6 @@ const TRAINING_MENU = {
             explain: 'Главная причина — препятствие на пути луча. Проверяем профиль луча и прямую видимость, а не настройки телефона.',
           },
           practice: { mission: 'm2', cat: 'mount', stage: 'map', label: 'Проверить тень сопки в Бухтово', coach: 'Кликни по станции на карте → категория «1 · Установка» → «Профиль луча». Затем кликни по метке ФАП: увидишь, какой гребень закрывает луч.' },
-        },
-        {
-          id: 'bs', title: 'Что висит на вышке: антенны, RRH, шкаф BBU и АКБ', tag: 'Устройство БС', minutes: 3,
-          summary: 'Собираем цепочку от панели на мачте до ядра сети без «магии в столбе».',
-          points: [
-            'Три панельные антенны делят местность вокруг опоры на сектора по 120°.',
-            'RRH (приёмопередатчики) вешают прямо под панелями: короткий ВЧ-джампер теряет меньше 1 дБ, а длинный фидер «съел» бы заметную долю мощности.',
-            'Вниз к системному блоку BBU в климатическом шкафу идёт оптика; там же стоят аккумуляторы −48 В на несколько часов резерва.',
-          ],
-          formula: 'КСВ при приёмке обычно < 1,5: высокий КСВ означает, что часть мощности отражается обратно из разъёма или кабеля.',
-          check: {
-            q: 'Почему RRH поднимают на мачту вплотную к антенне?',
-            options: ['Чтобы короткий ВЧ-кабель не съедал мощность', 'Чтобы RRH ловил спутники GPS', 'Чтобы охлаждать BBU ветром'],
-            answer: 0,
-            explain: 'ВЧ-фидер на каждом метре гасит сигнал. От RRH вниз данные идут уже по оптике почти без потерь.',
-          },
-          practice: { mission: 'm1', label: 'Собрать БС по категориям', coach: 'Справа оборудование разбито на 4 категории: опора → антенны и RRH → шкаф с BBU и АКБ → канал до ядра. Собери все 6 узлов.' },
         },
       ],
     },
@@ -11770,7 +11839,7 @@ class Game {
       if(st.mapBand && st.mapBand!=='all' && !bandOptions.includes(Number(st.mapBand)))bandOptions.push(Number(st.mapBand));
       box.innerHTML = `
         ${st.city?`<button class="tool-btn" data-infrastructure>${st.broadcast?'📡 РРЛ / MMDS · ТВ и радио':'☎ Терминалы / транспорт'}${st.infraDraft?' · Завершить оптику':''}</button><div class="tool-group band-filter"><label>Диапазон <select data-map-band aria-label="Диапазон карты"><option value="all">Все диапазоны</option>${bandOptions.map(f=>`<option value="${f}" ${String(st.mapBand)===String(f)?'selected':''}>${f} МГц · ${st.stations.filter(s=>formatFor(s).freqMHz===f).length} БС</option>`).join('')}</select></label><span data-band-summary>${(st.mapEval||st.evalRes)?.coveredKm2?.toFixed(2)||'0'} км² · ${(st.mapEval||st.evalRes)?.covPct||0}% суши</span>${st.broadcast?'<span class="broadcast-legend" title="Зелёный — уверенно; жёлтый — небольшой запас; оранжевый — ниже порога; синий — слабый сигнал, приём не гарантирован. Внешняя зона приближённая, сетка 2 км.">🟢 Уверенно · 🟡 На границе · 🟠 Ниже порога · 🔵 Слабо</span>':''}</div>`:''}
-        ${st.allowPlace&&isCellularFormat(st.nextFormatId)?`<button class="tool-btn ${stationTemplateReady(st.stationTemplate)?'':'accent'}" data-station-workshop>${stationTemplateReady(st.stationTemplate)?'✓ Шаблон БС':'⚒ Собрать шаблон БС'}</button>`:''}
+        ${st.city&&st.allowPlace&&isCellularFormat(st.nextFormatId)?`<button class="tool-btn ${stationTemplateReady(st.stationTemplate)?'':'accent'}" data-station-workshop>${stationTemplateReady(st.stationTemplate)?'✓ Шаблон БС':'⚒ Собрать шаблон БС'}</button>`:''}
         ${st.missionId!=='m1'?`<button class="tool-btn ${st.fiberPicker||st.infraDraft?'active accent':''}" data-map-fiber ${st.infraDraft?'disabled':''}>⌁ Оптика</button>`:''}
         ${st.fiberPicker&&!st.infraDraft?`<form class="fiber-route-picker" data-fiber-picker aria-label="Новая оптическая линия">
           <b>1 · Выберите узлы</b>
@@ -13058,11 +13127,11 @@ class Game {
     const sub = document.getElementById('sdr-audio-sub');
     if (sub) {
       const rxSig = info.onRogue ? info.rogue : info.hit;
-      const prof = rxProfileOf(rxSig, m.powerDbm, -99);
+      const prof = rxProfileOf(rxSig, m.powerDbm, -128);
       const desc = prof==='tv-sound'?`${rxSig.tag} · контрольный тон 400–1000 Гц`:(SIGNAL_AUDIO_TEXT[prof]?.replace('AM-огибающая',this.audio.demodulation==='NFM'?'NFM-дискриминатор':'AM-огибающая')) || (this.state?.broadcast&&rxSig?`${rxSig.tag} · учебный синтез`:RX_PROFILE_TEXT[prof] || RX_PROFILE_TEXT.noise);
       const audible = this.audio.isRxAudible();
       const modalPause = audible && (isModalOpen() || (this.state && this.state.finished));
-      const txt = audible ? (modalPause ? `Пауза (окно поверх пульта) · ${desc}` : `Слышно: ${desc}${rxSig?.rdsText||''}`) : `Мьют · под VFO: ${desc}`;
+      const txt = audible ? (modalPause ? `Пауза (окно поверх пульта) · ${desc}` : `Слышно: ${m.powerDbm < -110 && prof!=='noise'?'Слабый след в шуме · ':''}${desc}${rxSig?.rdsText||''}`) : `Мьют · под VFO: ${desc}`;
       if (sub.textContent !== txt) sub.textContent = txt;
       sub.classList.toggle('warn-text', audible && prof === 'rogue');
       sub.title = 'Учебный синтез тембра по типу сигнала под VFO, не запись реальной сети оператора';
@@ -13275,7 +13344,7 @@ class Game {
       this.meterTimer += dt;
       if (this.meterTimer >= 0.25) {
         this.meterTimer = 0;
-        this.audio.update({ powerDbm: -108, snrDb: 0, squelch: -99, offTuneHz: 9e6, jammed: false, paused: true, signal: null });
+        this.audio.update({ powerDbm: -108, snrDb: 0, squelch: -128, offTuneHz: 9e6, jammed: false, paused: true, signal: null });
       }
       return;
     }
@@ -13349,7 +13418,7 @@ class Game {
       const rxSig = info.onRogue ? info.rogue : info.hit;
       const sc = this.getRadioScenario();
       this.audio.update({
-        powerDbm: m.powerDbm, snrDb: m.snrDb, squelch: -99,
+        powerDbm: m.powerDbm, snrDb: m.snrDb, squelch: -128,
         offTuneHz: rxSig ? (this.spectrum.vfoMHz - rxSig.fcMHz) * 1e6 : m.offTuneHz,
         jammed: m.jammed, paused:paused||isModalOpen(), signal: rxSig, receiverBandwidthHz:this.spectrum.bwMHz*1e6,
         noiseDbm: sc.noiseDbm != null ? sc.noiseDbm : -105,

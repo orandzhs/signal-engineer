@@ -49,3 +49,20 @@ test('second lesson can finish at 93 percent after the separate manual fiber exe
   assert.ok(result);assert.equal(result.wetPass,true);
  }finally{globalThis.document=oldDocument;}
 });
+test('workshop equipment selections change physical drawing geometry and preserve picking',()=>{
+ const draw=equipment=>{const st=state(true);st.workshopEquipment={mastH:30,powerDbm:46,tilt:2,cooling:'passive',...equipment};const ctx=context();new MastView().draw(ctx,900,560,st,0);return ctx.calls;};
+ const base=draw({});
+ for(const equipment of [{mastH:40},{powerDbm:43},{powerDbm:49},{tilt:5},{tilt:8},{cooling:'shade'},{cooling:'active'}]){
+  const geometry=calls=>calls.filter(c=>c[0]!=='fillText');
+  assert.notDeepEqual(geometry(draw(equipment)),geometry(base));
+ }
+ const rotations=draw({tilt:8}).filter(c=>c[0]==='rotate');
+ assert.equal(rotations.length,3);assert.ok(rotations.every(c=>Math.abs(Math.abs(c[1])-8*Math.PI/180)<1e-12));
+ const v=new MastView();
+ for(const mastH of [30,40]){
+  const p=v.toPx(900,560,.49,.84-(.84-.2)*mastH/40);
+  assert.equal(v.pick(p.x,p.y,900,560,new Set(['mast']),{mastH}),'panels');
+ }
+ const lines=draw({powerDbm:49}).filter(c=>c[0]==='lineTo');
+ assert.ok(lines.length>draw({powerDbm:43}).filter(c=>c[0]==='lineTo').length);
+});

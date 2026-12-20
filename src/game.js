@@ -2101,7 +2101,7 @@ export class Game {
       if(st.mapBand && st.mapBand!=='all' && !bandOptions.includes(Number(st.mapBand)))bandOptions.push(Number(st.mapBand));
       box.innerHTML = `
         ${st.city?`<button class="tool-btn" data-infrastructure>${st.broadcast?'📡 РРЛ / MMDS · ТВ и радио':'☎ Терминалы / транспорт'}${st.infraDraft?' · Завершить оптику':''}</button><div class="tool-group band-filter"><label>Диапазон <select data-map-band aria-label="Диапазон карты"><option value="all">Все диапазоны</option>${bandOptions.map(f=>`<option value="${f}" ${String(st.mapBand)===String(f)?'selected':''}>${f} МГц · ${st.stations.filter(s=>formatFor(s).freqMHz===f).length} БС</option>`).join('')}</select></label><span data-band-summary>${(st.mapEval||st.evalRes)?.coveredKm2?.toFixed(2)||'0'} км² · ${(st.mapEval||st.evalRes)?.covPct||0}% суши</span>${st.broadcast?'<span class="broadcast-legend" title="Зелёный — уверенно; жёлтый — небольшой запас; оранжевый — ниже порога; синий — слабый сигнал, приём не гарантирован. Внешняя зона приближённая, сетка 2 км.">🟢 Уверенно · 🟡 На границе · 🟠 Ниже порога · 🔵 Слабо</span>':''}</div>`:''}
-        ${st.allowPlace&&isCellularFormat(st.nextFormatId)?`<button class="tool-btn ${stationTemplateReady(st.stationTemplate)?'':'accent'}" data-station-workshop>${stationTemplateReady(st.stationTemplate)?'✓ Шаблон БС':'⚒ Собрать шаблон БС'}</button>`:''}
+        ${st.city&&st.allowPlace&&isCellularFormat(st.nextFormatId)?`<button class="tool-btn ${stationTemplateReady(st.stationTemplate)?'':'accent'}" data-station-workshop>${stationTemplateReady(st.stationTemplate)?'✓ Шаблон БС':'⚒ Собрать шаблон БС'}</button>`:''}
         ${st.missionId!=='m1'?`<button class="tool-btn ${st.fiberPicker||st.infraDraft?'active accent':''}" data-map-fiber ${st.infraDraft?'disabled':''}>⌁ Оптика</button>`:''}
         ${st.fiberPicker&&!st.infraDraft?`<form class="fiber-route-picker" data-fiber-picker aria-label="Новая оптическая линия">
           <b>1 · Выберите узлы</b>
@@ -3389,11 +3389,11 @@ export class Game {
     const sub = document.getElementById('sdr-audio-sub');
     if (sub) {
       const rxSig = info.onRogue ? info.rogue : info.hit;
-      const prof = rxProfileOf(rxSig, m.powerDbm, -99);
+      const prof = rxProfileOf(rxSig, m.powerDbm, -128);
       const desc = prof==='tv-sound'?`${rxSig.tag} · контрольный тон 400–1000 Гц`:(SIGNAL_AUDIO_TEXT[prof]?.replace('AM-огибающая',this.audio.demodulation==='NFM'?'NFM-дискриминатор':'AM-огибающая')) || (this.state?.broadcast&&rxSig?`${rxSig.tag} · учебный синтез`:RX_PROFILE_TEXT[prof] || RX_PROFILE_TEXT.noise);
       const audible = this.audio.isRxAudible();
       const modalPause = audible && (isModalOpen() || (this.state && this.state.finished));
-      const txt = audible ? (modalPause ? `Пауза (окно поверх пульта) · ${desc}` : `Слышно: ${desc}${rxSig?.rdsText||''}`) : `Мьют · под VFO: ${desc}`;
+      const txt = audible ? (modalPause ? `Пауза (окно поверх пульта) · ${desc}` : `Слышно: ${m.powerDbm < -110 && prof!=='noise'?'Слабый след в шуме · ':''}${desc}${rxSig?.rdsText||''}`) : `Мьют · под VFO: ${desc}`;
       if (sub.textContent !== txt) sub.textContent = txt;
       sub.classList.toggle('warn-text', audible && prof === 'rogue');
       sub.title = 'Учебный синтез тембра по типу сигнала под VFO, не запись реальной сети оператора';
@@ -3606,7 +3606,7 @@ export class Game {
       this.meterTimer += dt;
       if (this.meterTimer >= 0.25) {
         this.meterTimer = 0;
-        this.audio.update({ powerDbm: -108, snrDb: 0, squelch: -99, offTuneHz: 9e6, jammed: false, paused: true, signal: null });
+        this.audio.update({ powerDbm: -108, snrDb: 0, squelch: -128, offTuneHz: 9e6, jammed: false, paused: true, signal: null });
       }
       return;
     }
@@ -3680,7 +3680,7 @@ export class Game {
       const rxSig = info.onRogue ? info.rogue : info.hit;
       const sc = this.getRadioScenario();
       this.audio.update({
-        powerDbm: m.powerDbm, snrDb: m.snrDb, squelch: -99,
+        powerDbm: m.powerDbm, snrDb: m.snrDb, squelch: -128,
         offTuneHz: rxSig ? (this.spectrum.vfoMHz - rxSig.fcMHz) * 1e6 : m.offTuneHz,
         jammed: m.jammed, paused:paused||isModalOpen(), signal: rxSig, receiverBandwidthHz:this.spectrum.bwMHz*1e6,
         noiseDbm: sc.noiseDbm != null ? sc.noiseDbm : -105,
