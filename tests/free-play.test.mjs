@@ -49,3 +49,20 @@ test('main New Game exposes regional free play and restoration bypasses training
  assert.ok(game.includes('if (!this.state?.city || this.state.fullSandbox) return;'));
  assert.ok(game.includes('if(st.city && !st.fullSandbox && migrateRetro450(st))'));
 });
+test('sandbox exposes television and radio cards without first selecting a broadcast station',async()=>{
+ globalThis.document={addEventListener(){}};
+ const {Game}=await import('../src/game.js');
+ const elements=[];
+ const oldCreate=globalThis.document.createElement;
+ globalThis.document.createElement=()=>{
+  const node={innerHTML:'',querySelector:()=>({}),querySelectorAll:()=>[]};elements.push(node);return node;
+ };
+ try{
+  const state={fullSandbox:true,nextFormatId:'lte1800',stations:[]};
+  const game={state,_freePlayBroadcast:()=>false,_renderCityTools(){}};
+  Game.prototype._renderFullSandboxTools.call(game,{}, {prepend(){}});
+  const cards=elements.find(e=>e.className==='free-broadcast-picker');
+  assert.ok(cards);assert.ok(cards.innerHTML.includes('Телевидение'));assert.ok(cards.innerHTML.includes('Радио'));
+  for(const id of BROADCAST_IDS)assert.ok(cards.innerHTML.includes(`data-broadcast-format="${id}"`),id);
+ }finally{globalThis.document.createElement=oldCreate;}
+});

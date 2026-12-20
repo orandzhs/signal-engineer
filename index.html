@@ -6455,12 +6455,17 @@ function drawDetailedCoast(ctx,view,detail){
   ctx.save();
   ctx.beginPath();ctx.rect(b.minX,b.minY,b.maxX-b.minX,b.maxY-b.minY);ctx.clip();
   ctx.fillStyle='#101c27';ctx.fillRect(b.minX,b.minY,b.maxX-b.minX,b.maxY-b.minY);
-  ctx.fillStyle='#424943';ctx.fill(view.cityCoastPath,'evenodd');
+  ctx.fillStyle='#343332';ctx.fill(view.cityCoastPath,'evenodd');
   ctx.save();ctx.clip(view.cityCoastPath,'evenodd');
+  // Match neighbouring-country shading outside the playable region rather
+  // than painting the entire rectangular extract as Primorye.
+  view.relief.drawContext(ctx,view,detail);
+  ctx.save();ctx.clip(view.cityLandPath,'evenodd');
+  ctx.fillStyle='#424943';ctx.fill(view.cityLandPath,'evenodd');
   view.relief.drawContext(ctx,view,detail,true);
   view.relief.drawRegional(ctx,view,detail,true);
-  view.relief.draw(ctx,view,detail);ctx.restore();
-  ctx.strokeStyle='#718688';ctx.lineWidth=1/view.box.s;ctx.stroke(view.cityCoastPath);
+  view.relief.draw(ctx,view,detail);ctx.restore();ctx.restore();
+  ctx.strokeStyle='#718688';ctx.lineWidth=1/view.box.s;ctx.stroke(view.cityCoastOutline);
   ctx.restore();
 }
 
@@ -6619,6 +6624,16 @@ class MapView {
     // Exact bounds of tools/pack-coast.py, not the administrative polygon.
     const nw=cityCoord(130.40,44.40),se=cityCoord(133.56,42.20);
     this.cityCoastBounds={minX:nw.x,minY:nw.y,maxX:se.x,maxY:se.y};
+    this.cityCoastOutline=new Path2D();
+    for(const ring of CITY_LAND.flat())for(let i=1;i<ring.length;i++){
+      const a=ring[i-1],b=ring[i];
+      // Clipped polygon edges are not coastlines. Never stroke extract bounds.
+      const clipped=(axis,value)=>Math.abs(a[axis]-value)<.000002&&Math.abs(b[axis]-value)<.000002;
+      if(clipped(0,130.40)||clipped(0,133.56)||clipped(1,42.20)||clipped(1,44.40))continue;
+      const p=cityCoord(...a),q=cityCoord(...b);
+      this.cityCoastOutline.moveTo(p.x,p.y);this.cityCoastOutline.lineTo(q.x,q.y);
+    }
+
     this.contextPaths=REGION_CONTEXT.filter(r=>r.id!=='Primorsky Krai').map(r=>({...r,path:pathFor(polygonsOf(r.geometry).flat(),true)}));
     this.cityRoadPath = pathFor([...CITY_ROADS, ...(this.extraStreets || [])]);
     this.regionRoadPath = pathFor([...REGION_ROADS,...(this.extraRegionRoads||[])]);
@@ -6654,6 +6669,11 @@ class MapView {
       // Replace the coarse political shoreline inside the OSM extract. Clearing
       // first is essential: merely painting detailed land cannot reopen bays.
       drawDetailedCoast(bg,this,detail);
+      // Administrative borders belong above all terrain/coast replacement.
+      bg.strokeStyle='#a39179';bg.lineWidth=1/s;bg.setLineDash([5/s,4/s]);
+      for(const region of this.contextPaths)bg.stroke(region.path);
+      bg.setLineDash([]);
+
 
       bg.strokeStyle = 'rgba(11,18,21,.65)'; bg.lineWidth = 2.8 / s; bg.stroke(this.regionRoadPath);
       bg.strokeStyle = 'rgba(213,220,217,.72)'; bg.lineWidth = 1.1 / s; bg.stroke(this.regionRoadPath);
@@ -9846,7 +9866,7 @@ const { tvSoundCarrier: tvSoundCarrier } = __load("tv-audio.js");
 const { addAirActivity: addAirActivity } = __load("air-activity.js");
 const { signalAudioProfile: signalAudioProfile, SIGNAL_AUDIO_TEXT: SIGNAL_AUDIO_TEXT } = __load("signal-audio.js");
 const { BROADCAST_IDS: BROADCAST_IDS, broadcastNight: broadcastNight, TV_BANDS: TV_BANDS, selectedTvBand: selectedTvBand, broadcastFrequencyAllowed: broadcastFrequencyAllowed } = __load("broadcast.js");
-const { renderBroadcastTools: renderBroadcastTools } = __load("broadcast-ui.js");
+const { renderBroadcastTools: renderBroadcastTools, broadcastFormatCards: broadcastFormatCards, beginBroadcastPlacement: beginBroadcastPlacement } = __load("broadcast-ui.js");
 const { initInfrastructure: initInfrastructure, transportStatus: transportStatus, placeTerminalRow: placeTerminalRow } = __load("infrastructure.js");
 const { openInfrastructure: openInfrastructure, updateInfrastructureLive: updateInfrastructureLive } = __load("infrastructure-ui.js");
 const { modulationOptions: modulationOptions } = __load("radio-effects.js");
@@ -11213,7 +11233,22 @@ class Game {
     title.textContent='ПЕСОЧНИЦА · ВЕСЬ РЕГИОН';
     const picker=document.createElement('div');picker.className='info-box';
     picker.innerHTML=`<label class="field-label">Добавить оборудование · все режимы<select data-free-format>${FREE_PLAY_FORMATS.map(id=>`<option value="${id}" ${st.nextFormatId===id?'selected':''}>${escapeHtml(formatById(id).label)}</option>`).join('')}</select></label><button class="btn btn-accent btn-block" data-free-new>+ Разместить на карте</button><p class="dim">Без этапов и бюджета. Все станции остаются на общей карте. Сохранение — через меню игры.</p>`;
+    if(!this._freePlayBroadcast()){
+      const broadcastPicker=document.createElement('section');
+      broadcastPicker.className='free-broadcast-picker';
+      broadcastPicker.innerHTML=`<h3>ТВ и радио · добавить передатчик</h3>${broadcastFormatCards(st.nextFormatId)}`;
+      broadcastPicker.querySelectorAll('[data-broadcast-format]').forEach(button=>button.onclick=()=>{
+        beginBroadcastPlacement(this,button.dataset.broadcastFormat);this.renderAll();
+      });
+      body.prepend(broadcastPicker);
+    }
     body.prepend(picker);
+    picker.querySelector('[data-free-format]').onchange=()=>{
+      const id=picker.querySelector('[data-free-format]').value;
+      if(formatById(id).broadcast)beginBroadcastPlacement(this,id);
+      else{st.nextFormatId=id;st.selectedBsId=null;st.mapBand='all';this.setMapTool('place');}
+      this.renderAll();
+    };
     picker.querySelector('[data-free-new]').onclick=()=>{
       st.nextFormatId=picker.querySelector('[data-free-format]').value;st.selectedBsId=null;st.mapBand='all';
       this.setMapTool('place');this.renderAll();

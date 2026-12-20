@@ -14,7 +14,7 @@ import {tvSoundCarrier} from './tv-audio.js';
 import {addAirActivity} from './air-activity.js';
 import {signalAudioProfile,SIGNAL_AUDIO_TEXT} from './signal-audio.js';
 import { BROADCAST_IDS, broadcastNight, TV_BANDS, selectedTvBand, broadcastFrequencyAllowed } from './broadcast.js';
-import { renderBroadcastTools } from './broadcast-ui.js';
+import { renderBroadcastTools, broadcastFormatCards, beginBroadcastPlacement } from './broadcast-ui.js';
 import { initInfrastructure, transportStatus, placeTerminalRow } from './infrastructure.js';
 import { openInfrastructure,updateInfrastructureLive } from './infrastructure-ui.js';
 import { modulationOptions } from './radio-effects.js';
@@ -1382,7 +1382,22 @@ export class Game {
     title.textContent='ПЕСОЧНИЦА · ВЕСЬ РЕГИОН';
     const picker=document.createElement('div');picker.className='info-box';
     picker.innerHTML=`<label class="field-label">Добавить оборудование · все режимы<select data-free-format>${FREE_PLAY_FORMATS.map(id=>`<option value="${id}" ${st.nextFormatId===id?'selected':''}>${escapeHtml(formatById(id).label)}</option>`).join('')}</select></label><button class="btn btn-accent btn-block" data-free-new>+ Разместить на карте</button><p class="dim">Без этапов и бюджета. Все станции остаются на общей карте. Сохранение — через меню игры.</p>`;
+    if(!this._freePlayBroadcast()){
+      const broadcastPicker=document.createElement('section');
+      broadcastPicker.className='free-broadcast-picker';
+      broadcastPicker.innerHTML=`<h3>ТВ и радио · добавить передатчик</h3>${broadcastFormatCards(st.nextFormatId)}`;
+      broadcastPicker.querySelectorAll('[data-broadcast-format]').forEach(button=>button.onclick=()=>{
+        beginBroadcastPlacement(this,button.dataset.broadcastFormat);this.renderAll();
+      });
+      body.prepend(broadcastPicker);
+    }
     body.prepend(picker);
+    picker.querySelector('[data-free-format]').onchange=()=>{
+      const id=picker.querySelector('[data-free-format]').value;
+      if(formatById(id).broadcast)beginBroadcastPlacement(this,id);
+      else{st.nextFormatId=id;st.selectedBsId=null;st.mapBand='all';this.setMapTool('place');}
+      this.renderAll();
+    };
     picker.querySelector('[data-free-new]').onclick=()=>{
       st.nextFormatId=picker.querySelector('[data-free-format]').value;st.selectedBsId=null;st.mapBand='all';
       this.setMapTool('place');this.renderAll();
