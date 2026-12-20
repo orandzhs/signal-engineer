@@ -1203,6 +1203,16 @@ body.crt-enabled .app { filter:url(#crt-refraction); }
 @media(max-width:600px){
  .station-template-diagram { min-width:620px; }
 }
+/* Workshop uses the training equipment renderer, without a landscape or map. */
+.template-assembly-layout { display:grid; grid-template-columns:minmax(0,1fr) 240px; gap:12px; }
+.template-assembly-layout .station-template-diagram { display:block; width:100%; min-width:620px; height:auto; border:1px solid var(--line); }
+.template-parts-panel { display:flex; flex-direction:column; gap:7px; padding:9px; border:1px solid var(--line); border-radius:6px; background:var(--bg-0); }
+.template-parts-panel .action-card { min-height:52px; padding:8px; }
+.template-parts-panel .action-card:disabled { opacity:1; }
+@media(max-width:950px){.template-assembly-layout {grid-template-columns:1fr;} .template-parts-panel {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));} .template-parts-panel>b {grid-column:1/-1;}}
+@media(max-width:500px){.template-parts-panel {grid-template-columns:1fr;}}
+/* Readouts must wrap inside the map instead of clipping long territory warnings. */
+.hover-readout { white-space:normal; overflow-wrap:anywhere; max-width:min(290px,calc(100% - 16px)); box-sizing:border-box; }
 
 </style>
 </head>
@@ -1480,100 +1490,6 @@ body.crt-enabled .app { filter:url(#crt-refraction); }
 (function(){
 "use strict";
 const __cache = Object.create(null);
-
-// ---- cellular-site.js ----
-__cache["cellular-site.js"] = (function(){
-const __exports = {};
-// SPDX-License-Identifier: AGPL-3.0-or-later
-const isCellularFormat=id=>['nmt450','damps','cdmaone','cdma450','gsm900','gsm1800','umts2100','lte450','lte800','lte1800','lte2600','nr3500'].includes(id);
-function syncCellularSites(stations){
- for(const guest of stations){
-  if(!guest.cellularHostId)continue;
-  const host=stations.find(s=>s.id===guest.cellularHostId);
-  if(!host||host.cellularHostId||!isCellularFormat(host.formatId)||!isCellularFormat(guest.formatId)){delete guest.cellularHostId;continue;}
-  guest.x=host.x;guest.y=host.y;guest.mastH=host.mastH;
- }
-}
-function cellularSiteEdges(stations){
- return stations.filter(g=>g.cellularHostId&&isCellularFormat(g.formatId)&&stations.some(h=>h.id===g.cellularHostId&&!h.cellularHostId&&isCellularFormat(h.formatId))).map(g=>[g.cellularHostId,g.id]);
-}
-
-__exports.isCellularFormat = isCellularFormat;
-__exports.syncCellularSites = syncCellularSites;
-__exports.cellularSiteEdges = cellularSiteEdges;
-return __exports;
-});
-
-// ---- station-template.js ----
-__cache["station-template.js"] = (function(){
-const __exports = {};
-// SPDX-License-Identifier: AGPL-3.0-or-later
-const { isCellularFormat: isCellularFormat } = __load("cellular-site.js");
-const TEMPLATE_PARTS=[
- {id:'mast',label:'Опора и крепления'},
- {id:'panels',label:'Три секторные антенны'},
- {id:'rrh',label:'Радиоблоки'},
- {id:'bbu',label:'Шкаф и системный блок'},
- {id:'battery',label:'Резерв питания −48 В'},
- {id:'backhaul',label:'Транспортный интерфейс'},
-];
-const TEMPLATE_CABLES=[
- {id:'rf',label:'Антенны → радиоблоки'},
- {id:'cpri',label:'Радиоблоки → системный блок'},
- {id:'bh',label:'Транспорт → системный блок'},
- {id:'pwr',label:'Питание → АКБ → шкаф'},
-];
-const TEMPLATE_OPTIONS={
- mastH:[30,40],powerDbm:[43,46,49],tilt:[2,5,8],cooling:['passive','shade','active'],
-};
-const defaults={mastH:30,powerDbm:46,tilt:5,cooling:'passive'};
-function templateDraft(source){
- const equipment={...defaults};
- for(const key of Object.keys(defaults))if(TEMPLATE_OPTIONS[key].includes(source?.equipment?.[key]))equipment[key]=source.equipment[key];
- return {version:1,equipment,parts:TEMPLATE_PARTS.filter(p=>Array.isArray(source?.parts)&&source.parts.includes(p.id)).map(p=>p.id),cables:TEMPLATE_CABLES.filter(p=>Array.isArray(source?.cables)&&source.cables.includes(p.id)).map(p=>p.id),approved:false};
-}
-function templateComplete(template){
- return template?.version===1&&TEMPLATE_PARTS.every(p=>Array.isArray(template.parts)&&template.parts.includes(p.id))&&TEMPLATE_CABLES.every(p=>Array.isArray(template.cables)&&template.cables.includes(p.id))&&Object.keys(defaults).every(k=>TEMPLATE_OPTIONS[k].includes(template.equipment?.[k]));
-}
-function stationTemplateReady(template){return template?.approved===true&&templateComplete(template);}
-function needsStationTemplate(state,formatId){return state.missionId!=='m1'&&isCellularFormat(formatId)&&!stationTemplateReady(state.stationTemplate);}
-function addTemplatePart(draft,id){
- if(!TEMPLATE_PARTS.some(p=>p.id===id))throw Error('Неизвестный узел');
- if(!draft.parts.includes(id))draft.parts.push(id);draft.approved=false;
-}
-function addTemplateCable(draft,id){
- if(!TEMPLATE_PARTS.every(p=>draft.parts.includes(p.id)))throw Error('Сначала соберите все узлы');
- const next=TEMPLATE_CABLES.find(p=>!draft.cables.includes(p.id));
- if(next?.id!==id)throw Error('Соедините цепочку по порядку');
- draft.cables.push(id);draft.approved=false;
-}
-function approveStationTemplate(draft){
- if(!templateComplete(draft))throw Error('Установите все узлы и соедините четыре цепи');
- return {...templateDraft(draft),approved:true};
-}
-function applyStationTemplate(station,template,{sharedMast=false}={}){
- if(!isCellularFormat(station.formatId)||!stationTemplateReady(template))return station;
- const equipment=template.equipment;
- if(!sharedMast)station.mastH=equipment.mastH;
- station.powerDbm=equipment.powerDbm;station.tilt=equipment.tilt;station.cooling=equipment.cooling;
- station.equipmentTemplate={version:1,...equipment};
- // Assembly is not a physical fiber/RRL connection, nor a power/transport bypass.
- return station;
-}
-
-__exports.TEMPLATE_PARTS = TEMPLATE_PARTS;
-__exports.TEMPLATE_CABLES = TEMPLATE_CABLES;
-__exports.TEMPLATE_OPTIONS = TEMPLATE_OPTIONS;
-__exports.templateDraft = templateDraft;
-__exports.templateComplete = templateComplete;
-__exports.stationTemplateReady = stationTemplateReady;
-__exports.needsStationTemplate = needsStationTemplate;
-__exports.addTemplatePart = addTemplatePart;
-__exports.addTemplateCable = addTemplateCable;
-__exports.approveStationTemplate = approveStationTemplate;
-__exports.applyStationTemplate = applyStationTemplate;
-return __exports;
-});
 
 // ---- broadcast.js ----
 __cache["broadcast.js"] = (function(){
@@ -2043,6 +1959,13 @@ const __exports = {};
 // Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+// Position a measured floating readout inside its own viewport, including edges.
+function floatingBoxPosition(x,y,w,h,boxW,boxH){
+ const pad=8;
+ const left=x+14+boxW>w-pad?x-boxW-14:x+14;
+ const top=y+12+boxH>h-pad?y-boxH-12:y+12;
+ return {left:clamp(left,pad,Math.max(pad,w-boxW-pad)),top:clamp(top,pad,Math.max(pad,h-boxH-pad))};
+}
 const lerp = (a, b, t) => a + (b - a) * t;
 const invLerp = (a, b, v) => clamp((v - a) / (b - a), 0, 1);
 const smoothstep = (a, b, v) => { const t = invLerp(a, b, v); return t * t * (3 - 2 * t); };
@@ -2132,6 +2055,7 @@ __exports.bearingDeg = bearingDeg;
 __exports.dirVec = dirVec;
 __exports.dbSum = dbSum;
 __exports.storage = storage;
+__exports.floatingBoxPosition = floatingBoxPosition;
 __exports.fmtInt = fmtInt;
 __exports.fmtFreqHz = fmtFreqHz;
 __exports.fmtDb = fmtDb;
@@ -2141,6 +2065,522 @@ __exports.fmtTime = fmtTime;
 __exports.escapeHtml = escapeHtml;
 __exports.mulberry32 = mulberry32;
 __exports.downloadBlob = downloadBlob;
+return __exports;
+});
+
+// ---- mastview.js ----
+__cache["mastview.js"] = (function(){
+const __exports = {};
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
+// Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
+
+// Side-view 2D mast + climatic cabinet scene for Level 1 (and hardware inspections).
+const { BUILD_STEPS: BUILD_STEPS, CABLE_STEPS: CABLE_STEPS } = __load("data.js");
+const { clamp: clamp, lerp: lerp } = __load("utils.js");
+// The remote footing uses the same polyline as the visible ridge (not a guessed y).
+function mastRidgeY(w,h,x){
+ const gh=34+.84*(h-48),t=clamp(x/w*40,0,40),i=Math.min(39,Math.floor(t));
+ const at=k=>gh-24-Math.sin(k*.42)*12-Math.exp(-(((k-35)/5)**2))*54-Math.exp(-(((k-6)/6)**2))*26;
+ return lerp(at(i),at(i+1),t-i);
+}
+
+class MastView {
+  constructor() {
+    this.hoverStep = null;
+  }
+
+  layout(w, h) {
+    const top = 34, bottom = 14;
+    return { w, h, top, ground: h - bottom - (h - top - bottom) * 0.04 };
+  }
+
+  toPx(w, h, nx, ny) {
+    const top = 34, bot = 14;
+    return { x: nx * w, y: top + ny * (h - top - bot) };
+  }
+
+  pick(px, py, w, h, placed = null) {
+    const top = 34, bot = 14;
+    const nx = px / w, ny = (py - top) / (h - top - bot);
+    for (const st of BUILD_STEPS) {
+      if(placed?.has(st.id))continue;
+      const s = st.slot;
+      const padX = st.id === 'panels' || st.id === 'mast' ? 0.02 : 0.015;
+      if (nx >= s.x - padX && nx <= s.x + s.w + padX && ny >= s.y - 0.02 && ny <= s.y + s.h + 0.03) return st.id;
+    }
+    if (nx > 0.33 && nx < 0.79 && ny > 0.1 && ny < 0.86) return 'cable';
+    return null;
+  }
+
+  draw(ctx, w, h, state, tSec) {
+    const m = state.build;
+    const placed = m.placed;
+    const cables = m.cables;
+    const accent = state.accent || '#fe8019';
+    const P = (nx, ny) => this.toPx(w, h, nx, ny);
+    const top = 34, bot = 14;
+    const gh = P(0, 0.84).y,workshop=!!state.workshop;
+
+    if(workshop){ctx.fillStyle='#282828';ctx.fillRect(0,0,w,h);}
+    else {
+    // Night engineering sky + distant Primorye ridges
+    const sky = ctx.createLinearGradient(0, 0, 0, gh);
+    sky.addColorStop(0, '#282828'); sky.addColorStop(0.65, '#32302f'); sky.addColorStop(1, '#3c3836');
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
+
+    ctx.fillStyle = '#151719';
+    ctx.beginPath(); ctx.moveTo(0, gh);
+    for (let i = 0; i <= 40; i++) {
+      const x = i / 40 * w;
+      const y = mastRidgeY(w,h,x);
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(w, gh); ctx.closePath(); ctx.fill();
+
+    }
+
+    // Blueprint grid + height ruler (0..40 m)
+    ctx.strokeStyle = 'rgba(105,112,123,0.132)'; ctx.lineWidth = 1;
+    const y40 = P(0, 0.08).y;
+    const rulerMax=workshop?(state.workshopEquipment?.mastH||30):40;
+    for (let mtr = 0; mtr <= rulerMax; mtr += 5) {
+      const y = lerp(gh, y40, mtr / rulerMax);
+      ctx.beginPath(); ctx.moveTo(38, y); ctx.lineTo(w - 12, y); ctx.stroke();
+      ctx.save();
+      ctx.fillStyle = '#a5acb5'; ctx.font = '9.5px "JetBrains Mono", monospace'; ctx.textAlign = 'left';
+      ctx.fillText(`${mtr} м`, 4, y + 3);
+      ctx.restore();
+      ctx.strokeStyle = mtr % 10 === 0 ? 'rgba(160,167,176,0.308)' : 'rgba(105,112,123,0.158)';
+      ctx.beginPath(); ctx.moveTo(34, y); ctx.lineTo(38, y); ctx.stroke();
+      ctx.strokeStyle = 'rgba(105,112,123,0.132)';
+    }
+
+    if(!workshop){
+    // Ground & concrete pad
+    const ground = ctx.createLinearGradient(0, gh, 0, h);
+    ground.addColorStop(0, '#16181a'); ground.addColorStop(1, '#282828');
+    ctx.fillStyle = ground; ctx.fillRect(0, gh, w, h - gh);
+    ctx.strokeStyle = '#3b3f45'; ctx.beginPath(); ctx.moveTo(0, gh + 0.5); ctx.lineTo(w, gh + 0.5); ctx.stroke();
+    const padA = P(0.40, 0.84), padB = P(0.79, 0.86);
+    ctx.fillStyle = '#1f2125';
+    ctx.beginPath(); ctx.moveTo(padA.x, padA.y); ctx.lineTo(padB.x, padB.y - 4); ctx.lineTo(padB.x + 12, padB.y + 6); ctx.lineTo(padA.x - 10, padA.y + 9); ctx.fill();
+    ctx.strokeStyle = '#4b5059'; ctx.stroke();
+
+    }
+
+    // Remote relay hill & opposite dish
+    const rem = P(0.89, 0.47);
+    const remBase = {x:rem.x,y:mastRidgeY(w,h,rem.x)+2};
+    if(!workshop){
+    ctx.strokeStyle = '#6b727d'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(remBase.x, remBase.y); ctx.lineTo(rem.x, rem.y); ctx.stroke();
+    drawDish(ctx, rem.x, rem.y, -1, placed.has('backhaul') ? accent : '#565b64');
+    ctx.strokeStyle='#939aa3';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(remBase.x-6,remBase.y);ctx.lineTo(remBase.x+6,remBase.y);ctx.stroke();
+    drawTag(ctx, rem.x, rem.y + 24, 'Опорный узел · соседняя сопка', '#bec5ce');
+    }
+
+    // RRL beam when backhaul placed & wired
+    const dishPos = P(0.575, 0.505);
+    if (!workshop&&placed.has('backhaul')) {
+      const live = cables.has('bh');
+      ctx.save();
+      ctx.strokeStyle = live ? 'rgba(215,225,235,.82)' : 'rgba(130,145,162,.35)';
+      ctx.lineWidth = live ? 2 : 1.2;
+      ctx.setLineDash(live ? [8, 6] : [3, 5]);
+      ctx.lineDashOffset = 0;
+      ctx.beginPath(); ctx.moveTo(dishPos.x + 6, dishPos.y); ctx.lineTo(rem.x - 6, rem.y); ctx.stroke();
+      ctx.setLineDash([2, 4]); ctx.lineWidth = 9;
+      ctx.strokeStyle = live ? 'rgba(215,225,235,.07)' : 'rgba(130,145,162,.04)';
+      ctx.stroke();
+      ctx.restore();
+      if (live) drawTag(ctx, (dishPos.x + rem.x) / 2 + 10, (dishPos.y + rem.y) / 2 - 10, 'Радиомост · RSL −48 dBm', '#c9d3dd');
+    }
+
+    // Power feed from utility pillar (left)
+    const util = P(0.30, 0.81);
+    ctx.fillStyle = '#3c3836'; ctx.strokeStyle = '#4b4f57';
+    ctx.fillRect(util.x - 8, util.y - 18, 16, 20); ctx.strokeRect(util.x - 8, util.y - 18, 16, 20);
+    ctx.fillStyle = state.env && state.env.mainsFail && state.env.mainsFail.active ? '#d9825f' : '#d0a95c';
+    ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('~', util.x, util.y - 5);
+    drawTag(ctx, util.x, util.y + 16, 'Ввод −48 В', '#d7dbe0');
+
+    // Access: service van + aerial lift & technician
+    if (!workshop&&placed.has('mast')) {
+      const van = P(0.17, 0.82);
+      ctx.fillStyle = '#2a2d32'; ctx.strokeStyle = '#747b88';
+      ctx.beginPath(); ctx.roundRect(van.x - 26, van.y - 15, 48, 14, 3); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = accent; ctx.fillRect(van.x - 24, van.y - 8, 44, 3);
+      ctx.fillStyle = accent; ctx.fillRect(van.x + 8, van.y - 13, 11, 5);
+      ctx.fillStyle = '#0c0d0e';
+      ctx.beginPath(); ctx.arc(van.x - 15, van.y, 5, 0, Math.PI * 2); ctx.arc(van.x + 12, van.y, 5, 0, Math.PI * 2); ctx.fill();
+      const plat = P(0.455, 0.33);
+      ctx.strokeStyle = '#d0a95c'; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.moveTo(van.x - 4, van.y - 15); ctx.lineTo((van.x + plat.x) / 2, van.y - 46); ctx.lineTo(plat.x - 8, plat.y + 6); ctx.stroke();
+      ctx.fillStyle = '#40454c'; ctx.strokeStyle = '#b2b9c2'; ctx.lineWidth = 1;
+      ctx.fillRect(plat.x - 15, plat.y - 2, 16, 8); ctx.strokeRect(plat.x - 15, plat.y - 2, 16, 8);
+      // Tiny engineer with helmet & harness
+      const ex = plat.x - 7, ey = plat.y - 10;
+      ctx.fillStyle = accent; ctx.beginPath(); ctx.arc(ex, ey, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#d0a95c'; ctx.fillRect(ex - 3.5, ey - 3.5, 7, 2.2);
+      ctx.strokeStyle = accent; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(ex, ey + 3); ctx.lineTo(plat.x + 4, plat.y - 8); ctx.stroke();
+      drawTag(ctx, van.x, van.y + 15, 'Автовышка · страховка', accent);
+    }
+
+    // Mast foundation ghost or lattice tower
+    const baseL = P(0.455, 0.84), baseR = P(0.525, 0.84), topP = P(0.49, 0.08);
+    if (!placed.has('mast')) {
+      ctx.setLineDash([4, 4]); ctx.strokeStyle = '#4b5059';
+      ctx.beginPath(); ctx.moveTo(baseL.x, baseL.y); ctx.lineTo(topP.x, topP.y); ctx.lineTo(baseR.x, baseR.y); ctx.stroke();
+      ctx.setLineDash([]);
+    } else {
+      ctx.strokeStyle = '#bbc2cb'; ctx.lineWidth = 1.6;
+      const segs = 11;
+      const leftAt = k => lerp(baseL.x, topP.x - 3, k), rightAt = k => lerp(baseR.x, topP.x + 3, k);
+      const yAt = k => lerp(baseL.y, topP.y, k);
+      ctx.beginPath(); ctx.moveTo(baseL.x, baseL.y); ctx.lineTo(topP.x - 3, topP.y);
+      ctx.moveTo(baseR.x, baseR.y); ctx.lineTo(topP.x + 3, topP.y); ctx.stroke();
+      ctx.lineWidth = 1; ctx.strokeStyle = '#747b88';
+      for (let k = 0; k < segs; k++) {
+        const t0 = k / segs, t1 = (k + 1) / segs;
+        ctx.beginPath();
+        ctx.moveTo(leftAt(t0), yAt(t0)); ctx.lineTo(rightAt(t1), yAt(t1));
+        ctx.moveTo(rightAt(t0), yAt(t0)); ctx.lineTo(leftAt(t1), yAt(t1));
+        ctx.moveTo(leftAt(t0), yAt(t0)); ctx.lineTo(rightAt(t0), yAt(t0));
+        ctx.stroke();
+      }
+      // Work platform
+      const pfL = P(0.44, 0.33), pfR = P(0.54, 0.33);
+      ctx.strokeStyle = '#dde1e6'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(pfL.x, pfL.y); ctx.lineTo(pfR.x, pfR.y); ctx.stroke();
+      // Top beacon
+      const on = m.powerOn;
+      ctx.fillStyle = on ? '#c9d3dd' : '#d9825f';
+      ctx.beginPath(); ctx.arc(topP.x, topP.y - 4, 2.6, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Visible steel brackets connect equipment to the lattice, not empty sky.
+    const mount=(nx,ny)=>{
+      const p=P(nx,ny),t=clamp((.84-ny)/(.84-.08),0,1);
+      const l=lerp(baseL.x,topP.x-3,t),r=lerp(baseR.x,topP.x+3,t);
+      ctx.strokeStyle='#939aa3';ctx.lineWidth=2;
+      ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(p.x<(l+r)/2?l:r,p.y);ctx.stroke();
+      ctx.fillStyle='#bbc2cb';ctx.fillRect(p.x-2,p.y-4,4,8);
+    };
+    if(placed.has('mast')){
+      if(placed.has('rrh')){mount(.405,.38);mount(.488,.36);mount(.545,.38);}
+      if(placed.has('backhaul')){mount(.575,.505);}
+    }
+
+    // Optical line down the mast (drawn behind boxes)
+    if (cables.has('cpri')) {
+      const a = P(0.49, 0.38), b = P(0.505, 0.83), c = P(0.625, 0.70);
+      drawCable(ctx, [[a.x, a.y], [b.x, b.y], [c.x, c.y]], '#f4d35e', tSec, true);
+    }
+    if (cables.has('bh')) {
+      const a = P(0.625, 0.70), b = P(0.505, 0.83), c = P(0.575, 0.505);
+      const rack=P(.505,.505);
+      drawCable(ctx, [[a.x, a.y], [b.x, b.y], [rack.x,rack.y], [c.x, c.y]], '#c9d3dd', tSec, false);
+    }
+    if (cables.has('pwr')) {
+      const cab = P(0.615, 0.79);
+      drawCable(ctx, [[util.x + 8, util.y - 4], [(util.x + cab.x) / 2, gh + 4], [cab.x, cab.y]], state.env && state.env.mainsFail && state.env.mainsFail.active ? '#d9825f' : '#55b493', tSec, false);
+    }
+
+    // Sector panel antennas + RRH boxes + RF jumpers
+    const ants = [
+      { ax: 0.382, ay: 0.145, rx: 0.405, ry: 0.355, az: '0°' },
+      { ax: 0.490, ay: 0.120, rx: 0.488, ry: 0.335, az: '120°' },
+      { ax: 0.568, ay: 0.150, rx: 0.545, ry: 0.355, az: '240°' },
+    ];
+    for (let i = 0; i < ants.length; i++) {
+      const a = ants[i];
+      if (placed.has('panels')) {
+        const p = P(a.ax, a.ay);
+        const aw = Math.max(7, w * 0.018), ah = (h - top - bot) * 0.165;
+        ctx.fillStyle = accent; ctx.strokeStyle = '#bec5ce'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.roundRect(p.x - aw / 2, p.y, aw, ah, 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#bdc4cd'; ctx.fillRect(p.x - aw / 2, p.y + ah * 0.32, aw, 2); ctx.fillRect(p.x - aw / 2, p.y + ah * 0.72, aw, 2);
+        const mastX = P(0.49, a.ay + 0.08).x;
+        ctx.strokeStyle = '#939aa3'; ctx.beginPath(); ctx.moveTo(p.x, p.y + ah * 0.5); ctx.lineTo(mastX, p.y + ah * 0.5); ctx.stroke();
+        if (m.powerOn) {
+          const dir = i === 0 ? -1 : (i === 2 ? 1 : 0.2);
+          for (let r = 1; r <= 3; r++) {
+            const ph = (tSec * 1.2 + r * 0.3) % 1;
+            ctx.strokeStyle = `rgba(96,220,255,${(1 - ph) * 0.55})`;
+            ctx.beginPath(); ctx.arc(p.x, p.y + ah * 0.4, 8 + ph * 28, dir < 0 ? Math.PI * 0.65 : -Math.PI * 0.35, dir < 0 ? Math.PI * 1.35 : Math.PI * 0.35); ctx.stroke();
+          }
+        }
+      }
+      if (placed.has('rrh')) {
+        const r = P(a.rx, a.ry);
+        const rw = Math.max(9, w * 0.024), rh = (h - top - bot) * 0.075;
+        ctx.fillStyle = '#9aa1aa'; ctx.strokeStyle = '#dde1e6';
+        ctx.beginPath(); ctx.roundRect(r.x - rw / 2, r.y, rw, rh, 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = cables.has('rf') ? '#55b493' : '#d0a95c';
+        ctx.fillRect(r.x + rw / 2 - 3, r.y + 3, 2, 2);
+        if (cables.has('rf') && placed.has('panels')) {
+          const p = P(a.ax, a.ay + 0.165);
+          drawCable(ctx, [[p.x, p.y], [p.x + (i === 0 ? -3 : 3), (p.y + r.y) / 2], [r.x, r.y]], '#c9d3dd', tSec, false);
+        }
+      }
+    }
+
+    if (placed.has('panels')) {
+      const p = P(0.355, 0.12);
+      drawTag(ctx, p.x + 6, p.y, 'Панельные антенны ×3', accent);
+    }
+    if (placed.has('rrh')) {
+      const p = P(0.35, 0.40);
+      drawTag(ctx, p.x + 12, p.y + 6, 'Приёмопередатчики RRH', '#dde1e6');
+    }
+    if (placed.has('backhaul')) {
+      drawDish(ctx, dishPos.x, dishPos.y, 1, accent);
+      drawTag(ctx, dishPos.x + 18, dishPos.y + 16, 'Радиорелейная', accent);
+    }
+
+    // Climatic cabinet with visible BBU & battery shelves
+    if (placed.has('bbu')) {
+      const c0 = P(0.61, 0.64), c1 = P(0.77, 0.84);
+      const cw = c1.x - c0.x, ch = c1.y - c0.y;
+      ctx.fillStyle = '#1b2c48'; ctx.strokeStyle = '#7b9cc9'; ctx.lineWidth = 1.4;
+      ctx.fillRect(c0.x, c0.y, cw, ch); ctx.strokeRect(c0.x, c0.y, cw, ch);
+      ctx.fillStyle = '#0a1426'; ctx.fillRect(c0.x + 4, c0.y + 12, cw - 8, ch - 16);
+      // Header thermostat
+      ctx.fillStyle = '#29436b'; ctx.fillRect(c0.x + 4, c0.y + 3, cw - 8, 7);
+      ctx.fillStyle = '#c9d3dd'; ctx.font = '8px "JetBrains Mono", monospace'; ctx.textAlign = 'left';
+      ctx.fillText('+22°C', c0.x + 7, c0.y + 9);
+      // Open door to the right
+      ctx.fillStyle = '#243b5e'; ctx.strokeStyle = '#5f83b4';
+      ctx.beginPath(); ctx.moveTo(c1.x, c0.y); ctx.lineTo(c1.x + cw * 0.42, c0.y + 5); ctx.lineTo(c1.x + cw * 0.42, c1.y - 3); ctx.lineTo(c1.x, c1.y); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = '#3e5f8f';
+      for (let v = 0; v < 4; v++) { ctx.beginPath(); ctx.moveTo(c1.x + 4, c0.y + 12 + v * 4); ctx.lineTo(c1.x + cw * 0.32, c0.y + 15 + v * 4); ctx.stroke(); }
+
+      // IDU shelf
+      if (placed.has('backhaul')) {
+        const y = c0.y + 15;
+        ctx.fillStyle = '#314b78'; ctx.fillRect(c0.x + 7, y, cw - 14, 7);
+        ctx.fillStyle = cables.has('bh') ? '#55b493' : '#d0a95c'; ctx.fillRect(c1.x - 11, y + 2, 3, 3);
+      }
+      // BBU system unit
+      const by = c0.y + ch * 0.34;
+      ctx.fillStyle = '#2b4f83'; ctx.strokeStyle = '#8cb6e8';
+      ctx.fillRect(c0.x + 7, by, cw - 14, ch * 0.22); ctx.strokeRect(c0.x + 7, by, cw - 14, ch * 0.22);
+      for (let k = 0; k < 4; k++) {
+        ctx.fillStyle = cables.has('cpri') ? (k % 2 ? '#c9d3dd' : '#55b493') : '#46628c';
+        ctx.fillRect(c0.x + 10 + k * 6, by + 4, 3, 3);
+      }
+      ctx.fillStyle = accent; ctx.font = '8.5px "JetBrains Mono", monospace';
+      ctx.fillText('BBU', c0.x + 10, by + ch * 0.22 - 3);
+
+      // Battery shelf
+      const batY = c0.y + ch * 0.66;
+      if (placed.has('battery')) {
+        for (let k = 0; k < 2; k++) {
+          ctx.fillStyle = '#334264'; ctx.strokeStyle = '#8da4c8';
+          ctx.fillRect(c0.x + 7 + k * ((cw - 16) / 2), batY, (cw - 18) / 2, ch * 0.22);
+          ctx.fillStyle = cables.has('pwr') ? '#55b493' : '#d0a95c';
+          ctx.fillRect(c0.x + 10 + k * ((cw - 16) / 2), batY + 4, (cw - 26) / 2, 3);
+        }
+        ctx.fillStyle = '#cfe0f5'; ctx.fillText('АКБ −48В', c0.x + 9, batY + ch * 0.22 - 3);
+      } else {
+        ctx.setLineDash([3, 3]); ctx.strokeStyle = '#5b7aa6';
+        ctx.strokeRect(c0.x + 7, batY, cw - 14, ch * 0.22); ctx.setLineDash([]);
+      }
+      drawTag(ctx, c0.x + cw / 2, c1.y + 16, placed.has('battery') ? 'Климатшкаф · BBU + АКБ' : 'Климатшкаф · ждёт АКБ', '#c9dcf5');
+    }
+
+    // Active target highlight (single obvious next spot)
+    const targetId = m.selectedStep;
+    if (targetId && !placed.has(targetId)) {
+      const st = BUILD_STEPS.find(s => s.id === targetId);
+      if (st) {
+        const s = st.slot;
+        const a = P(s.x - 0.012, s.y - 0.012), b = P(s.x + s.w + 0.012, s.y + s.h + 0.012);
+        ctx.save();
+        ctx.fillStyle = 'rgba(232,237,242,.08)';
+        ctx.strokeStyle = accent; ctx.lineWidth = 1.8; ctx.setLineDash([6, 4]); ctx.lineDashOffset = 0;
+        ctx.beginPath(); ctx.roundRect(a.x, a.y, b.x - a.x, b.y - a.y, 5); ctx.fill(); ctx.stroke();
+        ctx.restore();
+        const label = `Сюда: ${st.title}`;
+        const ly = Math.max(top + 10, a.y - 10);
+        drawCallout(ctx, clamp((a.x + b.x) / 2, 90, w - 90), ly, label, accent);
+      }
+    }
+
+    // Cable-step callout when all hardware placed
+    if (placed.size >= BUILD_STEPS.length && m.nextCableIndex < CABLE_STEPS.length && !m.powerOn) {
+      const cs = CABLE_STEPS[m.nextCableIndex];
+      const anchor = cs.id === 'rf' ? P(0.49, 0.31) : (cs.id === 'cpri' ? P(0.51, 0.56) : (cs.id === 'bh' ? P(0.73, 0.48) : P(0.42, 0.80)));
+      ctx.save(); ctx.setLineDash([3, 3]); ctx.strokeStyle = accent; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(anchor.x, anchor.y, 9, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+      drawCallout(ctx, clamp(anchor.x + 60, 110, w - 110), anchor.y - 16, `Клик: ${cs.short}`, accent);
+    }
+
+    if (m.powerOn) {
+      const onCol = '#55b493';
+      drawCallout(ctx, w * 0.5, top + 12, `✓ ON AIR · КСВ 1,18 · сектор вещает`, onCol);
+    }
+
+    if (state.showNest) {
+      const n = P(0.572, 0.19);
+      ctx.strokeStyle = '#c79a62'; ctx.lineWidth = 1.5;
+      for (let k = 0; k < 5; k++) { ctx.beginPath(); ctx.arc(n.x, n.y + k * 1.3, 5 - k * 0.5, 0.1, Math.PI - 0.1); ctx.stroke(); }
+      drawTag(ctx, n.x + 26, n.y + 2, 'Гнездо → КСВ ↑', '#d0a95c');
+    }
+  }
+}
+
+function drawDish(ctx, x, y, dir, col) {
+  ctx.save();
+  ctx.strokeStyle = '#949ba4'; ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - dir * 8, y + 4); ctx.stroke();
+  ctx.fillStyle = col; ctx.strokeStyle = '#d7dbe0';
+  ctx.beginPath(); ctx.ellipse(x, y, 4.5, 10, dir * -0.25, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+
+function drawCable(ctx, pts, col, tSec, pulses) {
+  ctx.save();
+  ctx.strokeStyle = 'rgba(3,8,16,.75)'; ctx.lineWidth = 3.6;
+  ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke();
+  ctx.strokeStyle = col; ctx.lineWidth = 1.8;
+  ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke();
+  // Static trace: no travelling light dots along cables.
+  ctx.restore();
+}
+
+function samplePolyline(pts, t) {
+  const lens = []; let total = 0;
+  for (let i = 0; i < pts.length - 1; i++) { const l = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]); lens.push(l); total += l; }
+  let d = t * total;
+  for (let i = 0; i < lens.length; i++) {
+    if (d <= lens[i] || i === lens.length - 1) {
+      const k = lens[i] ? clamp(d / lens[i], 0, 1) : 0;
+      return { x: lerp(pts[i][0], pts[i + 1][0], k), y: lerp(pts[i][1], pts[i + 1][1], k) };
+    }
+    d -= lens[i];
+  }
+  return { x: pts[0][0], y: pts[0][1] };
+}
+
+function drawTag(ctx, x, y, text, col) {
+  ctx.save();
+  ctx.font = '9.5px Inter, "Segoe UI", sans-serif';
+  ctx.fillStyle = col || '#dde1e6';
+  ctx.textAlign = 'center';
+  ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 3;
+  ctx.fillText(text, x, y);
+  ctx.restore();
+}
+
+function drawCallout(ctx, x, y, text, col) {
+  ctx.save();
+  ctx.font = '600 10.5px Inter, "Segoe UI", sans-serif';
+  const w = ctx.measureText(text).width + 16;
+  ctx.fillStyle = 'rgba(8,15,30,.94)'; ctx.strokeStyle = col; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.roundRect(x - w / 2, y - 10, w, 19, 4); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.fillText(text, x, y + 3);
+  ctx.restore();
+}
+
+__exports.mastRidgeY = mastRidgeY;
+__exports.MastView = MastView;
+return __exports;
+});
+
+// ---- cellular-site.js ----
+__cache["cellular-site.js"] = (function(){
+const __exports = {};
+// SPDX-License-Identifier: AGPL-3.0-or-later
+const isCellularFormat=id=>['nmt450','damps','cdmaone','cdma450','gsm900','gsm1800','umts2100','lte450','lte800','lte1800','lte2600','nr3500'].includes(id);
+function syncCellularSites(stations){
+ for(const guest of stations){
+  if(!guest.cellularHostId)continue;
+  const host=stations.find(s=>s.id===guest.cellularHostId);
+  if(!host||host.cellularHostId||!isCellularFormat(host.formatId)||!isCellularFormat(guest.formatId)){delete guest.cellularHostId;continue;}
+  guest.x=host.x;guest.y=host.y;guest.mastH=host.mastH;
+ }
+}
+function cellularSiteEdges(stations){
+ return stations.filter(g=>g.cellularHostId&&isCellularFormat(g.formatId)&&stations.some(h=>h.id===g.cellularHostId&&!h.cellularHostId&&isCellularFormat(h.formatId))).map(g=>[g.cellularHostId,g.id]);
+}
+
+__exports.isCellularFormat = isCellularFormat;
+__exports.syncCellularSites = syncCellularSites;
+__exports.cellularSiteEdges = cellularSiteEdges;
+return __exports;
+});
+
+// ---- station-template.js ----
+__cache["station-template.js"] = (function(){
+const __exports = {};
+// SPDX-License-Identifier: AGPL-3.0-or-later
+const { isCellularFormat: isCellularFormat } = __load("cellular-site.js");
+const TEMPLATE_PARTS=[
+ {id:'mast',label:'Опора и крепления'},
+ {id:'panels',label:'Три секторные антенны'},
+ {id:'rrh',label:'Радиоблоки'},
+ {id:'bbu',label:'Шкаф и системный блок'},
+ {id:'battery',label:'Резерв питания −48 В'},
+ {id:'backhaul',label:'Транспортный интерфейс'},
+];
+const TEMPLATE_CABLES=[
+ {id:'rf',label:'Антенны → радиоблоки'},
+ {id:'cpri',label:'Радиоблоки → системный блок'},
+ {id:'bh',label:'Транспорт → системный блок'},
+ {id:'pwr',label:'Питание → АКБ → шкаф'},
+];
+const TEMPLATE_OPTIONS={
+ mastH:[30,40],powerDbm:[43,46,49],tilt:[2,5,8],cooling:['passive','shade','active'],
+};
+const defaults={mastH:30,powerDbm:46,tilt:5,cooling:'passive'};
+function templateDraft(source){
+ const equipment={...defaults};
+ for(const key of Object.keys(defaults))if(TEMPLATE_OPTIONS[key].includes(source?.equipment?.[key]))equipment[key]=source.equipment[key];
+ return {version:1,equipment,parts:TEMPLATE_PARTS.filter(p=>Array.isArray(source?.parts)&&source.parts.includes(p.id)).map(p=>p.id),cables:TEMPLATE_CABLES.filter(p=>Array.isArray(source?.cables)&&source.cables.includes(p.id)).map(p=>p.id),approved:false};
+}
+function templateComplete(template){
+ return template?.version===1&&TEMPLATE_PARTS.every(p=>Array.isArray(template.parts)&&template.parts.includes(p.id))&&TEMPLATE_CABLES.every(p=>Array.isArray(template.cables)&&template.cables.includes(p.id))&&Object.keys(defaults).every(k=>TEMPLATE_OPTIONS[k].includes(template.equipment?.[k]));
+}
+function stationTemplateReady(template){return template?.approved===true&&templateComplete(template);}
+function needsStationTemplate(state,formatId){return state.missionId!=='m1'&&isCellularFormat(formatId)&&!stationTemplateReady(state.stationTemplate);}
+function addTemplatePart(draft,id){
+ if(!TEMPLATE_PARTS.some(p=>p.id===id))throw Error('Неизвестный узел');
+ if(!draft.parts.includes(id))draft.parts.push(id);draft.approved=false;
+}
+function addTemplateCable(draft,id){
+ if(!TEMPLATE_PARTS.every(p=>draft.parts.includes(p.id)))throw Error('Сначала соберите все узлы');
+ const next=TEMPLATE_CABLES.find(p=>!draft.cables.includes(p.id));
+ if(next?.id!==id)throw Error('Соедините цепочку по порядку');
+ draft.cables.push(id);draft.approved=false;
+}
+function approveStationTemplate(draft){
+ if(!templateComplete(draft))throw Error('Установите все узлы и соедините четыре цепи');
+ return {...templateDraft(draft),approved:true};
+}
+function applyStationTemplate(station,template,{sharedMast=false}={}){
+ if(!isCellularFormat(station.formatId)||!stationTemplateReady(template))return station;
+ const equipment=template.equipment;
+ if(!sharedMast)station.mastH=equipment.mastH;
+ station.powerDbm=equipment.powerDbm;station.tilt=equipment.tilt;station.cooling=equipment.cooling;
+ station.equipmentTemplate={version:1,...equipment};
+ // Assembly is not a physical fiber/RRL connection, nor a power/transport bypass.
+ return station;
+}
+
+__exports.TEMPLATE_PARTS = TEMPLATE_PARTS;
+__exports.TEMPLATE_CABLES = TEMPLATE_CABLES;
+__exports.TEMPLATE_OPTIONS = TEMPLATE_OPTIONS;
+__exports.templateDraft = templateDraft;
+__exports.templateComplete = templateComplete;
+__exports.stationTemplateReady = stationTemplateReady;
+__exports.needsStationTemplate = needsStationTemplate;
+__exports.addTemplatePart = addTemplatePart;
+__exports.addTemplateCable = addTemplateCable;
+__exports.approveStationTemplate = approveStationTemplate;
+__exports.applyStationTemplate = applyStationTemplate;
 return __exports;
 });
 
@@ -2542,21 +2982,20 @@ return __exports;
 // ---- station-workshop.js ----
 __cache["station-workshop.js"] = (function(){
 const __exports = {};
+const { MastView: MastView } = __load("mastview.js");
 // SPDX-License-Identifier: AGPL-3.0-or-later
 const { TEMPLATE_PARTS: TEMPLATE_PARTS, TEMPLATE_CABLES: TEMPLATE_CABLES, TEMPLATE_OPTIONS: TEMPLATE_OPTIONS, templateDraft: templateDraft, templateComplete: templateComplete, addTemplatePart: addTemplatePart, addTemplateCable: addTemplateCable, approveStationTemplate: approveStationTemplate } = __load("station-template.js");
 const { openModal: openModal, closeModal: closeModal, toast: toast } = __load("ui.js");
 const { escapeHtml: esc } = __load("utils.js");
-const positions=[[20,20],[240,20],[460,20],[460,190],[20,190],[240,190]];
-const paths={rf:'M420 55H460',cpri:'M550 90V190',bh:'M420 225H460',pwr:'M110 260V290H550V260'};
 function schematic(draft){
- return `<svg class="station-template-diagram" viewBox="0 0 660 320" role="group" aria-label="Монтажная схема БС без привязки к местности">
- <path d="M200 55H240" class="template-bracket"/>
- ${TEMPLATE_CABLES.map(c=>`<path d="${paths[c.id]}" class="template-wire ${draft.cables.includes(c.id)?'connected':''}"/>`).join('')}
- ${TEMPLATE_PARTS.map((p,i)=>{const [x,y]=positions[i],done=draft.parts.includes(p.id);return `<g transform="translate(${x} ${y})" role="button" tabindex="0" aria-label="${done?'Установлено: ': 'Установить: '}${p.label}" aria-pressed="${done}" data-template-part="${p.id}" class="template-node ${done?'assembled':''}"><rect width="180" height="70" rx="6"/><text x="90" y="29">${esc(p.label)}</text><text x="90" y="51" class="template-node-status">${done?'✓ Установлено':'+ Установить'}</text></g>`;}).join('')}
- </svg>`;
+ return `<div class="template-assembly-layout">
+  <div class="template-diagram-scroll"><canvas class="station-template-diagram" width="900" height="560" aria-label="Сборка мачты, антенн, радиоблоков и шкафа — без местности"></canvas></div>
+  <div class="template-parts-panel"><b>Оборудование · ${draft.parts.length}/${TEMPLATE_PARTS.length}</b>
+  ${TEMPLATE_PARTS.map(p=>`<button type="button" class="action-card ${draft.parts.includes(p.id)?'done':''}" data-template-part="${p.id}" ${draft.parts.includes(p.id)?'disabled':''}><span class="action-ico">${draft.parts.includes(p.id)?'✓':'+'}</span><span class="action-main"><span class="action-title">${esc(p.label)}</span><span class="action-sub">${draft.parts.includes(p.id)?'Установлено':'Установить на чертеже'}</span></span></button>`).join('')}
+  </div></div>`;
 }
 function openStationWorkshop(game){
- const st=game.state;
+ const st=game.state,view=new MastView();
  st.stationTemplateDraft=templateDraft(st.stationTemplateDraft||st.stationTemplate);
  const render=()=>{
   const draft=st.stationTemplateDraft,allParts=TEMPLATE_PARTS.every(p=>draft.parts.includes(p.id));
@@ -2564,7 +3003,7 @@ function openStationWorkshop(game){
   const select=(key,labels)=>`<select data-template-choice="${key}">${TEMPLATE_OPTIONS[key].map((value,i)=>`<option value="${value}" ${draft.equipment[key]===value?'selected':''}>${labels[i]}</option>`).join('')}</select>`;
   const oldScroll=document.querySelector('.station-workshop .modal-body')?.scrollTop||0;
   openModal({title:'Мастерская · шаблон базовой станции',sub:'Один раз соберите комплект, затем используйте его для новых сотовых БС',wide:true,panelClass:'station-workshop',html:`
-   <p class="dim">Это монтажная схема, не площадка на карте: здесь нет земли, координат и привязки к рельефу. Диапазон и стандарт выбираются в основной панели игры. Узлы показаны функционально; в ретро это радиоблоки своего поколения, а не обязательно современные RRH.</p>
+   <p class="dim">Соберите мачту и шкаф, как в обучении: нажимайте на подсвеченные места или карточки оборудования справа. Это сборочный чертёж без земли и координат. Стандарт и диапазон выбираются в основной игре.</p>
    <div class="template-equipment">
     <label>Опора${select('mastH',['Мачта 30 м','Мачта 40 м'])}</label>
     <label>Радиоблоки${select('powerDbm',['Радиоблок 20 Вт · 43 дБм','Радиоблок 40 Вт · 46 дБм','Радиоблок 80 Вт · 49 дБм'])}</label>
@@ -2572,8 +3011,8 @@ function openStationWorkshop(game){
     <label>Климатический шкаф${select('cooling',['Пассивное охлаждение','Солнцезащитный кожух','Активное охлаждение'])}</label>
    </div>
    <h3>1 · Установите узлы (${draft.parts.length}/${TEMPLATE_PARTS.length})</h3>
-   <p class="dim">Нажимайте на блоки схемы. Высота, мощность, наклон и охлаждение будут перенесены на новые станции.</p>
-   <div class="template-diagram-scroll">${schematic(draft)}</div>
+   <p class="dim">Выбранные высота, мощность, наклон и охлаждение будут перенесены на новые станции.</p>
+   ${schematic(draft)}
    <h3>2 · Соедините цепочку (${draft.cables.length}/${TEMPLATE_CABLES.length})</h3>
    <div class="template-connections">${TEMPLATE_CABLES.map(c=>`<button type="button" class="btn ${draft.cables.includes(c.id)?'done':''}" data-template-cable="${c.id}" ${!allParts||draft.cables.includes(c.id)||next?.id!==c.id?'disabled':''}>${draft.cables.includes(c.id)?'✓':'→'} ${c.label}</button>`).join('')}</div>
    <p class="info-box">В шаблоне собирается внутренний тракт. После установки БС на карте всё равно нужен реальный путь к ядру — проложенная оптика или настроенная РРЛ. Опора не появится на карте до отдельного клика по площадке. Сборка шаблона бесплатная; каждая установленная станция оплачивается по обычным правилам.</p>
@@ -2585,10 +3024,18 @@ function openStationWorkshop(game){
    }}],onMount:root=>{
     root.querySelector('.modal-body').scrollTop=oldScroll;
     root.querySelectorAll('[data-template-choice]').forEach(control=>control.onchange=()=>{const key=control.dataset.templateChoice;draft.equipment[key]=key==='cooling'?control.value:Number(control.value);draft.approved=false;render();});
-    root.querySelectorAll('[data-template-part]').forEach(node=>{
-     const activate=()=>{addTemplatePart(draft,node.dataset.templatePart);render();};
-     node.onclick=activate;node.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();activate();}};
-    });
+    const canvas=root.querySelector('canvas'),ctx=canvas.getContext('2d');
+    const placed=new Set(draft.parts),cables=new Set(draft.cables);
+    const draw=(hover=null)=>view.draw(ctx,canvas.width,canvas.height,{
+     workshop:true,workshopEquipment:draft.equipment,accent:st.accent,env:{},
+     build:{placed,cables,selectedStep:hover||TEMPLATE_PARTS.find(p=>!placed.has(p.id))?.id,nextCableIndex:draft.cables.length,powerOn:false}
+    },0);
+    const point=e=>{const r=canvas.getBoundingClientRect();return {x:(e.clientX-r.left)*canvas.width/r.width,y:(e.clientY-r.top)*canvas.height/r.height};};
+    draw();
+    canvas.onpointermove=e=>{const p=point(e),id=view.pick(p.x,p.y,canvas.width,canvas.height,placed);canvas.style.cursor=id?'pointer':'default';draw(id==='cable'?null:id);};
+    canvas.onpointerleave=()=>draw();
+    canvas.onclick=e=>{const p=point(e),id=view.pick(p.x,p.y,canvas.width,canvas.height,placed);try{if(id==='cable'&&allParts&&next)addTemplateCable(draft,next.id);else if(id&&id!=='cable')addTemplatePart(draft,id);else return;render();}catch(error){toast(esc(error.message),'warn');}};
+    root.querySelectorAll('[data-template-part]').forEach(node=>node.onclick=()=>{addTemplatePart(draft,node.dataset.templatePart);render();});
     root.querySelectorAll('[data-template-cable]').forEach(button=>button.onclick=()=>{try{addTemplateCable(draft,button.dataset.templateCable);render();}catch(error){toast(esc(error.message),'warn');}});
    }});
  };
@@ -3260,6 +3707,61 @@ __exports.TerrainModel = TerrainModel;
 return __exports;
 });
 
+// ---- earth-propagation.js ----
+__cache["earth-propagation.js"] = (function(){
+const __exports = {};
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Effective-Earth geometry; standard atmosphere, k = 4/3.
+const EFFECTIVE_EARTH_K=4/3;
+const EFFECTIVE_EARTH_RADIUS_KM=6371*EFFECTIVE_EARTH_K;
+function earthBulge(dKm,totalKm){return 1000*dKm*(totalKm-dKm)/(2*EFFECTIVE_EARTH_RADIUS_KM);}
+function radioHorizonKm(heightA,heightB){return Math.sqrt(2*EFFECTIVE_EARTH_RADIUS_KM/1000)*(Math.sqrt(Math.max(0,heightA))+Math.sqrt(Math.max(0,heightB)));}
+// First-term smooth spherical-Earth diffraction approximation from ITU-R P.526.
+// beta ~= 1: UHF/microwave, standard refraction, almost entirely sea surface.
+// Not a complete P.452 marine propagation model (no ducting/troposcatter climatology).
+function seaDiffraction(distanceKm,frequencyMHz,heightA,heightB,waterFraction){
+ const horizonKm=radioHorizonKm(heightA,heightB);
+ if(waterFraction<.98||frequencyMHz<300||distanceKm<=horizonKm)return {lossDb:0,horizonKm};
+ const a=EFFECTIVE_EARTH_RADIUS_KM,f=frequencyMHz;
+ const x=2.188*Math.cbrt(f)*Math.pow(a,-2/3)*distanceKm;
+ const y=h=>9.575e-3*Math.pow(f,2/3)*Math.pow(a,-1/3)*Math.max(.1,h);
+ const F=x>=1.6?11+10*Math.log10(x)-17.6*x:-20*Math.log10(x)-5.6488*Math.pow(x,1.425);
+ const G=value=>value>2?17.6*Math.sqrt(value-1.1)-5*Math.log10(value-1.1)-8:20*Math.log10(value+.1*value**3);
+ return {lossDb:Math.max(0,-F-G(y(heightA))-G(y(heightB))),horizonKm};
+}
+// Equivalent profile coordinates: straight geometric line over convex Earth.
+// Numeric radio calculations retain the terrain/curved-ray representation.
+function curvedEarthProfile(profile){
+ return {...profile,pts:profile.pts.map(p=>{const sea=earthBulge(p.d,profile.dKm);return {...p,sea,h:p.h+sea,ray:p.ray+sea,fTop:p.fTop+sea,fBot:p.fBot+sea};}),tr:{...profile.tr,obsH:profile.tr.obsH+earthBulge(profile.obsKm,profile.dKm)}};
+}
+
+// Display-only seabed: no bathymetry is bundled. Taper a schematic 80 m
+// layer into each coastline; never feed this illustrative depth into RF loss.
+function seabedProfile(points){
+ const result=points.map(p=>({...p,ground:p.h}));
+ for(let start=0;start<result.length;start++){
+  if(!result[start].water)continue;
+  let end=start;while(end+1<result.length&&result[end+1].water)end++;
+  const shoreA=start>0?result[start-1].d:null,shoreB=end+1<result.length?result[end+1].d:null;
+  for(let i=start;i<=end;i++){
+   const p=result[i],distance=Math.min(shoreA===null?Infinity:p.d-shoreA,shoreB===null?Infinity:shoreB-p.d);
+   p.ground=(p.sea??p.h)-80*Math.min(1,distance/2);
+  }
+  start=end;
+ }
+ return result;
+}
+
+__exports.EFFECTIVE_EARTH_K = EFFECTIVE_EARTH_K;
+__exports.EFFECTIVE_EARTH_RADIUS_KM = EFFECTIVE_EARTH_RADIUS_KM;
+__exports.earthBulge = earthBulge;
+__exports.radioHorizonKm = radioHorizonKm;
+__exports.seaDiffraction = seaDiffraction;
+__exports.curvedEarthProfile = curvedEarthProfile;
+__exports.seabedProfile = seabedProfile;
+return __exports;
+});
+
 // ---- region-elevation-data.js ----
 __cache["region-elevation-data.js"] = (function(){
 const __exports = {};
@@ -3459,26 +3961,43 @@ const AIRCRAFT_MODELS={
 };
 const aviationProject=(lon,lat)=>({x:2.3+(lon-131.91)*81.3,y:2.9+(43.13-lat)*111.1});
 const AIRPORTS=CIVIL_AIRPORTS.map(a=>({...a,...aviationProject(a.lon,a.lat)}));
+// Illustrative domestic corridor, not a published airway or navigation advice.
+// First travel north through Primorye/Khabarovsk, then west above the Amur border.
+// The last point is an off-map exit towards Moscow, not Moscow's coordinates.
+const MOSCOW_ROUTE=[
+ [132.148155,43.396256],[132.55,44.1],[133.5,45.2],[134.75,46.5],
+ [135.25,48],[135.35,48.9],[133.5,50.1],[130.5,52.4],[126,54]
+].map(([lon,lat])=>aviationProject(lon,lat));
+const KHABAROVSK_ROUTE=[...MOSCOW_ROUTE.slice(0,5),aviationProject(135.188,48.528)];
+function routePosition(points,t){
+ const lengths=points.slice(1).map((p,i)=>Math.hypot(p.x-points[i].x,p.y-points[i].y));
+ const distance=lengths.reduce((sum,d)=>sum+d,0);
+ let remaining=t*distance,index=0;
+ while(index<lengths.length-1&&remaining>lengths[index])remaining-=lengths[index++];
+ const a=points[index],b=points[index+1],segment=lengths[index],u=Math.min(1,remaining/segment);
+ return {x:a.x+(b.x-a.x)*u,y:a.y+(b.y-a.y)*u,dx:(b.x-a.x)/segment,dy:(b.y-a.y)/segment,distance};
+}
 function flightsAt(seconds=0,retro=false){
  const hub=AIRPORTS[0],local=AIRPORTS[1];
  const routes=[
   {from:AIRPORTS.find(a=>a.id==='RU-0539'),to:aviationProject(132.15,43.82),destination:'Уссурийск · спортивный полёт',model:'an2',offset:0},
-  {to:{x:-420,y:-520},destination:'Москва',model:retro?'tu154':'b777',offset:0},
-  {to:{x:-360,y:-450},destination:'Москва → Владивосток',model:retro?'il62':'a330',offset:1600,inbound:true},
+  {path:MOSCOW_ROUTE,destination:'Москва',model:retro?'tu154':'b777',offset:0},
+  {path:MOSCOW_ROUTE,destination:'Москва → Владивосток',model:retro?'il62':'a330',offset:1600,inbound:true},
   {to:local,destination:'Преображение',model:retro?'an24':'dhc6',offset:700},
-  {to:{x:60,y:-500},destination:'Хабаровск',model:retro?'tu154':'b737',offset:1000}
+  {path:KHABAROVSK_ROUTE,destination:'Хабаровск',model:retro?'tu154':'b737',offset:1000}
  ];
  return routes.map((r,index)=>{
   const origin=r.from||hub;
-  const model=AIRCRAFT_MODELS[r.model],distance=Math.hypot(r.to.x-origin.x,r.to.y-origin.y),duration=distance/model.speedKmh*3600;
+  const path=r.path||[origin,r.to],model=AIRCRAFT_MODELS[r.model];
+  const distance=routePosition(path,0).distance,duration=distance/model.speedKmh*3600;
   const cycle=duration+600,elapsed=((seconds+r.offset)%cycle+cycle)%cycle;
   if(elapsed>duration)return null;
   const u=elapsed/duration,t=r.inbound?1-u:u;
-  const x=origin.x+(r.to.x-origin.x)*t,y=origin.y+(r.to.y-origin.y)*t;
+  const position=routePosition(path,t),{x,y}=position;
   return {id:`civil-${index}`,model:r.model,name:model.name,destination:r.destination,x,y,
    altitudeKm:Math.min(model.altitudeKm,Math.max(.05,Math.min(t,1-t)*distance*.085)),
-   vx:(r.to.x-origin.x)/distance*model.speedKmh/3600*(r.inbound?-1:1),
-   vy:(r.to.y-origin.y)/distance*model.speedKmh/3600*(r.inbound?-1:1),rcs:model.rcs};
+   vx:position.dx*model.speedKmh/3600*(r.inbound?-1:1),
+   vy:position.dy*model.speedKmh/3600*(r.inbound?-1:1),rcs:model.rcs};
  }).filter(Boolean);
 }
 function aircraftScatter({tx,rx,frequencyMHz,planes=[],seconds=0}){
@@ -3505,6 +4024,7 @@ __exports.CIVIL_AIRPORTS = CIVIL_AIRPORTS;
 __exports.AIRCRAFT_MODELS = AIRCRAFT_MODELS;
 __exports.aviationProject = aviationProject;
 __exports.AIRPORTS = AIRPORTS;
+__exports.MOSCOW_ROUTE = MOSCOW_ROUTE;
 __exports.flightsAt = flightsAt;
 __exports.aircraftScatter = aircraftScatter;
 return __exports;
@@ -3583,7 +4103,19 @@ function modulationOptions(id='') {
   return [];
 }
 function multipath(path) {
+  // No invented specular sea-reflection gain when the direct path is beyond the horizon.
+  if(path.seaDiffractionDb>0)return {gainDb:0,delayUs:0,penaltyDb:0,strength:0};
   const water=Math.min(1,(path.waterKm||0)/Math.max(.05,path.dKm));
+  if(water>=.98&&Number.isFinite(path.txHeightM)&&Number.isFinite(path.rxHeightM)&&path.freqMHz>=30){
+    // Idealized calm-sea, direct + inverted specular ray. Excess path length,
+    // phase and delay follow the antenna heights and wavelength, not distance noise.
+    if(path.los===false||path.dKm>(path.radioHorizonKm||Infinity)*.5)return {gainDb:0,delayUs:0,penaltyDb:0,strength:0};
+    const d=path.dKm*1000,ht=Math.max(0,path.txHeightM),hr=Math.max(0,path.rxHeightM);
+    const extra=4*ht*hr/(Math.hypot(d,ht+hr)+Math.hypot(d,ht-hr));
+    const phase=2*Math.PI*extra*path.freqMHz/299.792458+Math.PI,strength=.43;
+    const gainDb=10*Math.log10(Math.max(.1,1+strength*strength+2*strength*Math.cos(phase)));
+    return {gainDb:Math.max(-7,Math.min(6,gainDb)),delayUs:extra/299.792458,penaltyDb:0,strength};
+  }
   const shadow=Math.min(1,(path.diffLoss||0)/40);
   const strength=Math.min(.65,.08+water*.35+shadow*.22);
   // Stable spatial phase: no flicker or new random outcomes after loading.
@@ -3841,6 +4373,7 @@ return __exports;
 // ---- city.js ----
 __cache["city.js"] = (function(){
 const __exports = {};
+const { earthBulge: earthBulge, seaDiffraction: seaDiffraction } = __load("earth-propagation.js");
 const { regionalElevation: regionalElevation, regionalTile: regionalTile } = __load("region-elevation.js");
 const { contextElevation: contextElevation, hasContextElevation: hasContextElevation } = __load("context-elevation.js");
 const { CONTEXT_RF: CONTEXT_RF } = __load("context-rf.js");
@@ -4081,7 +4614,7 @@ class CityTerrain {
   trace(ax, ay, ah, bx, by, bh, { freqMHz = 1800, pts, maxLoss = Infinity, coarse = false } = {}) {
     const dKm = Math.hypot(bx - ax, by - ay);
     // Detailed sampling where the native southern raster is available; the
-    // regional ETOPO source is far coarser, so 250 m ray steps suffice outside it.
+    // rest of the region uses 250 m ray steps; overview-only traces are coarser.
     const traceStep=coarse?4:inDetailedMap(ax,ay)&&inDetailedMap(bx,by)?DEM.step:.5;
     const n = Math.max(4, Math.min(coarse?48:Infinity,Math.ceil(dKm * 2 / traceStep)));
     const fScale = 17.32 * Math.sqrt(dKm / (freqMHz / 1000));
@@ -4098,7 +4631,7 @@ class CityTerrain {
         : this.isWater(x,y);
       if (water) waterSamples++;
       const h = water ? 0 : this.height(x, y, true);
-      const ray = lerp(ah, bh, t) - d * (dKm - d) * 0.0589;
+      const ray = lerp(ah, bh, t) - earthBulge(d,dKm);
       const f1 = fScale * Math.sqrt(t * (1 - t));
       // Mark the highest obstruction. The worst *relative* Fresnel
       // clearance may be elsewhere, even on a line-of-sight path.
@@ -4108,9 +4641,12 @@ class CityTerrain {
       if (pts) pts.push({ d, x, y, h, water, ray, fTop: ray + f1, fBot: ray - f1 });
     }
     if (pts) pts.push({ d: dKm, x: bx, y: by, h: this.height(bx, by), ray: bh, fTop: bh, fBot: bh });
-    // Single knife-edge approximation (ITU-R P.526), capped for the game.
-    const diffLoss = v <= -0.78 ? 0 : clamp(6.9 + 20 * Math.asinh(v - 0.1) / Math.LN10, 0, MAX_DIFF_DB);
-    return { dKm, waterKm: dKm * waterSamples / (n - 1), maxObs, obsKm, obsH, diffLoss, los: maxObs <= 0, buildLoss: 0, glassBlock: false, forestKm: 0 };
+    // Land: single knife edge, capped for the game. Beyond the marine horizon,
+    // use smooth-Earth diffraction instead of treating the whole Earth as one ridge.
+    const knifeLoss = v <= -0.78 ? 0 : clamp(6.9 + 20 * Math.asinh(v - 0.1) / Math.LN10, 0, MAX_DIFF_DB);
+    const waterFraction=waterSamples/(n-1),sea=seaDiffraction(dKm,freqMHz,ah,bh,waterFraction);
+    const diffLoss=Math.max(knifeLoss,sea.lossDb);
+    return { dKm, radioHorizonKm:sea.horizonKm,seaDiffractionDb:sea.lossDb,diffractionModel:sea.lossDb>knifeLoss?'smooth-earth-sea':'knife-edge',waterKm: dKm * waterFraction, maxObs, obsKm, obsH, diffLoss, los: maxObs <= 0, buildLoss: 0, glassBlock: false, forestKm: 0 };
   }
 
   profile(bs, x, y) {
@@ -4120,6 +4656,9 @@ class CityTerrain {
     const ha = this.height(bs.x, bs.y) + (bs.mastH || 30), hb = this.height(x, y) + RX_HEIGHT;
     const pts = [];
     const tr = this.trace(bs.x, bs.y, ha, x, y, hb, { freqMHz, pts });
+    // Endpoint surface classification is needed to draw continuous coastlines.
+    pts[0].water=this.isWater(bs.x,bs.y);
+    pts[pts.length-1].water=this.isWater(x,y);
     this.profileKey = key;
     this.lastProfile = { pts, dKm: tr.dKm, ha, hb, tr, blocked: !tr.los, maxObs: tr.maxObs, obsKm: tr.obsKm };
     return this.lastProfile;
@@ -4133,17 +4672,20 @@ class CityTerrain {
     const bearing = bearingDeg(bs.x, bs.y, rx.x, rx.y);
     const gv = fmt.omni && !fmt.broadcast ? 0 : verticalGain(hr - ha, dKm, bs.tilt);
     const rangePenalty = fmt.broadcast ? (fmt.longwave?dKm*(fmt.freqMHz<.4?.65:fmt.freqMHz<3?.9:1.1):0) : fmt.id === 'dect' ? Math.max(0, dKm - 0.3) * 80 : fmt.omni ? Math.max(0, dKm - fmt.coverageRadius / 3) * 100 : 0;
-    const clutterLoss = rangePenalty + 12 + 15 * Math.log10(Math.max(1, dKm / 0.35));
+    const landClutter = 12 + 15 * Math.log10(Math.max(1, dKm / 0.35));
     const eirp = (fmt.txDbm ?? bs.powerDbm ?? 46) + (fmt.antennaGain ?? 16.2);
-    const freeLevel = eirp + gv - fspl - clutterLoss - (fmt.referenceOffset ?? RS_OFFSET_DB);
+    const freeUpperLevel = eirp + gv - fspl - rangePenalty - (fmt.referenceOffset ?? RS_OFFSET_DB);
     const reserve=fmt.broadcast?26:14;
-    if (!(fmt.broadcast&&fmt.freqMHz>=3&&fmt.freqMHz<=30)&&freeLevel + reserve < minLevel) return null;
-    const tr = fmt.longwave?{dKm,waterKm:0,diffLoss:0,los:true,maxObs:0,obsKm:0}:this.trace(bs.x, bs.y, ha, rx.x, rx.y, hr, { freqMHz: fmt.freqMHz, maxLoss: freeLevel + reserve - minLevel, coarse });
+    if (!(fmt.broadcast&&fmt.freqMHz>=3&&fmt.freqMHz<=30)&&freeUpperLevel + reserve < minLevel) return null;
+    const tr = fmt.longwave?{dKm,waterKm:0,diffLoss:0,los:true,maxObs:0,obsKm:0}:this.trace(bs.x, bs.y, ha, rx.x, rx.y, hr, { freqMHz: fmt.freqMHz, maxLoss: freeUpperLevel + reserve - minLevel, coarse });
     if (!tr) return null;
-    const level = freeLevel - tr.diffLoss;
+    // Land clutter is not accumulated as if an open sea path were a city street.
+    const landFraction=Math.max(0,1-(tr.waterKm||0)/dKm);
+    const clutterLoss=rangePenalty+landClutter*landFraction;
+    const level=freeUpperLevel-landClutter*landFraction-tr.diffLoss;
     if(grid&&!(fmt.broadcast&&fmt.freqMHz>=3&&fmt.freqMHz<=30)&&level+reserve<minLevel)return null;
     return receive({
-      aircraftPath:grid?null:{tx:{x:bs.x,y:bs.y,mastH:bs.mastH},rx:{x:rx.x,y:rx.y,mastH:RX_HEIGHT}},bsId: bs.id, hfElevationDeg:bs.hfElevationDeg||35,broadcast:!!fmt.broadcast, freqMHz: fmt.freqMHz, ...tr, omni: !!fmt.omni, bearing, gv, fspl, eirp, level, clutterLoss,
+      aircraftPath:grid?null:{tx:{x:bs.x,y:bs.y,mastH:bs.mastH},rx:{x:rx.x,y:rx.y,mastH:RX_HEIGHT}},bsId: bs.id, hfElevationDeg:bs.hfElevationDeg||35,broadcast:!!fmt.broadcast, freqMHz: fmt.freqMHz,txHeightM:ha,rxHeightM:hr, ...tr, omni: !!fmt.omni, bearing, gv, fspl, eirp, level, clutterLoss,
       forestLoss: 0, indoorLoss: 0, excess: 0, formatId: fmt.id, interf: fmt.interf,
       voiceOnly: !!fmt.voiceOnly, minRsrp: fmt.minRsrp, modulation:bs.modulation||'auto', bwMHz:fmt.bwMHz ?? (fmt.id==='nr3500'?18:fmt.id.startsWith('lte')?10:5),
     }, bs.azimuth, env);
@@ -6186,6 +6728,7 @@ class MapView {
         }
       }
       ctx.restore();
+      if(state.missionId==='m2'&&state.selectedBsId===s.id&&!s.trainingFiberPath){drawPill(ctx,(from.x+to.x)/2,(from.y+to.y)/2-12,`${bh.type==='rrl'?'РРЛ':'Оптика'} · автотранспорт`,'#bdae93');}
       if (!ok) {
         const mx = (from.x + to.x) / 2, my = (from.y + to.y) / 2;
         drawBadge(ctx, mx, my, bh.craneBlock ? '↟' : '✕', '#d9825f', tSec);
@@ -6841,411 +7384,10 @@ __exports.MapView = MapView;
 return __exports;
 });
 
-// ---- mastview.js ----
-__cache["mastview.js"] = (function(){
-const __exports = {};
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
-// Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
-
-// Side-view 2D mast + climatic cabinet scene for Level 1 (and hardware inspections).
-const { BUILD_STEPS: BUILD_STEPS, CABLE_STEPS: CABLE_STEPS } = __load("data.js");
-const { clamp: clamp, lerp: lerp } = __load("utils.js");
-class MastView {
-  constructor() {
-    this.hoverStep = null;
-  }
-
-  layout(w, h) {
-    const top = 34, bottom = 14;
-    return { w, h, top, ground: h - bottom - (h - top - bottom) * 0.04 };
-  }
-
-  toPx(w, h, nx, ny) {
-    const top = 34, bot = 14;
-    return { x: nx * w, y: top + ny * (h - top - bot) };
-  }
-
-  pick(px, py, w, h) {
-    const top = 34, bot = 14;
-    const nx = px / w, ny = (py - top) / (h - top - bot);
-    for (const st of BUILD_STEPS) {
-      const s = st.slot;
-      const padX = st.id === 'panels' || st.id === 'mast' ? 0.02 : 0.015;
-      if (nx >= s.x - padX && nx <= s.x + s.w + padX && ny >= s.y - 0.02 && ny <= s.y + s.h + 0.03) return st.id;
-    }
-    if (nx > 0.33 && nx < 0.79 && ny > 0.1 && ny < 0.86) return 'cable';
-    return null;
-  }
-
-  draw(ctx, w, h, state, tSec) {
-    const m = state.build;
-    const placed = m.placed;
-    const cables = m.cables;
-    const accent = state.accent || '#fe8019';
-    const P = (nx, ny) => this.toPx(w, h, nx, ny);
-    const top = 34, bot = 14;
-    const gh = P(0, 0.84).y;
-
-    // Night engineering sky + distant Primorye ridges
-    const sky = ctx.createLinearGradient(0, 0, 0, gh);
-    sky.addColorStop(0, '#282828'); sky.addColorStop(0.65, '#32302f'); sky.addColorStop(1, '#3c3836');
-    ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
-
-    ctx.fillStyle = '#151719';
-    ctx.beginPath(); ctx.moveTo(0, gh);
-    for (let i = 0; i <= 40; i++) {
-      const x = i / 40 * w;
-      const y = gh - 24 - Math.sin(i * 0.42) * 12 - Math.exp(-(((i - 35) / 5) ** 2)) * 54 - Math.exp(-(((i - 6) / 6) ** 2)) * 26;
-      ctx.lineTo(x, y);
-    }
-    ctx.lineTo(w, gh); ctx.closePath(); ctx.fill();
-
-    // Blueprint grid + height ruler (0..40 m)
-    ctx.strokeStyle = 'rgba(105,112,123,0.132)'; ctx.lineWidth = 1;
-    const y40 = P(0, 0.08).y;
-    for (let mtr = 0; mtr <= 40; mtr += 5) {
-      const y = lerp(gh, y40, mtr / 40);
-      ctx.beginPath(); ctx.moveTo(38, y); ctx.lineTo(w - 12, y); ctx.stroke();
-      ctx.save();
-      ctx.fillStyle = '#a5acb5'; ctx.font = '9.5px "JetBrains Mono", monospace'; ctx.textAlign = 'left';
-      ctx.fillText(`${mtr} м`, 4, y + 3);
-      ctx.restore();
-      ctx.strokeStyle = mtr % 10 === 0 ? 'rgba(160,167,176,0.308)' : 'rgba(105,112,123,0.158)';
-      ctx.beginPath(); ctx.moveTo(34, y); ctx.lineTo(38, y); ctx.stroke();
-      ctx.strokeStyle = 'rgba(105,112,123,0.132)';
-    }
-
-    // Ground & concrete pad
-    const ground = ctx.createLinearGradient(0, gh, 0, h);
-    ground.addColorStop(0, '#16181a'); ground.addColorStop(1, '#282828');
-    ctx.fillStyle = ground; ctx.fillRect(0, gh, w, h - gh);
-    ctx.strokeStyle = '#3b3f45'; ctx.beginPath(); ctx.moveTo(0, gh + 0.5); ctx.lineTo(w, gh + 0.5); ctx.stroke();
-    const padA = P(0.40, 0.84), padB = P(0.79, 0.86);
-    ctx.fillStyle = '#1f2125';
-    ctx.beginPath(); ctx.moveTo(padA.x, padA.y); ctx.lineTo(padB.x, padB.y - 4); ctx.lineTo(padB.x + 12, padB.y + 6); ctx.lineTo(padA.x - 10, padA.y + 9); ctx.fill();
-    ctx.strokeStyle = '#4b5059'; ctx.stroke();
-
-    // Remote relay hill & opposite dish
-    const rem = P(0.89, 0.47);
-    const remBase = P(0.89, 0.72);
-    ctx.strokeStyle = '#6b727d'; ctx.lineWidth = 1.4;
-    ctx.beginPath(); ctx.moveTo(remBase.x, remBase.y); ctx.lineTo(rem.x, rem.y); ctx.stroke();
-    drawDish(ctx, rem.x, rem.y, -1, placed.has('backhaul') ? accent : '#565b64');
-    drawTag(ctx, rem.x, rem.y + 24, 'Опорный узел · соседняя сопка', '#bec5ce');
-
-    // RRL beam when backhaul placed & wired
-    const dishPos = P(0.575, 0.505);
-    if (placed.has('backhaul')) {
-      const live = cables.has('bh');
-      ctx.save();
-      ctx.strokeStyle = live ? 'rgba(215,225,235,.82)' : 'rgba(130,145,162,.35)';
-      ctx.lineWidth = live ? 2 : 1.2;
-      ctx.setLineDash(live ? [8, 6] : [3, 5]);
-      ctx.lineDashOffset = 0;
-      ctx.beginPath(); ctx.moveTo(dishPos.x + 6, dishPos.y); ctx.lineTo(rem.x - 6, rem.y); ctx.stroke();
-      ctx.setLineDash([2, 4]); ctx.lineWidth = 9;
-      ctx.strokeStyle = live ? 'rgba(215,225,235,.07)' : 'rgba(130,145,162,.04)';
-      ctx.stroke();
-      ctx.restore();
-      if (live) drawTag(ctx, (dishPos.x + rem.x) / 2 + 10, (dishPos.y + rem.y) / 2 - 10, 'Радиомост · RSL −48 dBm', '#c9d3dd');
-    }
-
-    // Power feed from utility pillar (left)
-    const util = P(0.30, 0.81);
-    ctx.fillStyle = '#3c3836'; ctx.strokeStyle = '#4b4f57';
-    ctx.fillRect(util.x - 8, util.y - 18, 16, 20); ctx.strokeRect(util.x - 8, util.y - 18, 16, 20);
-    ctx.fillStyle = state.env && state.env.mainsFail && state.env.mainsFail.active ? '#d9825f' : '#d0a95c';
-    ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('~', util.x, util.y - 5);
-    drawTag(ctx, util.x, util.y + 16, 'Ввод −48 В', '#d7dbe0');
-
-    // Access: service van + aerial lift & technician
-    if (placed.has('mast')) {
-      const van = P(0.17, 0.82);
-      ctx.fillStyle = '#2a2d32'; ctx.strokeStyle = '#747b88';
-      ctx.beginPath(); ctx.roundRect(van.x - 26, van.y - 15, 48, 14, 3); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = accent; ctx.fillRect(van.x - 24, van.y - 8, 44, 3);
-      ctx.fillStyle = accent; ctx.fillRect(van.x + 8, van.y - 13, 11, 5);
-      ctx.fillStyle = '#0c0d0e';
-      ctx.beginPath(); ctx.arc(van.x - 15, van.y, 5, 0, Math.PI * 2); ctx.arc(van.x + 12, van.y, 5, 0, Math.PI * 2); ctx.fill();
-      const plat = P(0.455, 0.33);
-      ctx.strokeStyle = '#d0a95c'; ctx.lineWidth = 2.2;
-      ctx.beginPath(); ctx.moveTo(van.x - 4, van.y - 15); ctx.lineTo((van.x + plat.x) / 2, van.y - 46); ctx.lineTo(plat.x - 8, plat.y + 6); ctx.stroke();
-      ctx.fillStyle = '#40454c'; ctx.strokeStyle = '#b2b9c2'; ctx.lineWidth = 1;
-      ctx.fillRect(plat.x - 15, plat.y - 2, 16, 8); ctx.strokeRect(plat.x - 15, plat.y - 2, 16, 8);
-      // Tiny engineer with helmet & harness
-      const ex = plat.x - 7, ey = plat.y - 10;
-      ctx.fillStyle = accent; ctx.beginPath(); ctx.arc(ex, ey, 3, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#d0a95c'; ctx.fillRect(ex - 3.5, ey - 3.5, 7, 2.2);
-      ctx.strokeStyle = accent; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(ex, ey + 3); ctx.lineTo(plat.x + 4, plat.y - 8); ctx.stroke();
-      drawTag(ctx, van.x, van.y + 15, 'Автовышка · страховка', accent);
-    }
-
-    // Mast foundation ghost or lattice tower
-    const baseL = P(0.455, 0.84), baseR = P(0.525, 0.84), topP = P(0.49, 0.08);
-    if (!placed.has('mast')) {
-      ctx.setLineDash([4, 4]); ctx.strokeStyle = '#4b5059';
-      ctx.beginPath(); ctx.moveTo(baseL.x, baseL.y); ctx.lineTo(topP.x, topP.y); ctx.lineTo(baseR.x, baseR.y); ctx.stroke();
-      ctx.setLineDash([]);
-    } else {
-      ctx.strokeStyle = '#bbc2cb'; ctx.lineWidth = 1.6;
-      const segs = 11;
-      const leftAt = k => lerp(baseL.x, topP.x - 3, k), rightAt = k => lerp(baseR.x, topP.x + 3, k);
-      const yAt = k => lerp(baseL.y, topP.y, k);
-      ctx.beginPath(); ctx.moveTo(baseL.x, baseL.y); ctx.lineTo(topP.x - 3, topP.y);
-      ctx.moveTo(baseR.x, baseR.y); ctx.lineTo(topP.x + 3, topP.y); ctx.stroke();
-      ctx.lineWidth = 1; ctx.strokeStyle = '#747b88';
-      for (let k = 0; k < segs; k++) {
-        const t0 = k / segs, t1 = (k + 1) / segs;
-        ctx.beginPath();
-        ctx.moveTo(leftAt(t0), yAt(t0)); ctx.lineTo(rightAt(t1), yAt(t1));
-        ctx.moveTo(rightAt(t0), yAt(t0)); ctx.lineTo(leftAt(t1), yAt(t1));
-        ctx.moveTo(leftAt(t0), yAt(t0)); ctx.lineTo(rightAt(t0), yAt(t0));
-        ctx.stroke();
-      }
-      // Work platform
-      const pfL = P(0.44, 0.33), pfR = P(0.54, 0.33);
-      ctx.strokeStyle = '#dde1e6'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(pfL.x, pfL.y); ctx.lineTo(pfR.x, pfR.y); ctx.stroke();
-      // Top beacon
-      const on = m.powerOn;
-      ctx.fillStyle = on ? '#c9d3dd' : '#d9825f';
-      ctx.beginPath(); ctx.arc(topP.x, topP.y - 4, 2.6, 0, Math.PI * 2); ctx.fill();
-    }
-
-    // Visible steel brackets connect equipment to the lattice, not empty sky.
-    const mount=(nx,ny)=>{
-      const p=P(nx,ny),t=clamp((.84-ny)/(.84-.08),0,1);
-      const l=lerp(baseL.x,topP.x-3,t),r=lerp(baseR.x,topP.x+3,t);
-      ctx.strokeStyle='#939aa3';ctx.lineWidth=2;
-      ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(p.x<(l+r)/2?l:r,p.y);ctx.stroke();
-      ctx.fillStyle='#bbc2cb';ctx.fillRect(p.x-2,p.y-4,4,8);
-    };
-    if(placed.has('mast')){
-      if(placed.has('rrh')){mount(.405,.38);mount(.488,.36);mount(.545,.38);}
-      if(placed.has('backhaul')){mount(.575,.505);}
-    }
-
-    // Optical line down the mast (drawn behind boxes)
-    if (cables.has('cpri')) {
-      const a = P(0.49, 0.38), b = P(0.505, 0.83), c = P(0.625, 0.70);
-      drawCable(ctx, [[a.x, a.y], [b.x, b.y], [c.x, c.y]], '#f4d35e', tSec, true);
-    }
-    if (cables.has('bh')) {
-      const a = P(0.625, 0.70), b = P(0.505, 0.83), c = P(0.575, 0.505);
-      const rack=P(.505,.505);
-      drawCable(ctx, [[a.x, a.y], [b.x, b.y], [rack.x,rack.y], [c.x, c.y]], '#c9d3dd', tSec, false);
-    }
-    if (cables.has('pwr')) {
-      const cab = P(0.615, 0.79);
-      drawCable(ctx, [[util.x + 8, util.y - 4], [(util.x + cab.x) / 2, gh + 4], [cab.x, cab.y]], state.env && state.env.mainsFail && state.env.mainsFail.active ? '#d9825f' : '#55b493', tSec, false);
-    }
-
-    // Sector panel antennas + RRH boxes + RF jumpers
-    const ants = [
-      { ax: 0.382, ay: 0.145, rx: 0.405, ry: 0.355, az: '0°' },
-      { ax: 0.490, ay: 0.120, rx: 0.488, ry: 0.335, az: '120°' },
-      { ax: 0.568, ay: 0.150, rx: 0.545, ry: 0.355, az: '240°' },
-    ];
-    for (let i = 0; i < ants.length; i++) {
-      const a = ants[i];
-      if (placed.has('panels')) {
-        const p = P(a.ax, a.ay);
-        const aw = Math.max(7, w * 0.018), ah = (h - top - bot) * 0.165;
-        ctx.fillStyle = accent; ctx.strokeStyle = '#bec5ce'; ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.roundRect(p.x - aw / 2, p.y, aw, ah, 2); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#bdc4cd'; ctx.fillRect(p.x - aw / 2, p.y + ah * 0.32, aw, 2); ctx.fillRect(p.x - aw / 2, p.y + ah * 0.72, aw, 2);
-        const mastX = P(0.49, a.ay + 0.08).x;
-        ctx.strokeStyle = '#939aa3'; ctx.beginPath(); ctx.moveTo(p.x, p.y + ah * 0.5); ctx.lineTo(mastX, p.y + ah * 0.5); ctx.stroke();
-        if (m.powerOn) {
-          const dir = i === 0 ? -1 : (i === 2 ? 1 : 0.2);
-          for (let r = 1; r <= 3; r++) {
-            const ph = (tSec * 1.2 + r * 0.3) % 1;
-            ctx.strokeStyle = `rgba(96,220,255,${(1 - ph) * 0.55})`;
-            ctx.beginPath(); ctx.arc(p.x, p.y + ah * 0.4, 8 + ph * 28, dir < 0 ? Math.PI * 0.65 : -Math.PI * 0.35, dir < 0 ? Math.PI * 1.35 : Math.PI * 0.35); ctx.stroke();
-          }
-        }
-      }
-      if (placed.has('rrh')) {
-        const r = P(a.rx, a.ry);
-        const rw = Math.max(9, w * 0.024), rh = (h - top - bot) * 0.075;
-        ctx.fillStyle = '#9aa1aa'; ctx.strokeStyle = '#dde1e6';
-        ctx.beginPath(); ctx.roundRect(r.x - rw / 2, r.y, rw, rh, 2); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = cables.has('rf') ? '#55b493' : '#d0a95c';
-        ctx.fillRect(r.x + rw / 2 - 3, r.y + 3, 2, 2);
-        if (cables.has('rf') && placed.has('panels')) {
-          const p = P(a.ax, a.ay + 0.165);
-          drawCable(ctx, [[p.x, p.y], [p.x + (i === 0 ? -3 : 3), (p.y + r.y) / 2], [r.x, r.y]], '#c9d3dd', tSec, false);
-        }
-      }
-    }
-
-    if (placed.has('panels')) {
-      const p = P(0.355, 0.12);
-      drawTag(ctx, p.x + 6, p.y, 'Панельные антенны ×3', accent);
-    }
-    if (placed.has('rrh')) {
-      const p = P(0.35, 0.40);
-      drawTag(ctx, p.x + 12, p.y + 6, 'Приёмопередатчики RRH', '#dde1e6');
-    }
-    if (placed.has('backhaul')) {
-      drawDish(ctx, dishPos.x, dishPos.y, 1, accent);
-      drawTag(ctx, dishPos.x + 18, dishPos.y + 16, 'Радиорелейная', accent);
-    }
-
-    // Climatic cabinet with visible BBU & battery shelves
-    if (placed.has('bbu')) {
-      const c0 = P(0.61, 0.64), c1 = P(0.77, 0.84);
-      const cw = c1.x - c0.x, ch = c1.y - c0.y;
-      ctx.fillStyle = '#1b2c48'; ctx.strokeStyle = '#7b9cc9'; ctx.lineWidth = 1.4;
-      ctx.fillRect(c0.x, c0.y, cw, ch); ctx.strokeRect(c0.x, c0.y, cw, ch);
-      ctx.fillStyle = '#0a1426'; ctx.fillRect(c0.x + 4, c0.y + 12, cw - 8, ch - 16);
-      // Header thermostat
-      ctx.fillStyle = '#29436b'; ctx.fillRect(c0.x + 4, c0.y + 3, cw - 8, 7);
-      ctx.fillStyle = '#c9d3dd'; ctx.font = '8px "JetBrains Mono", monospace'; ctx.textAlign = 'left';
-      ctx.fillText('+22°C', c0.x + 7, c0.y + 9);
-      // Open door to the right
-      ctx.fillStyle = '#243b5e'; ctx.strokeStyle = '#5f83b4';
-      ctx.beginPath(); ctx.moveTo(c1.x, c0.y); ctx.lineTo(c1.x + cw * 0.42, c0.y + 5); ctx.lineTo(c1.x + cw * 0.42, c1.y - 3); ctx.lineTo(c1.x, c1.y); ctx.closePath(); ctx.fill(); ctx.stroke();
-      ctx.strokeStyle = '#3e5f8f';
-      for (let v = 0; v < 4; v++) { ctx.beginPath(); ctx.moveTo(c1.x + 4, c0.y + 12 + v * 4); ctx.lineTo(c1.x + cw * 0.32, c0.y + 15 + v * 4); ctx.stroke(); }
-
-      // IDU shelf
-      if (placed.has('backhaul')) {
-        const y = c0.y + 15;
-        ctx.fillStyle = '#314b78'; ctx.fillRect(c0.x + 7, y, cw - 14, 7);
-        ctx.fillStyle = cables.has('bh') ? '#55b493' : '#d0a95c'; ctx.fillRect(c1.x - 11, y + 2, 3, 3);
-      }
-      // BBU system unit
-      const by = c0.y + ch * 0.34;
-      ctx.fillStyle = '#2b4f83'; ctx.strokeStyle = '#8cb6e8';
-      ctx.fillRect(c0.x + 7, by, cw - 14, ch * 0.22); ctx.strokeRect(c0.x + 7, by, cw - 14, ch * 0.22);
-      for (let k = 0; k < 4; k++) {
-        ctx.fillStyle = cables.has('cpri') ? (k % 2 ? '#c9d3dd' : '#55b493') : '#46628c';
-        ctx.fillRect(c0.x + 10 + k * 6, by + 4, 3, 3);
-      }
-      ctx.fillStyle = accent; ctx.font = '8.5px "JetBrains Mono", monospace';
-      ctx.fillText('BBU', c0.x + 10, by + ch * 0.22 - 3);
-
-      // Battery shelf
-      const batY = c0.y + ch * 0.66;
-      if (placed.has('battery')) {
-        for (let k = 0; k < 2; k++) {
-          ctx.fillStyle = '#334264'; ctx.strokeStyle = '#8da4c8';
-          ctx.fillRect(c0.x + 7 + k * ((cw - 16) / 2), batY, (cw - 18) / 2, ch * 0.22);
-          ctx.fillStyle = cables.has('pwr') ? '#55b493' : '#d0a95c';
-          ctx.fillRect(c0.x + 10 + k * ((cw - 16) / 2), batY + 4, (cw - 26) / 2, 3);
-        }
-        ctx.fillStyle = '#cfe0f5'; ctx.fillText('АКБ −48В', c0.x + 9, batY + ch * 0.22 - 3);
-      } else {
-        ctx.setLineDash([3, 3]); ctx.strokeStyle = '#5b7aa6';
-        ctx.strokeRect(c0.x + 7, batY, cw - 14, ch * 0.22); ctx.setLineDash([]);
-      }
-      drawTag(ctx, c0.x + cw / 2, c1.y + 16, placed.has('battery') ? 'Климатшкаф · BBU + АКБ' : 'Климатшкаф · ждёт АКБ', '#c9dcf5');
-    }
-
-    // Active target highlight (single obvious next spot)
-    const targetId = m.selectedStep;
-    if (targetId && !placed.has(targetId)) {
-      const st = BUILD_STEPS.find(s => s.id === targetId);
-      if (st) {
-        const s = st.slot;
-        const a = P(s.x - 0.012, s.y - 0.012), b = P(s.x + s.w + 0.012, s.y + s.h + 0.012);
-        ctx.save();
-        ctx.fillStyle = 'rgba(232,237,242,.08)';
-        ctx.strokeStyle = accent; ctx.lineWidth = 1.8; ctx.setLineDash([6, 4]); ctx.lineDashOffset = 0;
-        ctx.beginPath(); ctx.roundRect(a.x, a.y, b.x - a.x, b.y - a.y, 5); ctx.fill(); ctx.stroke();
-        ctx.restore();
-        const label = `Сюда: ${st.title}`;
-        const ly = Math.max(top + 10, a.y - 10);
-        drawCallout(ctx, clamp((a.x + b.x) / 2, 90, w - 90), ly, label, accent);
-      }
-    }
-
-    // Cable-step callout when all hardware placed
-    if (placed.size >= BUILD_STEPS.length && m.nextCableIndex < CABLE_STEPS.length && !m.powerOn) {
-      const cs = CABLE_STEPS[m.nextCableIndex];
-      const anchor = cs.id === 'rf' ? P(0.49, 0.31) : (cs.id === 'cpri' ? P(0.51, 0.56) : (cs.id === 'bh' ? P(0.73, 0.48) : P(0.42, 0.80)));
-      ctx.save(); ctx.setLineDash([3, 3]); ctx.strokeStyle = accent; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(anchor.x, anchor.y, 9, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
-      drawCallout(ctx, clamp(anchor.x + 60, 110, w - 110), anchor.y - 16, `Клик: ${cs.short}`, accent);
-    }
-
-    if (m.powerOn) {
-      const onCol = '#55b493';
-      drawCallout(ctx, w * 0.5, top + 12, `✓ ON AIR · КСВ 1,18 · сектор вещает`, onCol);
-    }
-
-    if (state.showNest) {
-      const n = P(0.572, 0.19);
-      ctx.strokeStyle = '#c79a62'; ctx.lineWidth = 1.5;
-      for (let k = 0; k < 5; k++) { ctx.beginPath(); ctx.arc(n.x, n.y + k * 1.3, 5 - k * 0.5, 0.1, Math.PI - 0.1); ctx.stroke(); }
-      drawTag(ctx, n.x + 26, n.y + 2, 'Гнездо → КСВ ↑', '#d0a95c');
-    }
-  }
-}
-
-function drawDish(ctx, x, y, dir, col) {
-  ctx.save();
-  ctx.strokeStyle = '#949ba4'; ctx.lineWidth = 1.4;
-  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - dir * 8, y + 4); ctx.stroke();
-  ctx.fillStyle = col; ctx.strokeStyle = '#d7dbe0';
-  ctx.beginPath(); ctx.ellipse(x, y, 4.5, 10, dir * -0.25, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  ctx.restore();
-}
-
-function drawCable(ctx, pts, col, tSec, pulses) {
-  ctx.save();
-  ctx.strokeStyle = 'rgba(3,8,16,.75)'; ctx.lineWidth = 3.6;
-  ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke();
-  ctx.strokeStyle = col; ctx.lineWidth = 1.8;
-  ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke();
-  // Static trace: no travelling light dots along cables.
-  ctx.restore();
-}
-
-function samplePolyline(pts, t) {
-  const lens = []; let total = 0;
-  for (let i = 0; i < pts.length - 1; i++) { const l = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]); lens.push(l); total += l; }
-  let d = t * total;
-  for (let i = 0; i < lens.length; i++) {
-    if (d <= lens[i] || i === lens.length - 1) {
-      const k = lens[i] ? clamp(d / lens[i], 0, 1) : 0;
-      return { x: lerp(pts[i][0], pts[i + 1][0], k), y: lerp(pts[i][1], pts[i + 1][1], k) };
-    }
-    d -= lens[i];
-  }
-  return { x: pts[0][0], y: pts[0][1] };
-}
-
-function drawTag(ctx, x, y, text, col) {
-  ctx.save();
-  ctx.font = '9.5px Inter, "Segoe UI", sans-serif';
-  ctx.fillStyle = col || '#dde1e6';
-  ctx.textAlign = 'center';
-  ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 3;
-  ctx.fillText(text, x, y);
-  ctx.restore();
-}
-
-function drawCallout(ctx, x, y, text, col) {
-  ctx.save();
-  ctx.font = '600 10.5px Inter, "Segoe UI", sans-serif';
-  const w = ctx.measureText(text).width + 16;
-  ctx.fillStyle = 'rgba(8,15,30,.94)'; ctx.strokeStyle = col; ctx.lineWidth = 1.2;
-  ctx.beginPath(); ctx.roundRect(x - w / 2, y - 10, w, 19, 4); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.fillText(text, x, y + 3);
-  ctx.restore();
-}
-
-__exports.MastView = MastView;
-return __exports;
-});
-
 // ---- profileview.js ----
 __cache["profileview.js"] = (function(){
 const __exports = {};
+const { curvedEarthProfile: curvedEarthProfile, seabedProfile: seabedProfile } = __load("earth-propagation.js");
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
 // Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
@@ -7265,7 +7407,7 @@ function drawProfileView(ctx, w, h, model, state, tSec) {
 
   if (state.city && (!bs || !target || Math.hypot(target.x - bs.x, target.y - bs.y) < 0.001)) {
     ctx.textAlign = 'center'; ctx.fillStyle = '#e4e8ed'; ctx.font = '600 14px sans-serif';
-    ctx.fillText('Профиль луча · Южное Приморье', w / 2, h / 2 - 12, w - 24);
+    ctx.fillText('Профиль луча · Приморский край', w / 2, h / 2 - 12, w - 24);
     ctx.fillStyle = '#b9c6d2'; ctx.font = '12px sans-serif';
     ctx.fillText(!bs ? 'Поставьте или выберите станцию на карте.' : 'Включите «Замер» и укажите точку вдали от БС.', w / 2, h / 2 + 14, w - 24);
     ctx.restore();
@@ -7278,9 +7420,11 @@ function drawProfileView(ctx, w, h, model, state, tSec) {
   } else if (!target) {
     target = { x: 2.30, y: 2.90, label: 'Центр Бухтово' };
   }
-  const prof = model.profile(bs, target.x, target.y);
-  // Long regional paths can cross high mountains or curve below sea level.
-  const low = state.city ? Math.min(0, ...prof.pts.map(p => Math.min(p.h, p.fBot))) : 0;
+  const physicalProfile=model.profile(bs,target.x,target.y);
+  const prof=state.city?curvedEarthProfile(physicalProfile):physicalProfile;
+  if(state.city)prof.pts=seabedProfile(prof.pts);
+  // Straight-line / convex-Earth view: preserve clearance without suggesting an underwater radio path.
+  const low = state.city ? Math.min(0, ...prof.pts.map(p => Math.min(p.ground??p.h, p.fBot))) : 0;
   const minY = low > 15 ? Math.floor((low - 8) / 10) * 10 : Math.min(0, low);
   const high = Math.max(state.city ? 60 : 140, prof.ha + 15, ...prof.pts.map(p => Math.max(p.h, p.fTop)));
   const maxY = minY + (high - minY) * 1.08;
@@ -7314,21 +7458,21 @@ function drawProfileView(ctx, w, h, model, state, tSec) {
 
   // Terrain mass
   ctx.beginPath(); ctx.moveTo(X(0), top + ph);
-  prof.pts.forEach(p => ctx.lineTo(X(p.d), Y(p.h)));
+  prof.pts.forEach(p => ctx.lineTo(X(p.d), Y(p.ground??p.h)));
   ctx.lineTo(X(prof.dKm), top + ph); ctx.closePath();
   const tg = ctx.createLinearGradient(0, top, 0, top + ph);
   tg.addColorStop(0, '#2f3b47'); tg.addColorStop(1, '#151c24');
   ctx.fillStyle = tg; ctx.fill();
-  ctx.beginPath(); prof.pts.forEach((p, i) => i ? ctx.lineTo(X(p.d), Y(p.h)) : ctx.moveTo(X(p.d), Y(p.h)));
+  ctx.beginPath(); prof.pts.forEach((p, i) => i ? ctx.lineTo(X(p.d), Y(p.ground??p.h)) : ctx.moveTo(X(p.d), Y(p.ground??p.h)));
   ctx.strokeStyle = '#b0b7c0'; ctx.lineWidth = 1.6; ctx.stroke();
 
-  // Sea is a surface at 0 m, not a transparent solid or bathymetry.
+  // Sea is at 0 m MSL, raised here only by the effective-Earth plotting transform.
   if (state.city) {
     for (let i=1;i<prof.pts.length;i++) {
-      const p=prof.pts[i],prev=prof.pts[i-1]; if(!p.water) continue;
-      ctx.fillStyle='rgba(61,159,196,.26)';ctx.fillRect(X(prev.d),Y(0),Math.max(1,X(p.d)-X(prev.d)),Math.max(0,top+ph-Y(0)));
+      const p=prof.pts[i],prev=prof.pts[i-1]; if(!p.water&&!prev.water) continue;
+      ctx.fillStyle='rgba(61,159,196,.20)';ctx.beginPath();ctx.moveTo(X(prev.d),Y(prev.sea));ctx.lineTo(X(p.d),Y(p.sea));ctx.lineTo(X(p.d),Y(p.ground));ctx.lineTo(X(prev.d),Y(prev.ground));ctx.closePath();ctx.fill();
       ctx.strokeStyle='#71d6ee';ctx.lineWidth=2.5;
-      ctx.beginPath();ctx.moveTo(X(prev.d),Y(0));ctx.lineTo(X(p.d),Y(0));ctx.stroke();
+      ctx.beginPath();ctx.moveTo(X(prev.d),Y(prev.sea));ctx.lineTo(X(p.d),Y(p.sea));ctx.stroke();
     }
   }
 
@@ -7352,10 +7496,6 @@ function drawProfileView(ctx, w, h, model, state, tSec) {
   ctx.stroke();
   ctx.restore();
 
-  if (state.city) {
-    ctx.strokeStyle='#71d6ee'; ctx.lineWidth=3;
-    for(let i=1;i<prof.pts.length;i++){const p=prof.pts[i],prev=prof.pts[i-1];if(!p.water)continue;ctx.beginPath();ctx.moveTo(X(prev.d),Y(prev.ray));ctx.lineTo(X(p.d),Y(p.ray));ctx.stroke();}
-  }
 
   // Antenna mast at left & receiver at right
   const hSite = model.height(bs.x, bs.y);
@@ -7412,12 +7552,13 @@ function drawProfileView(ctx, w, h, model, state, tSec) {
   if (state.city) {
     const link = state.cityMeasurement?.links.find(l => l.bsId === bs.id) || model.linkAt(bs, target, state.env);
     ctx.font = '600 14px sans-serif'; ctx.fillStyle = blocked ? '#efab87' : '#8fd0b7';
-    ctx.fillText(`${blocked ? 'Радиотень' : 'Прямая видимость'} · потери на рельефе ${link.diffLoss.toFixed(1)} дБ`, left, top - 58, pw);
+    ctx.fillText(`${link.seaDiffractionDb>0?'За радиогоризонтом · дифракция на сферической Земле':blocked?'Радиотень · потери на рельефе':'Прямая видимость · дифракционные потери'} ${link.diffLoss.toFixed(1)} дБ`, left, top - 58, pw);
     ctx.fillStyle = '#e1e8ed'; ctx.font = '12px sans-serif';
     ctx.fillText(`${bs.name} (${Math.round(prof.ha)} м) → приёмник (${Math.round(prof.hb)} м) · ${fmtKm(prof.dKm)}`, left, top - 38, pw);
     ctx.fillStyle = '#b6c5d0'; ctx.font = '11px monospace';
     ctx.fillText(`${bs.freqMHz} МГц · RSRP ${link.rsrp.toFixed(1)} dBm · ${formatFor(bs).omni ? 'круговая ТД' : `азимут A ${bs.azimuth}°`}`, left, top - 20, pw);
-    ctx.fillText(`Голубой — над водой: ${(prof.tr.waterKm || 0).toFixed(2)} км · не подводная радиосвязь`, left, h - 6, pw);
+    ctx.textAlign='right';ctx.font='10px sans-serif';ctx.fillText('Эквивалентный профиль k=4/3 · вертикальный масштаб увеличен',left+pw,top-5,pw);ctx.textAlign='left';
+    ctx.fillText(`Море: ${(prof.tr.waterKm || 0).toFixed(2)} км · дно условное, не батиметрия · пунктир — геометрическая прямая`, left, h - 6, pw);
     ctx.restore();
     return;
   }
@@ -9566,7 +9707,7 @@ const { MastView: MastView } = __load("mastview.js");
 const { drawProfileView: drawProfileView, drawOtdrView: drawOtdrView } = __load("profileview.js");
 const { SpectrumEngine: SpectrumEngine } = __load("spectrum.js");
 const { RadioAudio: RadioAudio, rxProfileOf: rxProfileOf } = __load("audio.js");
-const { clamp: clamp, escapeHtml: escapeHtml, fmtTime: fmtTime, fmtKm: fmtKm, wrap360: wrap360, bearingDeg: bearingDeg, storage: storage, downloadBlob: downloadBlob } = __load("utils.js");
+const { floatingBoxPosition: floatingBoxPosition, clamp: clamp, escapeHtml: escapeHtml, fmtTime: fmtTime, fmtKm: fmtKm, wrap360: wrap360, bearingDeg: bearingDeg, storage: storage, downloadBlob: downloadBlob } = __load("utils.js");
 const { toast: toast, openModal: openModal, closeModal: closeModal, isModalOpen: isModalOpen, doesModalPauseGame: doesModalPauseGame, showMissions: showMissions, showHelp: showHelp, showCareer: showCareer, showPitch: showPitch, showFact: showFact, showWhy: showWhy, showDebrief: showDebrief } = __load("ui.js");
 const { categoryTabsHtml: categoryTabsHtml, renderCategoryBody: renderCategoryBody, bindCategoryControls: bindCategoryControls, renderMapStationCard: renderMapStationCard, positionMapStationCard: positionMapStationCard, stationStatusPill: stationStatusPill, formatPickerHtml: formatPickerHtml, sectorRoseSvg: sectorRoseSvg } = __load("antenna-ui.js");
 const { StartScreen: StartScreen } = __load("start-screen.js");
@@ -10772,7 +10913,7 @@ class Game {
       const left = st.mission.budget - this.spent();
       const capIssue = ev.stations.find(s => s.overloaded);
       return [
-        { label: 'Проложить оптику от узла связи до БС', sub: trainingFiberDone(st)?'✓ Трасса с изгибом завершена, БС подключена оптикой':'Панель справа → «Учимся прокладывать оптику»: начало → изгиб → конечная БС', done:trainingFiberDone(st),current:st.stations.length>0&&!trainingFiberDone(st) },
+        { label: 'Проложить оптику от узла связи до БС', sub: trainingFiberDone(st)?'✓ Трасса с изгибом завершена, БС подключена оптикой':'Связь по автоматическому транспорту уже может работать. Для практики нарисуйте оптику вручную: начало → изгиб → БС.', done:trainingFiberDone(st),current:st.stations.length>0&&!trainingFiberDone(st) },
         { label: `Покрытие ≥ 90% · сейчас ${ev.covPct}%`, sub: `${ev.onlinePop} из ${ev.totalPop} жителей со связью`, done: ev.covPct >= 90, current: ev.covPct < 90 },
         { label: `Качество ≥ 85% · сейчас ${ev.qualPct}%`, sub: capIssue ? `${capIssue.name}: ${capIssue.loadMbps}/${capIssue.capMbps} Мбит/с — нужна 2-я БС или шире полоса` : 'Без перегруза и с чистым SINR', done: ev.qualPct >= 85 && ev.capOk, current: ev.covPct >= 85 && (!ev.capOk || ev.qualPct < 85) },
         { label: 'Школа и ФАП онлайн', sub: `★ Школа: ${sch.ok ? '✓' : sch.reason} · ✚ ФАП: ${fap.ok ? '✓' : fap.reason}`, done: sch.ok && fap.ok, current: ev.covPct >= 80 && (!sch.ok || !fap.ok) },
@@ -11293,6 +11434,7 @@ class Game {
     const sel = ev.stations.find(s => s.id === st.selectedBsId) || null;
     title.textContent = st.retro ? 'РЕТРО · СЕТЬ ПЕРВОЙ РЕЧКИ' : sandbox ? 'ОБУЧЕНИЕ · КОНСТРУКТОР СЕТИ' : 'АНТЕННЫ · УСТАНОВКА И НАСТРОЙКА';
     let html = st.missionId==='m2'?`<section class="info-box fiber-lesson"><b>Практика · учимся прокладывать оптику</b>
+      ${!trainingFiberDone(st)?'<p><b>Почему связь уже есть?</b> На этом этапе транспорт выбирается автоматически: РРЛ (пунктир) или готовая оптика. Покрытие от этого уже работает. Отдельное задание — научиться вручную рисовать оптику: автотранспорт не засчитывает эту практику.</p>':''}
       <ol><li>${st.stations.length?'✓ БС поставлена. Выберите, какую подключить.':'Поставьте первую БС на площадке «+».'}</li>
       <li>${st.infraDraft?'На карте нажмите на свободное место: это изгиб трассы.':'Выберите БС ниже и нажмите «Начать оптику от узла».'}</li>
       <li>${trainingFiberDone(st)?'✓ Оптика подключена. Продолжайте планировать сеть.':'После изгиба нажмите на подсвеченную конечную БС или «Завершить оптику» сверху.'}</li></ol>
@@ -11583,7 +11725,7 @@ class Game {
         box.innerHTML = `<button class="btn btn-accent btn-big" data-a="commission" ${ready ? '' : 'disabled'}>⚡ Проверить и включить</button>`;
       }
     } else if (st.missionId === 'm2') {
-      box.innerHTML = `<button class="btn btn-ghost" data-a="place">⌖ Ставить кликом: ${st.placeMode ? 'ВКЛ' : 'ВЫКЛ'}</button><button class="btn btn-accent btn-big" data-a="submit" ${st.stations.length ? '' : 'disabled'}>✓ Проверить сеть</button>`;
+      box.innerHTML = `<button class="btn btn-ghost" data-a="place">⌖ Ставить кликом: ${st.placeMode ? 'ВКЛ' : 'ВЫКЛ'}</button><button class="btn btn-accent btn-big" data-a="submit" ${st.stations.length ? '' : 'disabled'}>${trainingFiberDone(st)?'✓ Проверить сеть':'✓ Проверить сеть · практика оптики'}</button>`;
     } else if (st.missionId === 'm3') {
       box.innerHTML = `<button class="btn btn-ghost" data-a="why">Почему не reboot?</button><button class="btn btn-primary" data-a="map">🗺 Карта района</button>`;
     } else {
@@ -11845,7 +11987,7 @@ class Game {
     if (!st.stations.length) return sandbox
       ? 'Карта пустая: выбери формат следующей БС справа и кликни «+» на сопке или сухую точку — смета без потолка, до 6 станций.'
       : 'Кликни по кружку «+» на сопке: первая вышка сразу покажет, куда достаёт сигнал.';
-    if(st.missionId==='m2'&&!trainingFiberDone(st))return st.infraDraft?'Оптика: поставьте изгиб кликом по карте, затем нажмите на конечную БС или «Завершить оптику» сверху.':'Пройдите практику оптики справа: выберите БС → «Начать оптику от узла» → изгиб на карте → конечная БС.';
+    if(st.missionId==='m2'&&!trainingFiberDone(st))return st.infraDraft?'Оптика: поставьте изгиб кликом по карте, затем нажмите на конечную БС или «Завершить оптику» сверху.':'Связь уже может работать через автоматический РРЛ или оптику. Осталось отдельное упражнение: нарисуйте оптику вручную — выберите БС → начало → изгиб → конечная БС.';
     const left = st.mission.budget - this.spent();
     if (!sandbox && left < 0) return `Смета превышена на ${-left}: в «1 · Установка» верни 30 м вместо 40 м, в «3 · Диапазон» выбери 4G 1800 без надбавки или убери лишний узел.`;
     const badBh = ev.stations.find(s => !s.online);
@@ -11876,6 +12018,14 @@ class Game {
 
   submitM2() {
     const st = this.state, ev = st.evalRes;
+    if(!trainingFiberDone(st)){
+      const message=st.infraDraft?'Закончите ручную трассу: добавьте изгиб, затем нажмите на подсвеченную БС или «Завершить оптику».':'Сеть уже может работать через автоматический транспорт. Для зачёта осталось отдельное упражнение — вручную проложить оптику от узла к БС.';
+      this.say(message);this.audio.blip('warn');
+      if(window.innerWidth<=900)document.getElementById('app').dataset.mobileDock='right';
+      document.querySelector('.fiber-lesson')?.scrollIntoView({block:'nearest'});
+      document.querySelector('[data-training-fiber-start]')?.focus({preventScroll:true});
+      toast('Не завершена практика ручной прокладки оптики','warn',message);return;
+    }
     const sch = ev.clusters.find(c => c.id === 'school'), fap = ev.clusters.find(c => c.id === 'fap');
     const left = st.mission.budget - this.spent();
     const ok = trainingFiberDone(st) && ev.covPct >= 90 && ev.qualPct >= 85 && ev.capOk && sch.ok && fap.ok && left >= 0;
@@ -12995,19 +13145,17 @@ class Game {
         if (d && (hit.type !== 'ground' || d.lines.length > 1)) {
           tip.innerHTML = `<b>${escapeHtml(d.title)}</b>${d.lines.map(l => `<div class="sub">${escapeHtml(l)}</div>`).join('')}`;
           tip.classList.remove('hidden');
-          tip.style.left = `${clamp(px + 14, 8, r.width - 275)}px`;
-          tip.style.top = `${clamp(py + 12, 8, r.height - tip.offsetHeight - 8)}px`;
+          this.positionHoverReadout(tip,px,py,r.width,r.height);
         } else tip.classList.add('hidden');
         this.canvas.style.cursor = this.state.infraDraft ? 'crosshair' : this.state.city && hit.type==='ground' && this.state.mapTool!=='measure' && !isPrimorye(hit.wx,hit.wy) ? FORBIDDEN_BUILD_CURSOR : hit.type === 'sector' ? 'grab' : this.state.mapTool === 'repeater' ? 'cell' : (hit.type === 'ground' ? (this.state.allowPlace && this.state.placeMode ? 'copy' : 'crosshair') : 'pointer');
       } else if (this.state.stage === 'mast') {
-        const id = this.mastView.pick(px, py, r.width, r.height);
+        const id = this.mastView.pick(px, py, r.width, r.height,this.state.missionId==='m1'?this.state.build.placed:null);
         const step = BUILD_STEPS.find(s => s.id === id);
         if (step) {
           const done = this.state.build.placed.has(step.id);
           tip.innerHTML = `<b>${escapeHtml(step.title)}</b><div class="sub">${escapeHtml(done ? step.done : `Клик — установить (${step.cost} б.)`)}</div>`;
-          tip.style.left = `${clamp(px + 14, 8, r.width - 265)}px`;
-          tip.style.top = `${clamp(py + 12, 8, r.height - 80)}px`;
           tip.classList.remove('hidden');
+          this.positionHoverReadout(tip,px,py,r.width,r.height);
         } else tip.classList.add('hidden');
         this.canvas.style.cursor = id ? 'pointer' : 'default';
       } else {
@@ -13015,6 +13163,13 @@ class Game {
       }
     });
     this.canvas.addEventListener('pointerleave', () => tip.classList.add('hidden'));
+  }
+
+  positionHoverReadout(tip,x,y,w,h){
+    tip.style.width=`${Math.max(0,Math.min(290,w-16))}px`;
+    tip.style.maxWidth=tip.style.width;
+    const position=floatingBoxPosition(x,y,w,h,tip.offsetWidth,tip.offsetHeight);
+    tip.style.left=`${position.left}px`;tip.style.top=`${position.top}px`;
   }
 
   handleSceneClick(px, py, w, h) {
@@ -13077,7 +13232,7 @@ class Game {
         }
       }
     } else if (st.stage === 'mast') {
-      const id = this.mastView.pick(px, py, w, h);
+      const id = this.mastView.pick(px, py, w, h,this.state.missionId==='m1'?this.state.build.placed:null);
       if (st.missionId === 'm1') {
         if (id && id !== 'cable') this.placeBuildStep(id);
         else if (id === 'cable') {
@@ -13256,14 +13411,16 @@ return __exports;
 });
 
 function __load(rel){ const v = __cache[rel]; return typeof v === 'function' ? (__cache[rel] = v()) : v; }
-__load("cellular-site.js");
-__load("station-template.js");
 __load("broadcast.js");
 __load("data.js");
 __load("utils.js");
+__load("mastview.js");
+__load("cellular-site.js");
+__load("station-template.js");
 __load("ui.js");
 __load("station-workshop.js");
 __load("terrain.js");
+__load("earth-propagation.js");
 __load("region-elevation-data.js");
 __load("region-elevation.js");
 __load("context-elevation-data.js");
@@ -13300,7 +13457,6 @@ __load("retro.js");
 __load("streets.js");
 __load("relief.js");
 __load("mapview.js");
-__load("mastview.js");
 __load("profileview.js");
 __load("spectrum.js");
 __load("audio.js");

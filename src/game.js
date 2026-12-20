@@ -37,7 +37,7 @@ import { MastView } from './mastview.js';
 import { drawProfileView, drawOtdrView } from './profileview.js';
 import { SpectrumEngine } from './spectrum.js';
 import { RadioAudio, rxProfileOf } from './audio.js';
-import { clamp, escapeHtml, fmtTime, fmtKm, wrap360, bearingDeg, storage, downloadBlob } from './utils.js';
+import { floatingBoxPosition, clamp, escapeHtml, fmtTime, fmtKm, wrap360, bearingDeg, storage, downloadBlob } from './utils.js';
 import { toast, openModal, closeModal, isModalOpen, doesModalPauseGame, showMissions, showHelp, showCareer, showPitch, showFact, showWhy, showDebrief } from './ui.js';
 import { categoryTabsHtml, renderCategoryBody, bindCategoryControls, renderMapStationCard, positionMapStationCard, stationStatusPill, formatPickerHtml, sectorRoseSvg } from './antenna-ui.js';
 import { StartScreen } from './start-screen.js';
@@ -1244,7 +1244,7 @@ export class Game {
       const left = st.mission.budget - this.spent();
       const capIssue = ev.stations.find(s => s.overloaded);
       return [
-        { label: 'Проложить оптику от узла связи до БС', sub: trainingFiberDone(st)?'✓ Трасса с изгибом завершена, БС подключена оптикой':'Панель справа → «Учимся прокладывать оптику»: начало → изгиб → конечная БС', done:trainingFiberDone(st),current:st.stations.length>0&&!trainingFiberDone(st) },
+        { label: 'Проложить оптику от узла связи до БС', sub: trainingFiberDone(st)?'✓ Трасса с изгибом завершена, БС подключена оптикой':'Связь по автоматическому транспорту уже может работать. Для практики нарисуйте оптику вручную: начало → изгиб → БС.', done:trainingFiberDone(st),current:st.stations.length>0&&!trainingFiberDone(st) },
         { label: `Покрытие ≥ 90% · сейчас ${ev.covPct}%`, sub: `${ev.onlinePop} из ${ev.totalPop} жителей со связью`, done: ev.covPct >= 90, current: ev.covPct < 90 },
         { label: `Качество ≥ 85% · сейчас ${ev.qualPct}%`, sub: capIssue ? `${capIssue.name}: ${capIssue.loadMbps}/${capIssue.capMbps} Мбит/с — нужна 2-я БС или шире полоса` : 'Без перегруза и с чистым SINR', done: ev.qualPct >= 85 && ev.capOk, current: ev.covPct >= 85 && (!ev.capOk || ev.qualPct < 85) },
         { label: 'Школа и ФАП онлайн', sub: `★ Школа: ${sch.ok ? '✓' : sch.reason} · ✚ ФАП: ${fap.ok ? '✓' : fap.reason}`, done: sch.ok && fap.ok, current: ev.covPct >= 80 && (!sch.ok || !fap.ok) },
@@ -1765,6 +1765,7 @@ export class Game {
     const sel = ev.stations.find(s => s.id === st.selectedBsId) || null;
     title.textContent = st.retro ? 'РЕТРО · СЕТЬ ПЕРВОЙ РЕЧКИ' : sandbox ? 'ОБУЧЕНИЕ · КОНСТРУКТОР СЕТИ' : 'АНТЕННЫ · УСТАНОВКА И НАСТРОЙКА';
     let html = st.missionId==='m2'?`<section class="info-box fiber-lesson"><b>Практика · учимся прокладывать оптику</b>
+      ${!trainingFiberDone(st)?'<p><b>Почему связь уже есть?</b> На этом этапе транспорт выбирается автоматически: РРЛ (пунктир) или готовая оптика. Покрытие от этого уже работает. Отдельное задание — научиться вручную рисовать оптику: автотранспорт не засчитывает эту практику.</p>':''}
       <ol><li>${st.stations.length?'✓ БС поставлена. Выберите, какую подключить.':'Поставьте первую БС на площадке «+».'}</li>
       <li>${st.infraDraft?'На карте нажмите на свободное место: это изгиб трассы.':'Выберите БС ниже и нажмите «Начать оптику от узла».'}</li>
       <li>${trainingFiberDone(st)?'✓ Оптика подключена. Продолжайте планировать сеть.':'После изгиба нажмите на подсвеченную конечную БС или «Завершить оптику» сверху.'}</li></ol>
@@ -2055,7 +2056,7 @@ export class Game {
         box.innerHTML = `<button class="btn btn-accent btn-big" data-a="commission" ${ready ? '' : 'disabled'}>⚡ Проверить и включить</button>`;
       }
     } else if (st.missionId === 'm2') {
-      box.innerHTML = `<button class="btn btn-ghost" data-a="place">⌖ Ставить кликом: ${st.placeMode ? 'ВКЛ' : 'ВЫКЛ'}</button><button class="btn btn-accent btn-big" data-a="submit" ${st.stations.length ? '' : 'disabled'}>✓ Проверить сеть</button>`;
+      box.innerHTML = `<button class="btn btn-ghost" data-a="place">⌖ Ставить кликом: ${st.placeMode ? 'ВКЛ' : 'ВЫКЛ'}</button><button class="btn btn-accent btn-big" data-a="submit" ${st.stations.length ? '' : 'disabled'}>${trainingFiberDone(st)?'✓ Проверить сеть':'✓ Проверить сеть · практика оптики'}</button>`;
     } else if (st.missionId === 'm3') {
       box.innerHTML = `<button class="btn btn-ghost" data-a="why">Почему не reboot?</button><button class="btn btn-primary" data-a="map">🗺 Карта района</button>`;
     } else {
@@ -2317,7 +2318,7 @@ export class Game {
     if (!st.stations.length) return sandbox
       ? 'Карта пустая: выбери формат следующей БС справа и кликни «+» на сопке или сухую точку — смета без потолка, до 6 станций.'
       : 'Кликни по кружку «+» на сопке: первая вышка сразу покажет, куда достаёт сигнал.';
-    if(st.missionId==='m2'&&!trainingFiberDone(st))return st.infraDraft?'Оптика: поставьте изгиб кликом по карте, затем нажмите на конечную БС или «Завершить оптику» сверху.':'Пройдите практику оптики справа: выберите БС → «Начать оптику от узла» → изгиб на карте → конечная БС.';
+    if(st.missionId==='m2'&&!trainingFiberDone(st))return st.infraDraft?'Оптика: поставьте изгиб кликом по карте, затем нажмите на конечную БС или «Завершить оптику» сверху.':'Связь уже может работать через автоматический РРЛ или оптику. Осталось отдельное упражнение: нарисуйте оптику вручную — выберите БС → начало → изгиб → конечная БС.';
     const left = st.mission.budget - this.spent();
     if (!sandbox && left < 0) return `Смета превышена на ${-left}: в «1 · Установка» верни 30 м вместо 40 м, в «3 · Диапазон» выбери 4G 1800 без надбавки или убери лишний узел.`;
     const badBh = ev.stations.find(s => !s.online);
@@ -2348,6 +2349,14 @@ export class Game {
 
   submitM2() {
     const st = this.state, ev = st.evalRes;
+    if(!trainingFiberDone(st)){
+      const message=st.infraDraft?'Закончите ручную трассу: добавьте изгиб, затем нажмите на подсвеченную БС или «Завершить оптику».':'Сеть уже может работать через автоматический транспорт. Для зачёта осталось отдельное упражнение — вручную проложить оптику от узла к БС.';
+      this.say(message);this.audio.blip('warn');
+      if(window.innerWidth<=900)document.getElementById('app').dataset.mobileDock='right';
+      document.querySelector('.fiber-lesson')?.scrollIntoView({block:'nearest'});
+      document.querySelector('[data-training-fiber-start]')?.focus({preventScroll:true});
+      toast('Не завершена практика ручной прокладки оптики','warn',message);return;
+    }
     const sch = ev.clusters.find(c => c.id === 'school'), fap = ev.clusters.find(c => c.id === 'fap');
     const left = st.mission.budget - this.spent();
     const ok = trainingFiberDone(st) && ev.covPct >= 90 && ev.qualPct >= 85 && ev.capOk && sch.ok && fap.ok && left >= 0;
@@ -3467,19 +3476,17 @@ export class Game {
         if (d && (hit.type !== 'ground' || d.lines.length > 1)) {
           tip.innerHTML = `<b>${escapeHtml(d.title)}</b>${d.lines.map(l => `<div class="sub">${escapeHtml(l)}</div>`).join('')}`;
           tip.classList.remove('hidden');
-          tip.style.left = `${clamp(px + 14, 8, r.width - 275)}px`;
-          tip.style.top = `${clamp(py + 12, 8, r.height - tip.offsetHeight - 8)}px`;
+          this.positionHoverReadout(tip,px,py,r.width,r.height);
         } else tip.classList.add('hidden');
         this.canvas.style.cursor = this.state.infraDraft ? 'crosshair' : this.state.city && hit.type==='ground' && this.state.mapTool!=='measure' && !isPrimorye(hit.wx,hit.wy) ? FORBIDDEN_BUILD_CURSOR : hit.type === 'sector' ? 'grab' : this.state.mapTool === 'repeater' ? 'cell' : (hit.type === 'ground' ? (this.state.allowPlace && this.state.placeMode ? 'copy' : 'crosshair') : 'pointer');
       } else if (this.state.stage === 'mast') {
-        const id = this.mastView.pick(px, py, r.width, r.height);
+        const id = this.mastView.pick(px, py, r.width, r.height,this.state.missionId==='m1'?this.state.build.placed:null);
         const step = BUILD_STEPS.find(s => s.id === id);
         if (step) {
           const done = this.state.build.placed.has(step.id);
           tip.innerHTML = `<b>${escapeHtml(step.title)}</b><div class="sub">${escapeHtml(done ? step.done : `Клик — установить (${step.cost} б.)`)}</div>`;
-          tip.style.left = `${clamp(px + 14, 8, r.width - 265)}px`;
-          tip.style.top = `${clamp(py + 12, 8, r.height - 80)}px`;
           tip.classList.remove('hidden');
+          this.positionHoverReadout(tip,px,py,r.width,r.height);
         } else tip.classList.add('hidden');
         this.canvas.style.cursor = id ? 'pointer' : 'default';
       } else {
@@ -3487,6 +3494,13 @@ export class Game {
       }
     });
     this.canvas.addEventListener('pointerleave', () => tip.classList.add('hidden'));
+  }
+
+  positionHoverReadout(tip,x,y,w,h){
+    tip.style.width=`${Math.max(0,Math.min(290,w-16))}px`;
+    tip.style.maxWidth=tip.style.width;
+    const position=floatingBoxPosition(x,y,w,h,tip.offsetWidth,tip.offsetHeight);
+    tip.style.left=`${position.left}px`;tip.style.top=`${position.top}px`;
   }
 
   handleSceneClick(px, py, w, h) {
@@ -3549,7 +3563,7 @@ export class Game {
         }
       }
     } else if (st.stage === 'mast') {
-      const id = this.mastView.pick(px, py, w, h);
+      const id = this.mastView.pick(px, py, w, h,this.state.missionId==='m1'?this.state.build.placed:null);
       if (st.missionId === 'm1') {
         if (id && id !== 'cable') this.placeBuildStep(id);
         else if (id === 'cable') {

@@ -1,3 +1,4 @@
+import {curvedEarthProfile,seabedProfile} from './earth-propagation.js';
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
 // Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
@@ -18,7 +19,7 @@ export function drawProfileView(ctx, w, h, model, state, tSec) {
 
   if (state.city && (!bs || !target || Math.hypot(target.x - bs.x, target.y - bs.y) < 0.001)) {
     ctx.textAlign = 'center'; ctx.fillStyle = '#e4e8ed'; ctx.font = '600 14px sans-serif';
-    ctx.fillText('Профиль луча · Южное Приморье', w / 2, h / 2 - 12, w - 24);
+    ctx.fillText('Профиль луча · Приморский край', w / 2, h / 2 - 12, w - 24);
     ctx.fillStyle = '#b9c6d2'; ctx.font = '12px sans-serif';
     ctx.fillText(!bs ? 'Поставьте или выберите станцию на карте.' : 'Включите «Замер» и укажите точку вдали от БС.', w / 2, h / 2 + 14, w - 24);
     ctx.restore();
@@ -31,9 +32,11 @@ export function drawProfileView(ctx, w, h, model, state, tSec) {
   } else if (!target) {
     target = { x: 2.30, y: 2.90, label: 'Центр Бухтово' };
   }
-  const prof = model.profile(bs, target.x, target.y);
-  // Long regional paths can cross high mountains or curve below sea level.
-  const low = state.city ? Math.min(0, ...prof.pts.map(p => Math.min(p.h, p.fBot))) : 0;
+  const physicalProfile=model.profile(bs,target.x,target.y);
+  const prof=state.city?curvedEarthProfile(physicalProfile):physicalProfile;
+  if(state.city)prof.pts=seabedProfile(prof.pts);
+  // Straight-line / convex-Earth view: preserve clearance without suggesting an underwater radio path.
+  const low = state.city ? Math.min(0, ...prof.pts.map(p => Math.min(p.ground??p.h, p.fBot))) : 0;
   const minY = low > 15 ? Math.floor((low - 8) / 10) * 10 : Math.min(0, low);
   const high = Math.max(state.city ? 60 : 140, prof.ha + 15, ...prof.pts.map(p => Math.max(p.h, p.fTop)));
   const maxY = minY + (high - minY) * 1.08;
@@ -67,21 +70,21 @@ export function drawProfileView(ctx, w, h, model, state, tSec) {
 
   // Terrain mass
   ctx.beginPath(); ctx.moveTo(X(0), top + ph);
-  prof.pts.forEach(p => ctx.lineTo(X(p.d), Y(p.h)));
+  prof.pts.forEach(p => ctx.lineTo(X(p.d), Y(p.ground??p.h)));
   ctx.lineTo(X(prof.dKm), top + ph); ctx.closePath();
   const tg = ctx.createLinearGradient(0, top, 0, top + ph);
   tg.addColorStop(0, '#2f3b47'); tg.addColorStop(1, '#151c24');
   ctx.fillStyle = tg; ctx.fill();
-  ctx.beginPath(); prof.pts.forEach((p, i) => i ? ctx.lineTo(X(p.d), Y(p.h)) : ctx.moveTo(X(p.d), Y(p.h)));
+  ctx.beginPath(); prof.pts.forEach((p, i) => i ? ctx.lineTo(X(p.d), Y(p.ground??p.h)) : ctx.moveTo(X(p.d), Y(p.ground??p.h)));
   ctx.strokeStyle = '#b0b7c0'; ctx.lineWidth = 1.6; ctx.stroke();
 
-  // Sea is a surface at 0 m, not a transparent solid or bathymetry.
+  // Sea is at 0 m MSL, raised here only by the effective-Earth plotting transform.
   if (state.city) {
     for (let i=1;i<prof.pts.length;i++) {
-      const p=prof.pts[i],prev=prof.pts[i-1]; if(!p.water) continue;
-      ctx.fillStyle='rgba(61,159,196,.26)';ctx.fillRect(X(prev.d),Y(0),Math.max(1,X(p.d)-X(prev.d)),Math.max(0,top+ph-Y(0)));
+      const p=prof.pts[i],prev=prof.pts[i-1]; if(!p.water&&!prev.water) continue;
+      ctx.fillStyle='rgba(61,159,196,.20)';ctx.beginPath();ctx.moveTo(X(prev.d),Y(prev.sea));ctx.lineTo(X(p.d),Y(p.sea));ctx.lineTo(X(p.d),Y(p.ground));ctx.lineTo(X(prev.d),Y(prev.ground));ctx.closePath();ctx.fill();
       ctx.strokeStyle='#71d6ee';ctx.lineWidth=2.5;
-      ctx.beginPath();ctx.moveTo(X(prev.d),Y(0));ctx.lineTo(X(p.d),Y(0));ctx.stroke();
+      ctx.beginPath();ctx.moveTo(X(prev.d),Y(prev.sea));ctx.lineTo(X(p.d),Y(p.sea));ctx.stroke();
     }
   }
 
@@ -105,10 +108,6 @@ export function drawProfileView(ctx, w, h, model, state, tSec) {
   ctx.stroke();
   ctx.restore();
 
-  if (state.city) {
-    ctx.strokeStyle='#71d6ee'; ctx.lineWidth=3;
-    for(let i=1;i<prof.pts.length;i++){const p=prof.pts[i],prev=prof.pts[i-1];if(!p.water)continue;ctx.beginPath();ctx.moveTo(X(prev.d),Y(prev.ray));ctx.lineTo(X(p.d),Y(p.ray));ctx.stroke();}
-  }
 
   // Antenna mast at left & receiver at right
   const hSite = model.height(bs.x, bs.y);
@@ -165,12 +164,13 @@ export function drawProfileView(ctx, w, h, model, state, tSec) {
   if (state.city) {
     const link = state.cityMeasurement?.links.find(l => l.bsId === bs.id) || model.linkAt(bs, target, state.env);
     ctx.font = '600 14px sans-serif'; ctx.fillStyle = blocked ? '#efab87' : '#8fd0b7';
-    ctx.fillText(`${blocked ? 'Радиотень' : 'Прямая видимость'} · потери на рельефе ${link.diffLoss.toFixed(1)} дБ`, left, top - 58, pw);
+    ctx.fillText(`${link.seaDiffractionDb>0?'За радиогоризонтом · дифракция на сферической Земле':blocked?'Радиотень · потери на рельефе':'Прямая видимость · дифракционные потери'} ${link.diffLoss.toFixed(1)} дБ`, left, top - 58, pw);
     ctx.fillStyle = '#e1e8ed'; ctx.font = '12px sans-serif';
     ctx.fillText(`${bs.name} (${Math.round(prof.ha)} м) → приёмник (${Math.round(prof.hb)} м) · ${fmtKm(prof.dKm)}`, left, top - 38, pw);
     ctx.fillStyle = '#b6c5d0'; ctx.font = '11px monospace';
     ctx.fillText(`${bs.freqMHz} МГц · RSRP ${link.rsrp.toFixed(1)} dBm · ${formatFor(bs).omni ? 'круговая ТД' : `азимут A ${bs.azimuth}°`}`, left, top - 20, pw);
-    ctx.fillText(`Голубой — над водой: ${(prof.tr.waterKm || 0).toFixed(2)} км · не подводная радиосвязь`, left, h - 6, pw);
+    ctx.textAlign='right';ctx.font='10px sans-serif';ctx.fillText('Эквивалентный профиль k=4/3 · вертикальный масштаб увеличен',left+pw,top-5,pw);ctx.textAlign='left';
+    ctx.fillText(`Море: ${(prof.tr.waterKm || 0).toFixed(2)} км · дно условное, не батиметрия · пунктир — геометрическая прямая`, left, h - 6, pw);
     ctx.restore();
     return;
   }

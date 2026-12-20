@@ -3,6 +3,13 @@
 // Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
 
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+// Position a measured floating readout inside its own viewport, including edges.
+export function floatingBoxPosition(x,y,w,h,boxW,boxH){
+ const pad=8;
+ const left=x+14+boxW>w-pad?x-boxW-14:x+14;
+ const top=y+12+boxH>h-pad?y-boxH-12:y+12;
+ return {left:clamp(left,pad,Math.max(pad,w-boxW-pad)),top:clamp(top,pad,Math.max(pad,h-boxH-pad))};
+}
 export const lerp = (a, b, t) => a + (b - a) * t;
 export const invLerp = (a, b, v) => clamp((v - a) / (b - a), 0, 1);
 export const smoothstep = (a, b, v) => { const t = invLerp(a, b, v); return t * t * (3 - 2 * t); };

@@ -6,6 +6,13 @@
 import { BUILD_STEPS, CABLE_STEPS } from './data.js';
 import { clamp, lerp } from './utils.js';
 
+// The remote footing uses the same polyline as the visible ridge (not a guessed y).
+export function mastRidgeY(w,h,x){
+ const gh=34+.84*(h-48),t=clamp(x/w*40,0,40),i=Math.min(39,Math.floor(t));
+ const at=k=>gh-24-Math.sin(k*.42)*12-Math.exp(-(((k-35)/5)**2))*54-Math.exp(-(((k-6)/6)**2))*26;
+ return lerp(at(i),at(i+1),t-i);
+}
+
 export class MastView {
   constructor() {
     this.hoverStep = null;
@@ -21,10 +28,11 @@ export class MastView {
     return { x: nx * w, y: top + ny * (h - top - bot) };
   }
 
-  pick(px, py, w, h) {
+  pick(px, py, w, h, placed = null) {
     const top = 34, bot = 14;
     const nx = px / w, ny = (py - top) / (h - top - bot);
     for (const st of BUILD_STEPS) {
+      if(placed?.has(st.id))continue;
       const s = st.slot;
       const padX = st.id === 'panels' || st.id === 'mast' ? 0.02 : 0.015;
       if (nx >= s.x - padX && nx <= s.x + s.w + padX && ny >= s.y - 0.02 && ny <= s.y + s.h + 0.03) return st.id;
@@ -40,8 +48,10 @@ export class MastView {
     const accent = state.accent || '#fe8019';
     const P = (nx, ny) => this.toPx(w, h, nx, ny);
     const top = 34, bot = 14;
-    const gh = P(0, 0.84).y;
+    const gh = P(0, 0.84).y,workshop=!!state.workshop;
 
+    if(workshop){ctx.fillStyle='#282828';ctx.fillRect(0,0,w,h);}
+    else {
     // Night engineering sky + distant Primorye ridges
     const sky = ctx.createLinearGradient(0, 0, 0, gh);
     sky.addColorStop(0, '#282828'); sky.addColorStop(0.65, '#32302f'); sky.addColorStop(1, '#3c3836');
@@ -51,16 +61,19 @@ export class MastView {
     ctx.beginPath(); ctx.moveTo(0, gh);
     for (let i = 0; i <= 40; i++) {
       const x = i / 40 * w;
-      const y = gh - 24 - Math.sin(i * 0.42) * 12 - Math.exp(-(((i - 35) / 5) ** 2)) * 54 - Math.exp(-(((i - 6) / 6) ** 2)) * 26;
+      const y = mastRidgeY(w,h,x);
       ctx.lineTo(x, y);
     }
     ctx.lineTo(w, gh); ctx.closePath(); ctx.fill();
 
+    }
+
     // Blueprint grid + height ruler (0..40 m)
     ctx.strokeStyle = 'rgba(105,112,123,0.132)'; ctx.lineWidth = 1;
     const y40 = P(0, 0.08).y;
-    for (let mtr = 0; mtr <= 40; mtr += 5) {
-      const y = lerp(gh, y40, mtr / 40);
+    const rulerMax=workshop?(state.workshopEquipment?.mastH||30):40;
+    for (let mtr = 0; mtr <= rulerMax; mtr += 5) {
+      const y = lerp(gh, y40, mtr / rulerMax);
       ctx.beginPath(); ctx.moveTo(38, y); ctx.lineTo(w - 12, y); ctx.stroke();
       ctx.save();
       ctx.fillStyle = '#a5acb5'; ctx.font = '9.5px "JetBrains Mono", monospace'; ctx.textAlign = 'left';
@@ -71,6 +84,7 @@ export class MastView {
       ctx.strokeStyle = 'rgba(105,112,123,0.132)';
     }
 
+    if(!workshop){
     // Ground & concrete pad
     const ground = ctx.createLinearGradient(0, gh, 0, h);
     ground.addColorStop(0, '#16181a'); ground.addColorStop(1, '#282828');
@@ -81,17 +95,22 @@ export class MastView {
     ctx.beginPath(); ctx.moveTo(padA.x, padA.y); ctx.lineTo(padB.x, padB.y - 4); ctx.lineTo(padB.x + 12, padB.y + 6); ctx.lineTo(padA.x - 10, padA.y + 9); ctx.fill();
     ctx.strokeStyle = '#4b5059'; ctx.stroke();
 
+    }
+
     // Remote relay hill & opposite dish
     const rem = P(0.89, 0.47);
-    const remBase = P(0.89, 0.72);
+    const remBase = {x:rem.x,y:mastRidgeY(w,h,rem.x)+2};
+    if(!workshop){
     ctx.strokeStyle = '#6b727d'; ctx.lineWidth = 1.4;
     ctx.beginPath(); ctx.moveTo(remBase.x, remBase.y); ctx.lineTo(rem.x, rem.y); ctx.stroke();
     drawDish(ctx, rem.x, rem.y, -1, placed.has('backhaul') ? accent : '#565b64');
+    ctx.strokeStyle='#939aa3';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(remBase.x-6,remBase.y);ctx.lineTo(remBase.x+6,remBase.y);ctx.stroke();
     drawTag(ctx, rem.x, rem.y + 24, 'Опорный узел · соседняя сопка', '#bec5ce');
+    }
 
     // RRL beam when backhaul placed & wired
     const dishPos = P(0.575, 0.505);
-    if (placed.has('backhaul')) {
+    if (!workshop&&placed.has('backhaul')) {
       const live = cables.has('bh');
       ctx.save();
       ctx.strokeStyle = live ? 'rgba(215,225,235,.82)' : 'rgba(130,145,162,.35)';
@@ -115,7 +134,7 @@ export class MastView {
     drawTag(ctx, util.x, util.y + 16, 'Ввод −48 В', '#d7dbe0');
 
     // Access: service van + aerial lift & technician
-    if (placed.has('mast')) {
+    if (!workshop&&placed.has('mast')) {
       const van = P(0.17, 0.82);
       ctx.fillStyle = '#2a2d32'; ctx.strokeStyle = '#747b88';
       ctx.beginPath(); ctx.roundRect(van.x - 26, van.y - 15, 48, 14, 3); ctx.fill(); ctx.stroke();
