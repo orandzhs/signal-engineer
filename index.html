@@ -1179,6 +1179,31 @@ body.crt-enabled .app { filter:url(#crt-refraction); }
 .canvas-toolbar .fiber-draft-tools { flex-wrap:wrap; border-color:var(--accent); }
 .fiber-draft-tools small { padding:4px 6px; color:var(--dim); font-size:11px; }
 
+/* Equipment workshop: a functional assembly drawing, never a geographic site. */
+.station-workshop .template-equipment { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.template-equipment label { display:flex; flex-direction:column; gap:5px; color:var(--dim); font-size:12px; }
+.template-equipment select { width:100%; min-width:0; min-height:36px; background:var(--bg-0); color:var(--accent); border:1px solid var(--line); border-radius:4px; }
+.station-template-diagram { display:block; width:100%; background:var(--bg-0); border:1px solid var(--line); border-radius:6px; }
+.template-node { cursor:pointer; outline:none; }
+.template-node rect { fill:var(--bg-1); stroke:var(--line-hi); stroke-width:1.5; }
+.template-node.assembled rect { fill:var(--bg-2); stroke:var(--accent); }
+.template-node:hover rect,.template-node:focus-visible rect { stroke:var(--accent-hi); stroke-width:3; }
+.template-node text { fill:var(--accent); text-anchor:middle; font:12px sans-serif; pointer-events:none; }
+.template-node .template-node-status { fill:var(--dim); font-size:11px; }
+.template-wire { fill:none; stroke:var(--line-hi); stroke-width:3; stroke-dasharray:6 4; }
+.template-wire.connected { stroke:var(--accent); stroke-dasharray:none; }
+.template-bracket { fill:none; stroke:var(--dim); stroke-width:3; }
+.template-connections { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
+.template-connections .btn { white-space:normal; text-align:left; }
+@media(max-width:600px){
+ .station-workshop .template-equipment,.template-connections { grid-template-columns:1fr; }
+ .station-template-diagram { min-height:220px; }
+}
+.template-diagram-scroll { overflow-x:auto; }
+@media(max-width:600px){
+ .station-template-diagram { min-width:620px; }
+}
+
 </style>
 </head>
 <body>
@@ -1456,112 +1481,97 @@ body.crt-enabled .app { filter:url(#crt-refraction); }
 "use strict";
 const __cache = Object.create(null);
 
-// ---- utils.js ----
-__cache["utils.js"] = (function(){
+// ---- cellular-site.js ----
+__cache["cellular-site.js"] = (function(){
 const __exports = {};
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
-// Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
+const isCellularFormat=id=>['nmt450','damps','cdmaone','cdma450','gsm900','gsm1800','umts2100','lte450','lte800','lte1800','lte2600','nr3500'].includes(id);
+function syncCellularSites(stations){
+ for(const guest of stations){
+  if(!guest.cellularHostId)continue;
+  const host=stations.find(s=>s.id===guest.cellularHostId);
+  if(!host||host.cellularHostId||!isCellularFormat(host.formatId)||!isCellularFormat(guest.formatId)){delete guest.cellularHostId;continue;}
+  guest.x=host.x;guest.y=host.y;guest.mastH=host.mastH;
+ }
+}
+function cellularSiteEdges(stations){
+ return stations.filter(g=>g.cellularHostId&&isCellularFormat(g.formatId)&&stations.some(h=>h.id===g.cellularHostId&&!h.cellularHostId&&isCellularFormat(h.formatId))).map(g=>[g.cellularHostId,g.id]);
+}
 
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const lerp = (a, b, t) => a + (b - a) * t;
-const invLerp = (a, b, v) => clamp((v - a) / (b - a), 0, 1);
-const smoothstep = (a, b, v) => { const t = invLerp(a, b, v); return t * t * (3 - 2 * t); };
-const rad = d => d * Math.PI / 180;
-const deg = r => r * 180 / Math.PI;
-const dist = (x1, y1, x2, y2) => Math.hypot(x2 - x1, y2 - y1);
-const wrap180 = a => ((a + 180) % 360 + 360) % 360 - 180;
-const wrap360 = a => ((a % 360) + 360) % 360;
-// Angle convention: 0 deg = North (+up, i.e. -y), clockwise.
-const bearingDeg = (x1, y1, x2, y2) => wrap360(deg(Math.atan2(x2 - x1, -(y2 - y1))));
-const dirVec = az => ({ x: Math.sin(rad(az)), y: -Math.cos(rad(az)) });
+__exports.isCellularFormat = isCellularFormat;
+__exports.syncCellularSites = syncCellularSites;
+__exports.cellularSiteEdges = cellularSiteEdges;
+return __exports;
+});
 
-const dbSum = vals => {
-  let max = -200;
-  for (const v of vals) if (v > max) max = v;
-  if (max < -180) return -200;
-  let s = 0;
-  for (const v of vals) if (v > -170) s += Math.pow(10, (v - max) / 10);
-  return max + 10 * Math.log10(s || 1e-20);
+// ---- station-template.js ----
+__cache["station-template.js"] = (function(){
+const __exports = {};
+// SPDX-License-Identifier: AGPL-3.0-or-later
+const { isCellularFormat: isCellularFormat } = __load("cellular-site.js");
+const TEMPLATE_PARTS=[
+ {id:'mast',label:'Опора и крепления'},
+ {id:'panels',label:'Три секторные антенны'},
+ {id:'rrh',label:'Радиоблоки'},
+ {id:'bbu',label:'Шкаф и системный блок'},
+ {id:'battery',label:'Резерв питания −48 В'},
+ {id:'backhaul',label:'Транспортный интерфейс'},
+];
+const TEMPLATE_CABLES=[
+ {id:'rf',label:'Антенны → радиоблоки'},
+ {id:'cpri',label:'Радиоблоки → системный блок'},
+ {id:'bh',label:'Транспорт → системный блок'},
+ {id:'pwr',label:'Питание → АКБ → шкаф'},
+];
+const TEMPLATE_OPTIONS={
+ mastH:[30,40],powerDbm:[43,46,49],tilt:[2,5,8],cooling:['passive','shade','active'],
 };
-
-function fmtInt(n) { return Math.round(n).toLocaleString('ru-RU'); }
-function fmtFreqHz(hz) {
-  const mhz = hz / 1e6;
-  return mhz.toFixed(3).replace('.', ',') + ' МГц';
+const defaults={mastH:30,powerDbm:46,tilt:5,cooling:'passive'};
+function templateDraft(source){
+ const equipment={...defaults};
+ for(const key of Object.keys(defaults))if(TEMPLATE_OPTIONS[key].includes(source?.equipment?.[key]))equipment[key]=source.equipment[key];
+ return {version:1,equipment,parts:TEMPLATE_PARTS.filter(p=>Array.isArray(source?.parts)&&source.parts.includes(p.id)).map(p=>p.id),cables:TEMPLATE_CABLES.filter(p=>Array.isArray(source?.cables)&&source.cables.includes(p.id)).map(p=>p.id),approved:false};
 }
-function fmtDb(v, digits = 1) {
-  if (!Number.isFinite(v) || v < -180) return '—';
-  return v.toFixed(digits).replace('.', ',') + ' дБ';
+function templateComplete(template){
+ return template?.version===1&&TEMPLATE_PARTS.every(p=>Array.isArray(template.parts)&&template.parts.includes(p.id))&&TEMPLATE_CABLES.every(p=>Array.isArray(template.cables)&&template.cables.includes(p.id))&&Object.keys(defaults).every(k=>TEMPLATE_OPTIONS[k].includes(template.equipment?.[k]));
 }
-function fmtDbm(v, digits = 1) {
-  if (!Number.isFinite(v) || v < -180) return 'нет сигнала';
-  return v.toFixed(digits).replace('.', '.') + ' dBm';
+function stationTemplateReady(template){return template?.approved===true&&templateComplete(template);}
+function needsStationTemplate(state,formatId){return state.missionId!=='m1'&&isCellularFormat(formatId)&&!stationTemplateReady(state.stationTemplate);}
+function addTemplatePart(draft,id){
+ if(!TEMPLATE_PARTS.some(p=>p.id===id))throw Error('Неизвестный узел');
+ if(!draft.parts.includes(id))draft.parts.push(id);draft.approved=false;
 }
-function fmtKm(km) {
-  return (km < 1 ? Math.round(km * 1000) + ' м' : km.toFixed(2).replace('.', ',') + ' км');
+function addTemplateCable(draft,id){
+ if(!TEMPLATE_PARTS.every(p=>draft.parts.includes(p.id)))throw Error('Сначала соберите все узлы');
+ const next=TEMPLATE_CABLES.find(p=>!draft.cables.includes(p.id));
+ if(next?.id!==id)throw Error('Соедините цепочку по порядку');
+ draft.cables.push(id);draft.approved=false;
 }
-function fmtTime(sec) {
-  sec = Math.max(0, Math.floor(sec));
-  const m = Math.floor(sec / 60), s = sec % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+function approveStationTemplate(draft){
+ if(!templateComplete(draft))throw Error('Установите все узлы и соедините четыре цепи');
+ return {...templateDraft(draft),approved:true};
 }
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-
-function mulberry32(seed) {
-  let a = seed >>> 0;
-  return function () {
-    a |= 0; a = (a + 0x6D2B79F5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-const storage = {
-  get(key, fallback) {
-    try {
-      const raw = localStorage.getItem(key);
-      return raw == null ? fallback : JSON.parse(raw);
-    } catch { return fallback; }
-  },
-  set(key, val) {
-    try { localStorage.setItem(key, JSON.stringify(val)); } catch { /* sandboxed iframe / private mode */ }
-  },
-};
-
-function downloadBlob(blob, filename) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url; a.download = filename;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
+function applyStationTemplate(station,template,{sharedMast=false}={}){
+ if(!isCellularFormat(station.formatId)||!stationTemplateReady(template))return station;
+ const equipment=template.equipment;
+ if(!sharedMast)station.mastH=equipment.mastH;
+ station.powerDbm=equipment.powerDbm;station.tilt=equipment.tilt;station.cooling=equipment.cooling;
+ station.equipmentTemplate={version:1,...equipment};
+ // Assembly is not a physical fiber/RRL connection, nor a power/transport bypass.
+ return station;
 }
 
-__exports.clamp = clamp;
-__exports.lerp = lerp;
-__exports.invLerp = invLerp;
-__exports.smoothstep = smoothstep;
-__exports.rad = rad;
-__exports.deg = deg;
-__exports.dist = dist;
-__exports.wrap180 = wrap180;
-__exports.wrap360 = wrap360;
-__exports.bearingDeg = bearingDeg;
-__exports.dirVec = dirVec;
-__exports.dbSum = dbSum;
-__exports.storage = storage;
-__exports.fmtInt = fmtInt;
-__exports.fmtFreqHz = fmtFreqHz;
-__exports.fmtDb = fmtDb;
-__exports.fmtDbm = fmtDbm;
-__exports.fmtKm = fmtKm;
-__exports.fmtTime = fmtTime;
-__exports.escapeHtml = escapeHtml;
-__exports.mulberry32 = mulberry32;
-__exports.downloadBlob = downloadBlob;
+__exports.TEMPLATE_PARTS = TEMPLATE_PARTS;
+__exports.TEMPLATE_CABLES = TEMPLATE_CABLES;
+__exports.TEMPLATE_OPTIONS = TEMPLATE_OPTIONS;
+__exports.templateDraft = templateDraft;
+__exports.templateComplete = templateComplete;
+__exports.stationTemplateReady = stationTemplateReady;
+__exports.needsStationTemplate = needsStationTemplate;
+__exports.addTemplatePart = addTemplatePart;
+__exports.addTemplateCable = addTemplateCable;
+__exports.approveStationTemplate = approveStationTemplate;
+__exports.applyStationTemplate = applyStationTemplate;
 return __exports;
 });
 
@@ -2022,6 +2032,570 @@ __exports.sdrBandAt = sdrBandAt;
 __exports.sdrBandById = sdrBandById;
 __exports.bandLabelAt = bandLabelAt;
 __exports.repeaterBandById = repeaterBandById;
+return __exports;
+});
+
+// ---- utils.js ----
+__cache["utils.js"] = (function(){
+const __exports = {};
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
+// Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const invLerp = (a, b, v) => clamp((v - a) / (b - a), 0, 1);
+const smoothstep = (a, b, v) => { const t = invLerp(a, b, v); return t * t * (3 - 2 * t); };
+const rad = d => d * Math.PI / 180;
+const deg = r => r * 180 / Math.PI;
+const dist = (x1, y1, x2, y2) => Math.hypot(x2 - x1, y2 - y1);
+const wrap180 = a => ((a + 180) % 360 + 360) % 360 - 180;
+const wrap360 = a => ((a % 360) + 360) % 360;
+// Angle convention: 0 deg = North (+up, i.e. -y), clockwise.
+const bearingDeg = (x1, y1, x2, y2) => wrap360(deg(Math.atan2(x2 - x1, -(y2 - y1))));
+const dirVec = az => ({ x: Math.sin(rad(az)), y: -Math.cos(rad(az)) });
+
+const dbSum = vals => {
+  let max = -200;
+  for (const v of vals) if (v > max) max = v;
+  if (max < -180) return -200;
+  let s = 0;
+  for (const v of vals) if (v > -170) s += Math.pow(10, (v - max) / 10);
+  return max + 10 * Math.log10(s || 1e-20);
+};
+
+function fmtInt(n) { return Math.round(n).toLocaleString('ru-RU'); }
+function fmtFreqHz(hz) {
+  const mhz = hz / 1e6;
+  return mhz.toFixed(3).replace('.', ',') + ' МГц';
+}
+function fmtDb(v, digits = 1) {
+  if (!Number.isFinite(v) || v < -180) return '—';
+  return v.toFixed(digits).replace('.', ',') + ' дБ';
+}
+function fmtDbm(v, digits = 1) {
+  if (!Number.isFinite(v) || v < -180) return 'нет сигнала';
+  return v.toFixed(digits).replace('.', '.') + ' dBm';
+}
+function fmtKm(km) {
+  return (km < 1 ? Math.round(km * 1000) + ' м' : km.toFixed(2).replace('.', ',') + ' км');
+}
+function fmtTime(sec) {
+  sec = Math.max(0, Math.floor(sec));
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const storage = {
+  get(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw == null ? fallback : JSON.parse(raw);
+    } catch { return fallback; }
+  },
+  set(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch { /* sandboxed iframe / private mode */ }
+  },
+};
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+__exports.clamp = clamp;
+__exports.lerp = lerp;
+__exports.invLerp = invLerp;
+__exports.smoothstep = smoothstep;
+__exports.rad = rad;
+__exports.deg = deg;
+__exports.dist = dist;
+__exports.wrap180 = wrap180;
+__exports.wrap360 = wrap360;
+__exports.bearingDeg = bearingDeg;
+__exports.dirVec = dirVec;
+__exports.dbSum = dbSum;
+__exports.storage = storage;
+__exports.fmtInt = fmtInt;
+__exports.fmtFreqHz = fmtFreqHz;
+__exports.fmtDb = fmtDb;
+__exports.fmtDbm = fmtDbm;
+__exports.fmtKm = fmtKm;
+__exports.fmtTime = fmtTime;
+__exports.escapeHtml = escapeHtml;
+__exports.mulberry32 = mulberry32;
+__exports.downloadBlob = downloadBlob;
+return __exports;
+});
+
+// ---- ui.js ----
+__cache["ui.js"] = (function(){
+const __exports = {};
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
+// Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
+
+// Modals, toasts, plain-language explainers and shareable scorecard.
+const { MISSIONS: MISSIONS, KNOWLEDGE: KNOWLEDGE, CAREER_CARDS: CAREER_CARDS, HELP_STEPS: HELP_STEPS, PITCH: PITCH, formatFor: formatFor, BS_FORMATS: BS_FORMATS, isDampsUnlocked: isDampsUnlocked } = __load("data.js");
+const { escapeHtml: escapeHtml, downloadBlob: downloadBlob, clamp: clamp } = __load("utils.js");
+const root = () => document.getElementById('modal-root');
+
+function toast(msg, kind = 'info', sub = '') {
+  const box = document.getElementById('toast-root');
+  if (!box) return;
+  const el = document.createElement('div');
+  el.className = `toast ${kind}`;
+  el.innerHTML = `<div>${msg}</div>${sub ? `<small>${sub}</small>` : ''}`;
+  box.appendChild(el);
+  while (box.children.length > 2) box.firstChild.remove();
+  setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .2s'; setTimeout(() => el.remove(), 220); }, kind === 'err' ? 4600 : 3400);
+}
+
+function isModalOpen() { return !!root().firstElementChild; }
+function doesModalPauseGame() { return !!root().querySelector('.modal-backdrop:not([data-live-panel="true"])'); }
+function closeModal() {
+  const play=document.getElementById('start-play-options'),playHome=document.getElementById('start-play-home');
+  if(play&&playHome){play.classList.add('hidden');playHome.appendChild(play);}
+  const controls=document.getElementById('game-settings-controls');
+  const home=document.getElementById('game-settings-home');
+  if(controls&&home)home.appendChild(controls);
+  root().innerHTML = '';
+}
+
+function openModal({ title = '', sub = '', html = '', banner = '', wide = false, narrow = false, actions = [], dismissible = true, pausesGame = true, panelClass = '', onMount = null }) {
+  const r = root();
+  closeModal();
+  const back = document.createElement('div');
+  back.className = 'modal-backdrop';
+  if(!pausesGame)back.dataset.livePanel='true';
+  const head = title ? `<div class="modal-head"><div><div class="modal-title">${title}</div>${sub ? `<div class="modal-sub">${sub}</div>` : ''}</div>${dismissible ? '<button class="modal-close" data-close="1" aria-label="Закрыть">✕</button>' : ''}</div>` : '';
+  const foot = actions.length ? `<div class="modal-foot"><div class="spacer"></div>${actions.map((a, i) => `<button class="btn ${a.kind || ''}" data-act="${i}" ${a.disabled ? 'disabled' : ''}>${a.label}</button>`).join('')}</div>` : '';
+  back.innerHTML = `<div class="modal ${wide ? 'wide' : ''} ${narrow ? 'narrow' : ''} ${panelClass}" role="dialog" aria-modal="true">${banner}${head}<div class="modal-body">${html}</div>${foot}</div>`;
+  r.appendChild(back);
+  if (dismissible) {
+    back.addEventListener('pointerdown', e => { if (e.target === back) closeModal(); });
+    back.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => closeModal()));
+  }
+  actions.forEach((a, i) => {
+    const btn = back.querySelector(`[data-act="${i}"]`);
+    if (btn && a.onClick) btn.addEventListener('click', () => a.onClick(back));
+  });
+  if (onMount) onMount(back);
+  return closeModal;
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && isModalOpen()) {
+    const back = root().querySelector('.modal-backdrop');
+    if (back && back.dataset.locked !== '1') {
+      e.preventDefault();
+      e.stopImmediatePropagation(); // one Esc closes only the top layer, never the start screen underneath
+      closeModal();
+    }
+  }
+});
+
+function showMissions(progress, { onStart, onSandbox, onHelp, onTraining, onCareer, onPitch, onReset, onHome, canClose = false, initialId = null }) {
+  const doneIds = Object.keys(progress || {}).filter(k => progress[k] && progress[k].stars > 0);
+  let selected = initialId || MISSIONS.find(m => !doneIds.includes(m.id) && m.id !== 'sandbox')?.id || 'm1';
+  const starsTxt = id => {
+    if (id === 'sandbox') return 'открыта';
+    const st = progress && progress[id] && progress[id].stars;
+    return st ? '★'.repeat(st) + '☆'.repeat(3 - st) : 'новая';
+  };
+  const banner = `
+    <div class="hero-banner">
+      <div class="hero-kicker">SIGNAL ENGINEER · УЧЕБНЫЙ ТЕЛЕКОМ-СИМУЛЯТОР</div>
+      <h1 class="hero-title">Signal <span>Engineer</span></h1>
+      <p class="hero-lead">Собери вышку, верни интернет посёлку между сопками и поймай причину, почему у людей «полные палочки», а ничего не грузит. Без длинных правил — первая подсказка уже ждёт.</p>
+      <div class="hero-how"><span>◉ Только мышь или палец</span><span>✦ Ошибиться можно — объясним</span><span>▤ Каждая смена = роль из телекома</span></div>
+    </div>`;
+  const html = `<div class="mission-grid">${MISSIONS.map(m => `
+    <button class="mission-card ${m.id === selected ? 'selected' : ''}" data-mid="${m.id}">
+      <div class="mission-top"><span>${m.code}</span><span class="mission-stars" data-stars="${m.id}">${starsTxt(m.id)}</span></div>
+      <div class="mission-name">${m.title}</div>
+      <div class="mission-desc">${m.desc}</div>
+      <div class="mission-meta"><span>⏱ ${m.time}</span>${m.tags.map(t => `<span>${t}</span>`).join('')}</div>
+    </button>`).join('')}</div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:12px">
+      ${onSandbox ? '<button class="btn btn-ghost btn-small" data-sub="sandbox">◮ Учебный полигон</button>' : ''}
+      <button class="btn btn-accent btn-small" data-sub="training">▶ Обучение · 9–11 классы</button>
+      <button class="btn btn-ghost btn-small" data-sub="help">? Как играть за 20 секунд</button>
+      <button class="btn btn-ghost btn-small" data-sub="career">▤ Кем работать и где учиться</button>
+      <button class="btn btn-ghost btn-small" data-sub="pitch">▤ Концепция и распространение (для жюри)</button>
+      ${isDampsUnlocked(progress) ? '<span class="pill-inline mono" style="align-self:center;color:#c8a76a">Регион и ретро · открыты</span>' : ''}
+      ${onHome ? '<button class="btn btn-ghost btn-small" data-sub="home" style="margin-left:auto">⌂ На старт</button>' : ''}
+      ${Object.keys(progress || {}).length ? '<button class="btn btn-ghost btn-small" data-reset-progress="1">Сбросить звёзды</button>' : ''}
+    </div>`;
+
+  openModal({
+    banner, html, wide: true, dismissible: canClose,
+    actions: [
+      ...(canClose ? [{ label: 'Вернуться в игру', kind: 'btn-ghost', onClick: () => closeModal() }] : []),
+      { label: '▶ Играть', kind: 'btn-accent btn-big', onClick: () => { closeModal(); onStart(selected); } },
+    ],
+    onMount: back => {
+      if (!canClose) back.dataset.locked = '1';
+      const startBtn = back.querySelector('[data-act]');
+      const mainStart = back.querySelectorAll('[data-act]')[canClose ? 1 : 0];
+      back.querySelectorAll('.mission-card').forEach(card => {
+        card.addEventListener('click', () => {
+          selected = card.dataset.mid;
+          back.querySelectorAll('.mission-card').forEach(c => c.classList.toggle('selected', c === card));
+          if (mainStart) mainStart.textContent = `▶ Играть: ${MISSIONS.find(m => m.id === selected).title}`;
+        });
+        card.addEventListener('dblclick', () => { closeModal(); onStart(selected); });
+      });
+      back.querySelector('[data-sub="help"]').addEventListener('click', () => showHelp(() => showMissions(progress, { onStart, onSandbox, onHelp, onTraining, onCareer, onPitch, canClose, initialId: selected })));
+      const sandboxBtn = back.querySelector('[data-sub="sandbox"]');
+      if (sandboxBtn) sandboxBtn.addEventListener('click', () => { closeModal(); onSandbox(); });
+      const trBtn = back.querySelector('[data-sub="training"]');
+      if (trBtn) trBtn.addEventListener('click', () => { if (onTraining) onTraining(); });
+      back.querySelector('[data-sub="career"]').addEventListener('click', () => showCareer());
+      back.querySelector('[data-sub="pitch"]').addEventListener('click', () => showPitch());
+      const homeBtn = back.querySelector('[data-sub="home"]');
+      if (homeBtn && onHome) homeBtn.addEventListener('click', () => { closeModal(); onHome(); });
+      const rp = back.querySelector('[data-reset-progress]');
+      if (rp) rp.addEventListener('click', () => {
+        try { localStorage.removeItem('efir_progress_v1'); } catch { /* ignore */ }
+        if (onReset) onReset();
+        closeModal();
+        showMissions({}, { onStart, onSandbox, onHelp, onTraining, onCareer, onPitch, onReset, onHome, canClose, initialId: selected });
+        toast('Прогресс сброшен: пройдите три уровня обучения заново', 'ok');
+      });
+    },
+  });
+}
+
+function showHelp(onBack = null) {
+  const html = `
+    <p style="margin:0 0 10px;color:#e4e8ed;font-size:12.5px">Правило одно: <b>смотри на цель сверху и выбирай карточки справа</b>. Всё остальное подсветится.</p>
+    <div class="how-steps">${HELP_STEPS.map(s => `<div class="fact-card"><h4>${s.icon} ${s.title}</h4><p>${s.text}</p></div>`).join('')}</div>
+    <div class="info-box" style="margin-top:10px"><b>Горячие клавиши (необязательно):</b> <span class="mono">←</span> <span class="mono">→</span> — частота приёмника · <span class="mono">1 / 2 / 3</span> — вкладки сцены · <span class="mono">H</span> — подсказка · <span class="mono">M</span> — звук · <span class="mono">Esc</span> — закрыть окно.</div>`;
+  openModal({
+    title: 'Как играть', sub: 'Понятно с первого клика — тонкости открываются по желанию', html,
+    actions: [
+      ...(onBack ? [{ label: '‹ К выбору смены', kind: 'btn-ghost', onClick: () => onBack() }] : []),
+      { label: 'Понятно, в эфир!', kind: 'btn-primary', onClick: () => closeModal() },
+    ],
+  });
+}
+
+function showCareer() {
+  const html = `
+    <p style="margin:0 0 10px;color:#e0e4e9;font-size:12px">4G расширяется, сети 5G растут, а операторам не хватает техников, монтажников и инженеров. В профессию заходят <b>через колледж (СПО)</b> — с реальной практикой на оборудовании, а дальше растут до инженерных ролей.</p>
+    <div class="fact-grid">${CAREER_CARDS.map(c => `
+      <div class="fact-card">
+        <span class="tag">${c.base}</span>
+        <h4>${c.icon} ${c.role}</h4>
+        <p>${c.does}</p>
+        <p style="margin-top:6px"><b class="blue-text" style="color:#c9d3dd">Где учиться:</b> ${c.study}</p>
+        <p style="margin-top:5px;color:#c9d3dd"><b>Рост:</b> ${c.grow}</p>
+      </div>`).join('')}</div>
+    <div class="info-box" style="margin-top:10px"><b>Как выбрать колледж в Приморье:</b> ищи в приёмной кампании специальности укрупнённой группы <b>11.02.00 «Электроника, радиотехника и системы связи»</b> (например, <b>11.02.15 «Инфокоммуникационные сети и системы связи»</b>) и смежные ИКТ/монтажные профили, включая программы «Профессионалитета». Точный перечень колледжей, бюджетных мест и дат дней открытых дверей проверяй в текущей приёмной кампании региона.</div>`;
+  openModal({ title: '▤ От школьной скамьи до инженера связи', sub: 'Какая специальность стоит за каждым игровым действием', html, wide: true, actions: [{ label: 'Закрыть', kind: 'btn-primary', onClick: () => closeModal() }] });
+}
+
+function showFact(factOrId) {
+  const f = typeof factOrId === 'string' ? KNOWLEDGE[factOrId] : factOrId;
+  if (!f) return;
+  openModal({
+    title: f.title, sub: f.tag || 'Инженерная заметка', narrow: true,
+    html: `<p style="margin:0;font-size:13px;line-height:1.6;color:#e8ecf1">${f.text}</p>${f.role ? `<div class="info-box" style="margin-top:12px"><b>Кто делает это в жизни:</b> ${f.role}</div>` : ''}`,
+    actions: [{ label: 'Запомнил(а) ✓', kind: 'btn-accent', onClick: () => closeModal() }],
+  });
+}
+
+function showWhy({ mission, evalRes, selectedBs, pointInfo, city = false }) {
+  const s = selectedBs;
+  const l = pointInfo && pointInfo.link;
+  const budgetRows = l ? `
+    <tr><td>Мощность сектора + усиление антенны − джампер</td><td>+${l.eirp.toFixed(1)} дБм</td></tr>
+    <tr><td>Попадание в луч сектора (азимут / наклон)</td><td>${(l.gh + l.gv).toFixed(1)} дБ</td></tr>
+    <tr><td>Расстояние ${l.dKm.toFixed(2)} км на ${s ? s.freqMHz : 1800} МГц${city ? ' · свободное пространство' : ' + земля/застройка'}</td><td>−${(l.fspl + l.excess).toFixed(1)} дБ</td></tr>
+    <tr><td>Рельеф (дифракция)${city ? '' : ' / здания на пути'}</td><td>−${(l.diffLoss + l.buildLoss).toFixed(1)} дБ</td></tr>
+    <tr><td>${city ? 'Условные потери у земли и погода' : 'Лес · погода · улица · проникание внутрь'}</td><td>−${(l.forestLoss + l.weatherLoss + l.clutterLoss + l.indoorLoss).toFixed(1)} дБ</td></tr>
+    <tr><td>Переход к опорному сигналу ресурсного элемента</td><td>−30,0 дБ${city ? '' : ' (для 4G/5G)'}</td></tr>
+    <tr style="font-weight:700;color:#fff"><td>Итого у абонента (RSRP / экв.)</td><td>${l.rsrp.toFixed(1)} дБм</td></tr>` : '';
+  const loadRows = !city && evalRes && evalRes.stations.length ? evalRes.stations.map(st => {
+    const f = formatFor(st);
+    return `<tr><td>${escapeHtml(st.name || st.id)} · ${f.gen} ${f.band}</td><td>${f.voiceOnly ? `голос/SMS · условный экв. ${st.loadMbps || 0} / ${st.capMbps} Мбит/с` : `${st.loadMbps || 0} / ${st.capMbps || '—'} Мбит/с ${st.overloaded ? '⚠ перегруз' : '✓'}`}</td></tr>`;
+  }).join('') : '';
+  const selFmt = s ? formatFor(s) : null;
+  const html = `
+    <div class="fact-grid">
+      <div class="fact-card"><span class="tag">ПОКРЫТИЕ · RSRP / RSSI</span><h4>Насколько громко слышно вышку</h4><p>Для 4G/5G: ≥ −95 дБм — отлично · до −108 дБм — рабочий уровень. Узкополосный 2G (−115 дБм) чувствительнее за счёт узкой полосы: голос слышно дальше, но мобильный интернет это не даёт.${selFmt ? ` Выбрана <b>${selFmt.label}</b>: порог ${selFmt.minRsrp} дБм.` : ''}</p></div>
+      <div class="fact-card"><span class="tag">ЧИСТОТА · SINR</span><h4>Насколько полезный сигнал громче шума</h4><p>Соседние соты <b>того же диапазона</b> и чужой усилитель складываются по мощности: <span class="mono">SINR = RSRP − 10·lg(Σ помехи + шум)</span>. Соты на 900, 1800, 2100, 2600 и 3500 МГц друг другу в прямую помеху не создают. ≥ 12 дБ — отлично · &lt; −3 дБ — сбои даже при «полных палочках».</p></div>
+      ${city ? `
+      <div class="fact-card"><span class="tag">РЕЛЬЕФ · NASA SRTM</span><h4>Что перекрывает луч</h4><p>Высоты усреднены по сетке 125 м. Между антенной и приёмником на высоте 1,6 м модель проверяет просвет над рельефом с учётом кривизны Земли. Гребень в зоне Френеля ослабляет сигнал даже при прямой видимости. Потери оценены по одному препятствию, без отдельных зданий и деревьев.</p></div>
+      <div class="fact-card"><span class="tag">СЕКТОРЫ · 360°</span><h4>Как изменить покрытие</h4><p>Потяните за A, B или C на карте. Угол между направлениями — 120°. Веер показывает направление, а не дальность. Цвет — запас сигнала над порогом либо SINR. Доля суши считается в центрах ячеек 250 м. Выберите БС и точку «Замер» для разбора потерь.</p></div>` : `
+      <div class="fact-card"><span class="tag">ЁМКОСТЬ И СТОИМОСТЬ</span><h4>Частота против полосы</h4><p>${BS_FORMATS.map(f => `<b>${f.short}</b> ${f.voiceOnly ? `голос/SMS (экв. ${f.capMbps} Мбит/с)` : `≈${f.capMbps} Мбит/с`} · ${f.costDelta > 0 ? '+' + f.costDelta : f.costDelta} б.`).join('<br>')}<br>Широкополосные абоненты выбирают лучшую слышимую широкополосную соту; если её нет, телефон падает в 2G только для голоса.</p></div>
+      <div class="fact-card"><span class="tag">СРЕДА</span><h4>Что забирает децибелы</h4><p>Сопка проверяется лучом каждые ~35 м (с запасом до зоны Френеля для радиомоста); лес добавляет ~9 дБ/км на 1,8 ГГц и ~15 дБ/км на 3,5 ГГц (мокрый — в 1,3–1,5 раза больше); стекло-металл ЖК — повышенные потери проникания.</p></div>`}
+
+    </div>
+    ${budgetRows ? `<div class="subhead" style="margin-top:12px">Бюджет выбранного луча <span class="dim">упрощённая учебная модель</span></div><table class="simple-table">${budgetRows}</table>` : ''}
+    ${loadRows ? `<div class="subhead" style="margin-top:12px">Вечерняя нагрузка станций</div><table class="simple-table">${loadRows}</table>` : ''}`;
+  openModal({ title: 'Почему так? Расчёт без магии', sub: mission ? mission.title : 'Как устроена модель', html, wide: true, actions: [{ label: 'Понятно', kind: 'btn-primary', onClick: () => closeModal() }] });
+}
+
+function showPitch() {
+  const tabs = [
+    { id: 'concept', label: 'Концепция', html: `
+      <p style="font-size:13px;color:#e7ebf0;margin-top:0">${PITCH.concept}</p>
+      <div class="info-box">${PITCH.hook}</div>
+      <div class="subhead">Игровой цикл</div>
+      <ol style="margin:4px 0 0;padding-left:20px;color:#dee2e7;font-size:12px;line-height:1.55">${PITCH.loop.map(x => `<li style="margin-bottom:5px">${x}</li>`).join('')}</ol>` },
+    { id: 'scenario', label: 'Сценарий игрока', html: `
+      <table class="simple-table"><tr><th style="width:95px">Время</th><th>Что делает школьник и что понимает</th></tr>${PITCH.scenario.map(r => `<tr><td class="mono" style="color:#c9d3dd">${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</table>
+      <div class="info-box" style="margin-top:10px"><b>Принцип доступности:</b> ни один уровень не блокирует прохождение жёстким Game Over. Неверное действие даёт короткую обратную связь («стало хуже, потому что…») и оставляет игрока в сценарии. Тонкие числа спрятаны под «Почему так?».</div>` },
+    { id: 'realism', label: 'Реализм кейса', html: `
+      <table class="simple-table"><tr><th style="width:150px">Требование / факт</th><th>Как воплощено в прототипе</th></tr>${PITCH.realism.map(r => `<tr><td><b>${r[0]}</b></td><td>${r[1]}</td></tr>`).join('')}</table>` },
+    { id: 'spread', label: 'Распространение', html: `
+      <div class="fact-grid">${PITCH.distribution.map((d, i) => `<div class="fact-card"><span class="tag">КАНАЛ ${i + 1}</span><p style="color:#e0e4e9">${d}</p></div>`).join('')}</div>
+      <div class="subhead" style="margin-top:12px">Метрики пилота в 3–5 школах / на дне открытых дверей</div>
+      <ul style="margin:4px 0 0;padding-left:18px;color:#dee2e7;font-size:12px;line-height:1.5">${PITCH.metrics.map(m => `<li>${m}</li>`).join('')}</ul>` },
+  ];
+  const renderTab = id => tabs.find(t => t.id === id)?.html || tabs[0].html;
+  openModal({
+    title: PITCH.title, sub: PITCH.subtitle, wide: true,
+    html: `<div class="pitch-tabs">${tabs.map((t, i) => `<button data-pt="${t.id}" class="${i === 0 ? 'active' : ''}">${t.label}</button>`).join('')}</div><div id="pitch-pane">${tabs[0].html}</div>`,
+    actions: [{ label: 'Закрыть', kind: 'btn-primary', onClick: () => closeModal() }],
+    onMount: back => {
+      back.querySelectorAll('[data-pt]').forEach(b => b.addEventListener('click', () => {
+        back.querySelectorAll('[data-pt]').forEach(o => o.classList.toggle('active', o === b));
+        back.querySelector('#pitch-pane').innerHTML = renderTab(b.dataset.pt);
+      }));
+    },
+  });
+}
+
+function copyText(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    return navigator.clipboard.writeText(text).then(() => true).catch(() => fallbackCopy(text));
+  }
+  return Promise.resolve(fallbackCopy(text));
+}
+
+function fallbackCopy(text) {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    if (ok) return true;
+  } catch { /* ignore */ }
+  openModal({ title: 'Текст вызова другу', sub: 'Скопируй вручную (Ctrl/Cmd + C)', narrow: true, html: `<textarea style="width:100%;height:150px;background:#101112;color:#eaeef3;border:1px solid #4d525b;border-radius:4px;padding:8px;font:12px/1.5 var(--mono);user-select:text">${escapeHtml(text)}</textarea>`, actions: [{ label: 'Готово', kind: 'btn-primary', onClick: () => closeModal() }] });
+  return false;
+}
+
+function makeScorecardPng(data) {
+  const c = document.createElement('canvas');
+  c.width = 960; c.height = 540;
+  const ctx = c.getContext('2d');
+  const accent = '#e8edf2';
+  const g = ctx.createLinearGradient(0, 0, 960, 540);
+  g.addColorStop(0, '#0b0e12'); g.addColorStop(0.65, '#11161d'); g.addColorStop(1, '#1b222b');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 960, 540);
+  // Waterfall-inspired bars along bottom
+  let seed = data.points || 120;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  for (let x = 0; x < 960; x += 4) {
+    const peak = Math.exp(-(((x - 650) / 75) ** 2)) * 66 + Math.exp(-(((x - 280) / 110) ** 2)) * 38;
+    const h = 10 + rnd() * 12 + peak;
+    const a = clamp(h / 110, 0.1, 0.85);
+    ctx.fillStyle = x > 580 && x < 720 ? `rgba(232,237,242,${(a * 0.72).toFixed(3)})` : `rgba(150,166,182,${(a * 0.45).toFixed(3)})`;
+    ctx.fillRect(x, 540 - h, 3, h);
+  }
+  ctx.strokeStyle = '#4d525b'; ctx.lineWidth = 2; ctx.strokeRect(18, 18, 924, 504);
+  ctx.fillStyle = accent; ctx.fillRect(18, 18, 6, 504);
+
+  ctx.font = '600 15px "JetBrains Mono", Consolas, monospace'; ctx.fillStyle = '#c9d3dd';
+  ctx.fillText('SIGNAL ENGINEER · ИНЖЕНЕР СВЯЗИ', 46, 54);
+  ctx.fillStyle = '#b4bbc4'; ctx.textAlign = 'right'; ctx.fillText(data.unlockedModes ? 'ВЛАДИВОСТОК · ОБУЧЕНИЕ ПРОЙДЕНО' : 'ВЛАДИВОСТОК · 08.12.2026', 914, 54); ctx.textAlign = 'left';
+
+  const headline = data.headline || 'Смена закрыта: связь работает!';
+  let hSize = 34;
+  do { ctx.font = `800 ${hSize}px Inter, "Segoe UI", sans-serif`; hSize -= 1; } while (hSize > 23 && ctx.measureText(headline).width > 866);
+  ctx.fillStyle = '#ffffff';
+  if (ctx.measureText(headline).width <= 866) {
+    ctx.fillText(headline, 46, 108);
+    ctx.font = '500 19px Inter, "Segoe UI", sans-serif'; ctx.fillStyle = '#dee2e7';
+    ctx.fillText(data.missionTitle || '', 46, 140);
+  } else {
+    ctx.font = '800 25px Inter, "Segoe UI", sans-serif';
+    const cut = headline.lastIndexOf(' ', Math.ceil(headline.length * 0.58));
+    const l1 = cut > 18 ? headline.slice(0, cut) : headline, l2 = cut > 18 ? headline.slice(cut + 1) : '';
+    ctx.fillText(l1, 46, 98);
+    if (l2) ctx.fillText(l2, 46, 127);
+    ctx.font = '500 16px Inter, "Segoe UI", sans-serif'; ctx.fillStyle = '#dee2e7';
+    ctx.fillText(data.missionTitle || '', 46, 153);
+  }
+
+  // Rank badge
+  ctx.fillStyle = '#1a1b1e'; ctx.strokeStyle = accent; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.roundRect(46, 172, 190, 190, 12); ctx.fill(); ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.font = '800 76px "JetBrains Mono", monospace'; ctx.fillStyle = '#fff'; ctx.fillText(data.grade || 'A', 141, 268);
+  ctx.font = '700 20px "JetBrains Mono", monospace'; ctx.fillStyle = '#c9d3dd'; ctx.fillText(`${data.points} баллов`, 141, 302);
+  ctx.font = '600 14px Inter, sans-serif'; ctx.fillStyle = '#e8ecf1';
+  wrapText(ctx, data.rankTitle || '', 141, 330, 164, 18, true);
+  ctx.textAlign = 'left';
+
+  // Stats & learned
+  const stats = data.stats || [];
+  stats.slice(0, 3).forEach((s, i) => {
+    const x = 268 + i * 218;
+    ctx.fillStyle = '#16181a'; ctx.strokeStyle = '#42474e'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.roundRect(x, 172, 204, 86, 8); ctx.fill(); ctx.stroke();
+    ctx.font = '600 13px Inter, sans-serif'; ctx.fillStyle = '#c0c7d0'; ctx.fillText(s[0], x + 14, 197);
+    ctx.font = '800 28px "JetBrains Mono", monospace'; ctx.fillStyle = '#fff'; ctx.fillText(String(s[1]), x + 14, 236);
+  });
+  ctx.fillStyle = '#16181a'; ctx.strokeStyle = '#42474e';
+  ctx.beginPath(); ctx.roundRect(268, 274, 640, 88, 8); ctx.fill(); ctx.stroke();
+  ctx.font = '700 13px Inter, sans-serif'; ctx.fillStyle = '#c9d3dd'; ctx.fillText('ИНЖЕНЕРНЫЙ ИНСАЙТ СМЕНЫ', 284, 298);
+  ctx.font = '500 16px Inter, sans-serif'; ctx.fillStyle = '#eaeef3';
+  wrapText(ctx, data.insight || '', 284, 322, 606, 21, false);
+
+  ctx.font = '600 15px Inter, sans-serif'; ctx.fillStyle = '#fff';
+  ctx.fillText(`Вызов другу: ${data.challenge || 'сможешь повторить без подсказок?'}`, 46, 406);
+  ctx.font = '500 13px Inter, sans-serif'; ctx.fillStyle = '#d8dce1';
+  wrapText(ctx, data.role || '', 46, 430, 860, 18, false);
+  ctx.fillStyle = 'rgba(8,10,13,.88)';
+  ctx.beginPath(); ctx.roundRect(38, 468, 462, 28, 6); ctx.fill();
+  ctx.fillStyle = accent; ctx.font = '700 13px "JetBrains Mono", monospace';
+  ctx.fillText('#SignalEngineer  #Радиосвязь  #ТелекомКолледж', 46, 487);
+  return c;
+}
+
+function wrapText(ctx, text, x, y, maxW, lineH, center) {
+  const words = String(text).split(' ');
+  let line = '', yy = y;
+  for (const w of words) {
+    const test = line ? line + ' ' + w : w;
+    if (ctx.measureText(test).width > maxW && line) {
+      ctx.fillText(line, x, yy); line = w; yy += lineH;
+      if (yy > y + lineH * 2) break;
+    } else line = test;
+  }
+  if (line) ctx.fillText(line, x, yy);
+}
+
+function showDebrief(data) {
+  const bars = data.breakdown.map(b => `<div class="score-row"><span>${b.label}</span><div class="bar"><i style="width:${clamp(b.pct, 0, 100)}%"></i></div><span class="pts">+${b.pts}</span></div>`).join('');
+  const html = `
+    <div class="debrief-score">
+      <div class="rank-badge"><div class="rank-grade">${data.grade}</div><div class="rank-pts">${data.points} БАЛЛОВ</div></div>
+      <div><h3 class="debrief-title">${data.headline}</h3><div class="debrief-sub">Ранг: <b style="color:#fff">${data.rankTitle}</b> · ${data.starsText} · время ${data.timeText}</div></div>
+    </div>
+    <div class="score-bars">${bars}</div>
+    ${data.unlockedModes ? '<div class="unlock-banner"><b>Обучение завершено!</b><span>Открыты полноценная карта Южного Приморья и отдельный ретро-режим.</span></div>' : ''}
+    <div class="fact-grid">
+      <div class="fact-card"><span class="tag">ЧТО ТЫ ПОНЯЛ(А) ДЕЙСТВИЕМ</span><h4>${data.learnedTitle}</h4><p>${data.learnedText}</p></div>
+      <div class="fact-card"><span class="tag">КЕМ ЭТО РАБОТА</span><h4>${data.careerTitle}</h4><p>${data.careerText}</p><p style="margin-top:6px;color:#c9d3dd"><b>Старт в колледже:</b> ${data.careerStudy}</p></div>
+    </div>`;
+  const actions = [
+    { label: '▣ Карточка PNG', kind: 'btn-ghost', onClick: () => { makeScorecardPng(data).toBlob(blob => { if (blob) downloadBlob(blob, `signal_engineer_${data.missionId}_card.png`); }, 'image/png'); toast('Карточка результата сохранена — отправь другу!', 'ok'); } },
+    { label: '⧉ Скопировать вызов', kind: 'btn-ghost', onClick: () => copyText(data.shareText).then(ok => { if (ok) toast('Вызов скопирован — отправляй в чат класса', 'ok'); }) },
+    { label: '↺ Ещё раз', kind: 'btn-ghost', onClick: () => { closeModal(); data.onReplay(); } },
+    { label: '▦ Уровни', kind: 'btn-ghost', onClick: () => { closeModal(); data.onMissions(); } },
+    ...(data.unlockedModes && data.onRetro ? [{ label: '☎ Ретро-режим', kind: 'btn-ghost', onClick: () => { closeModal(); data.onRetro(); } }] : []),
+    ...(data.unlockedModes && data.onCity && data.missionId !== 'm3' ? [{ label: '🗺 Южное Приморье', kind: 'btn-ghost', onClick: () => { closeModal(); data.onCity(); } }] : []),
+    ...(data.onNext ? [{ label: data.nextLabel || 'Следующий уровень →', kind: 'btn-accent', onClick: () => { closeModal(); data.onNext(); } }] : []),
+  ];
+  openModal({ title: `Смена закрыта · ${data.missionTitle}`, sub: data.subline || 'Дебрифинг со старшим инженером', html, wide: true, actions });
+}
+
+__exports.toast = toast;
+__exports.isModalOpen = isModalOpen;
+__exports.doesModalPauseGame = doesModalPauseGame;
+__exports.closeModal = closeModal;
+__exports.openModal = openModal;
+__exports.showMissions = showMissions;
+__exports.showHelp = showHelp;
+__exports.showCareer = showCareer;
+__exports.showFact = showFact;
+__exports.showWhy = showWhy;
+__exports.showPitch = showPitch;
+__exports.copyText = copyText;
+__exports.makeScorecardPng = makeScorecardPng;
+__exports.showDebrief = showDebrief;
+return __exports;
+});
+
+// ---- station-workshop.js ----
+__cache["station-workshop.js"] = (function(){
+const __exports = {};
+// SPDX-License-Identifier: AGPL-3.0-or-later
+const { TEMPLATE_PARTS: TEMPLATE_PARTS, TEMPLATE_CABLES: TEMPLATE_CABLES, TEMPLATE_OPTIONS: TEMPLATE_OPTIONS, templateDraft: templateDraft, templateComplete: templateComplete, addTemplatePart: addTemplatePart, addTemplateCable: addTemplateCable, approveStationTemplate: approveStationTemplate } = __load("station-template.js");
+const { openModal: openModal, closeModal: closeModal, toast: toast } = __load("ui.js");
+const { escapeHtml: esc } = __load("utils.js");
+const positions=[[20,20],[240,20],[460,20],[460,190],[20,190],[240,190]];
+const paths={rf:'M420 55H460',cpri:'M550 90V190',bh:'M420 225H460',pwr:'M110 260V290H550V260'};
+function schematic(draft){
+ return `<svg class="station-template-diagram" viewBox="0 0 660 320" role="group" aria-label="Монтажная схема БС без привязки к местности">
+ <path d="M200 55H240" class="template-bracket"/>
+ ${TEMPLATE_CABLES.map(c=>`<path d="${paths[c.id]}" class="template-wire ${draft.cables.includes(c.id)?'connected':''}"/>`).join('')}
+ ${TEMPLATE_PARTS.map((p,i)=>{const [x,y]=positions[i],done=draft.parts.includes(p.id);return `<g transform="translate(${x} ${y})" role="button" tabindex="0" aria-label="${done?'Установлено: ': 'Установить: '}${p.label}" aria-pressed="${done}" data-template-part="${p.id}" class="template-node ${done?'assembled':''}"><rect width="180" height="70" rx="6"/><text x="90" y="29">${esc(p.label)}</text><text x="90" y="51" class="template-node-status">${done?'✓ Установлено':'+ Установить'}</text></g>`;}).join('')}
+ </svg>`;
+}
+function openStationWorkshop(game){
+ const st=game.state;
+ st.stationTemplateDraft=templateDraft(st.stationTemplateDraft||st.stationTemplate);
+ const render=()=>{
+  const draft=st.stationTemplateDraft,allParts=TEMPLATE_PARTS.every(p=>draft.parts.includes(p.id));
+  const next=TEMPLATE_CABLES.find(c=>!draft.cables.includes(c.id));
+  const select=(key,labels)=>`<select data-template-choice="${key}">${TEMPLATE_OPTIONS[key].map((value,i)=>`<option value="${value}" ${draft.equipment[key]===value?'selected':''}>${labels[i]}</option>`).join('')}</select>`;
+  const oldScroll=document.querySelector('.station-workshop .modal-body')?.scrollTop||0;
+  openModal({title:'Мастерская · шаблон базовой станции',sub:'Один раз соберите комплект, затем используйте его для новых сотовых БС',wide:true,panelClass:'station-workshop',html:`
+   <p class="dim">Это монтажная схема, не площадка на карте: здесь нет земли, координат и привязки к рельефу. Диапазон и стандарт выбираются в основной панели игры. Узлы показаны функционально; в ретро это радиоблоки своего поколения, а не обязательно современные RRH.</p>
+   <div class="template-equipment">
+    <label>Опора${select('mastH',['Мачта 30 м','Мачта 40 м'])}</label>
+    <label>Радиоблоки${select('powerDbm',['Радиоблок 20 Вт · 43 дБм','Радиоблок 40 Вт · 46 дБм','Радиоблок 80 Вт · 49 дБм'])}</label>
+    <label>Антенны · наклон${select('tilt',['2° · вдаль','5° · баланс','8° · ближняя зона'])}</label>
+    <label>Климатический шкаф${select('cooling',['Пассивное охлаждение','Солнцезащитный кожух','Активное охлаждение'])}</label>
+   </div>
+   <h3>1 · Установите узлы (${draft.parts.length}/${TEMPLATE_PARTS.length})</h3>
+   <p class="dim">Нажимайте на блоки схемы. Высота, мощность, наклон и охлаждение будут перенесены на новые станции.</p>
+   <div class="template-diagram-scroll">${schematic(draft)}</div>
+   <h3>2 · Соедините цепочку (${draft.cables.length}/${TEMPLATE_CABLES.length})</h3>
+   <div class="template-connections">${TEMPLATE_CABLES.map(c=>`<button type="button" class="btn ${draft.cables.includes(c.id)?'done':''}" data-template-cable="${c.id}" ${!allParts||draft.cables.includes(c.id)||next?.id!==c.id?'disabled':''}>${draft.cables.includes(c.id)?'✓':'→'} ${c.label}</button>`).join('')}</div>
+   <p class="info-box">В шаблоне собирается внутренний тракт. После установки БС на карте всё равно нужен реальный путь к ядру — проложенная оптика или настроенная РРЛ. Опора не появится на карте до отдельного клика по площадке. Сборка шаблона бесплатная; каждая установленная станция оплачивается по обычным правилам.</p>
+  `,actions:[{label:'Вернуться без установки',onClick:()=>closeModal()},{label:'Проверить и сохранить шаблон',kind:'btn-accent',disabled:!templateComplete(draft),onClick:()=>{
+    try{
+     st.stationTemplate=approveStationTemplate(draft);st.cityNextHeight=st.stationTemplate.equipment.mastH;delete st.stationTemplateDraft;
+     closeModal();game._saveCityStations();game.renderAll();game.say('Шаблон БС готов. Теперь выберите площадку на карте: новые сотовые станции используют этот комплект без повторной сборки. Оптика и РРЛ подключаются отдельно.');
+    }catch(error){toast(esc(error.message),'warn');}
+   }}],onMount:root=>{
+    root.querySelector('.modal-body').scrollTop=oldScroll;
+    root.querySelectorAll('[data-template-choice]').forEach(control=>control.onchange=()=>{const key=control.dataset.templateChoice;draft.equipment[key]=key==='cooling'?control.value:Number(control.value);draft.approved=false;render();});
+    root.querySelectorAll('[data-template-part]').forEach(node=>{
+     const activate=()=>{addTemplatePart(draft,node.dataset.templatePart);render();};
+     node.onclick=activate;node.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();activate();}};
+    });
+    root.querySelectorAll('[data-template-cable]').forEach(button=>button.onclick=()=>{try{addTemplateCable(draft,button.dataset.templateCable);render();}catch(error){toast(esc(error.message),'warn');}});
+   }});
+ };
+ render();
+}
+
+__exports.openStationWorkshop = openStationWorkshop;
 return __exports;
 });
 
@@ -2683,29 +3257,6 @@ __exports.coastY = coastY;
 __exports.createWorld = createWorld;
 __exports.makeSubscribers = makeSubscribers;
 __exports.TerrainModel = TerrainModel;
-return __exports;
-});
-
-// ---- cellular-site.js ----
-__cache["cellular-site.js"] = (function(){
-const __exports = {};
-// SPDX-License-Identifier: AGPL-3.0-or-later
-const isCellularFormat=id=>['nmt450','damps','cdmaone','cdma450','gsm900','gsm1800','umts2100','lte450','lte800','lte1800','lte2600','nr3500'].includes(id);
-function syncCellularSites(stations){
- for(const guest of stations){
-  if(!guest.cellularHostId)continue;
-  const host=stations.find(s=>s.id===guest.cellularHostId);
-  if(!host||host.cellularHostId||!isCellularFormat(host.formatId)||!isCellularFormat(guest.formatId)){delete guest.cellularHostId;continue;}
-  guest.x=host.x;guest.y=host.y;guest.mastH=host.mastH;
- }
-}
-function cellularSiteEdges(stations){
- return stations.filter(g=>g.cellularHostId&&isCellularFormat(g.formatId)&&stations.some(h=>h.id===g.cellularHostId&&!h.cellularHostId&&isCellularFormat(h.formatId))).map(g=>[g.cellularHostId,g.id]);
-}
-
-__exports.isCellularFormat = isCellularFormat;
-__exports.syncCellularSites = syncCellularSites;
-__exports.cellularSiteEdges = cellularSiteEdges;
 return __exports;
 });
 
@@ -4457,401 +5008,6 @@ __exports.synthesizeSignature = synthesizeSignature;
 return __exports;
 });
 
-// ---- ui.js ----
-__cache["ui.js"] = (function(){
-const __exports = {};
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
-// Signal Engineer: free software under GNU AGPL v3.0 or later; see LICENSE.
-
-// Modals, toasts, plain-language explainers and shareable scorecard.
-const { MISSIONS: MISSIONS, KNOWLEDGE: KNOWLEDGE, CAREER_CARDS: CAREER_CARDS, HELP_STEPS: HELP_STEPS, PITCH: PITCH, formatFor: formatFor, BS_FORMATS: BS_FORMATS, isDampsUnlocked: isDampsUnlocked } = __load("data.js");
-const { escapeHtml: escapeHtml, downloadBlob: downloadBlob, clamp: clamp } = __load("utils.js");
-const root = () => document.getElementById('modal-root');
-
-function toast(msg, kind = 'info', sub = '') {
-  const box = document.getElementById('toast-root');
-  if (!box) return;
-  const el = document.createElement('div');
-  el.className = `toast ${kind}`;
-  el.innerHTML = `<div>${msg}</div>${sub ? `<small>${sub}</small>` : ''}`;
-  box.appendChild(el);
-  while (box.children.length > 2) box.firstChild.remove();
-  setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .2s'; setTimeout(() => el.remove(), 220); }, kind === 'err' ? 4600 : 3400);
-}
-
-function isModalOpen() { return !!root().firstElementChild; }
-function doesModalPauseGame() { return !!root().querySelector('.modal-backdrop:not([data-live-panel="true"])'); }
-function closeModal() {
-  const play=document.getElementById('start-play-options'),playHome=document.getElementById('start-play-home');
-  if(play&&playHome){play.classList.add('hidden');playHome.appendChild(play);}
-  const controls=document.getElementById('game-settings-controls');
-  const home=document.getElementById('game-settings-home');
-  if(controls&&home)home.appendChild(controls);
-  root().innerHTML = '';
-}
-
-function openModal({ title = '', sub = '', html = '', banner = '', wide = false, narrow = false, actions = [], dismissible = true, pausesGame = true, panelClass = '', onMount = null }) {
-  const r = root();
-  closeModal();
-  const back = document.createElement('div');
-  back.className = 'modal-backdrop';
-  if(!pausesGame)back.dataset.livePanel='true';
-  const head = title ? `<div class="modal-head"><div><div class="modal-title">${title}</div>${sub ? `<div class="modal-sub">${sub}</div>` : ''}</div>${dismissible ? '<button class="modal-close" data-close="1" aria-label="Закрыть">✕</button>' : ''}</div>` : '';
-  const foot = actions.length ? `<div class="modal-foot"><div class="spacer"></div>${actions.map((a, i) => `<button class="btn ${a.kind || ''}" data-act="${i}" ${a.disabled ? 'disabled' : ''}>${a.label}</button>`).join('')}</div>` : '';
-  back.innerHTML = `<div class="modal ${wide ? 'wide' : ''} ${narrow ? 'narrow' : ''} ${panelClass}" role="dialog" aria-modal="true">${banner}${head}<div class="modal-body">${html}</div>${foot}</div>`;
-  r.appendChild(back);
-  if (dismissible) {
-    back.addEventListener('pointerdown', e => { if (e.target === back) closeModal(); });
-    back.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => closeModal()));
-  }
-  actions.forEach((a, i) => {
-    const btn = back.querySelector(`[data-act="${i}"]`);
-    if (btn && a.onClick) btn.addEventListener('click', () => a.onClick(back));
-  });
-  if (onMount) onMount(back);
-  return closeModal;
-}
-
-document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && isModalOpen()) {
-    const back = root().querySelector('.modal-backdrop');
-    if (back && back.dataset.locked !== '1') {
-      e.preventDefault();
-      e.stopImmediatePropagation(); // one Esc closes only the top layer, never the start screen underneath
-      closeModal();
-    }
-  }
-});
-
-function showMissions(progress, { onStart, onSandbox, onHelp, onTraining, onCareer, onPitch, onReset, onHome, canClose = false, initialId = null }) {
-  const doneIds = Object.keys(progress || {}).filter(k => progress[k] && progress[k].stars > 0);
-  let selected = initialId || MISSIONS.find(m => !doneIds.includes(m.id) && m.id !== 'sandbox')?.id || 'm1';
-  const starsTxt = id => {
-    if (id === 'sandbox') return 'открыта';
-    const st = progress && progress[id] && progress[id].stars;
-    return st ? '★'.repeat(st) + '☆'.repeat(3 - st) : 'новая';
-  };
-  const banner = `
-    <div class="hero-banner">
-      <div class="hero-kicker">SIGNAL ENGINEER · УЧЕБНЫЙ ТЕЛЕКОМ-СИМУЛЯТОР</div>
-      <h1 class="hero-title">Signal <span>Engineer</span></h1>
-      <p class="hero-lead">Собери вышку, верни интернет посёлку между сопками и поймай причину, почему у людей «полные палочки», а ничего не грузит. Без длинных правил — первая подсказка уже ждёт.</p>
-      <div class="hero-how"><span>◉ Только мышь или палец</span><span>✦ Ошибиться можно — объясним</span><span>▤ Каждая смена = роль из телекома</span></div>
-    </div>`;
-  const html = `<div class="mission-grid">${MISSIONS.map(m => `
-    <button class="mission-card ${m.id === selected ? 'selected' : ''}" data-mid="${m.id}">
-      <div class="mission-top"><span>${m.code}</span><span class="mission-stars" data-stars="${m.id}">${starsTxt(m.id)}</span></div>
-      <div class="mission-name">${m.title}</div>
-      <div class="mission-desc">${m.desc}</div>
-      <div class="mission-meta"><span>⏱ ${m.time}</span>${m.tags.map(t => `<span>${t}</span>`).join('')}</div>
-    </button>`).join('')}</div>
-    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:12px">
-      ${onSandbox ? '<button class="btn btn-ghost btn-small" data-sub="sandbox">◮ Учебный полигон</button>' : ''}
-      <button class="btn btn-accent btn-small" data-sub="training">▶ Обучение · 9–11 классы</button>
-      <button class="btn btn-ghost btn-small" data-sub="help">? Как играть за 20 секунд</button>
-      <button class="btn btn-ghost btn-small" data-sub="career">▤ Кем работать и где учиться</button>
-      <button class="btn btn-ghost btn-small" data-sub="pitch">▤ Концепция и распространение (для жюри)</button>
-      ${isDampsUnlocked(progress) ? '<span class="pill-inline mono" style="align-self:center;color:#c8a76a">Регион и ретро · открыты</span>' : ''}
-      ${onHome ? '<button class="btn btn-ghost btn-small" data-sub="home" style="margin-left:auto">⌂ На старт</button>' : ''}
-      ${Object.keys(progress || {}).length ? '<button class="btn btn-ghost btn-small" data-reset-progress="1">Сбросить звёзды</button>' : ''}
-    </div>`;
-
-  openModal({
-    banner, html, wide: true, dismissible: canClose,
-    actions: [
-      ...(canClose ? [{ label: 'Вернуться в игру', kind: 'btn-ghost', onClick: () => closeModal() }] : []),
-      { label: '▶ Играть', kind: 'btn-accent btn-big', onClick: () => { closeModal(); onStart(selected); } },
-    ],
-    onMount: back => {
-      if (!canClose) back.dataset.locked = '1';
-      const startBtn = back.querySelector('[data-act]');
-      const mainStart = back.querySelectorAll('[data-act]')[canClose ? 1 : 0];
-      back.querySelectorAll('.mission-card').forEach(card => {
-        card.addEventListener('click', () => {
-          selected = card.dataset.mid;
-          back.querySelectorAll('.mission-card').forEach(c => c.classList.toggle('selected', c === card));
-          if (mainStart) mainStart.textContent = `▶ Играть: ${MISSIONS.find(m => m.id === selected).title}`;
-        });
-        card.addEventListener('dblclick', () => { closeModal(); onStart(selected); });
-      });
-      back.querySelector('[data-sub="help"]').addEventListener('click', () => showHelp(() => showMissions(progress, { onStart, onSandbox, onHelp, onTraining, onCareer, onPitch, canClose, initialId: selected })));
-      const sandboxBtn = back.querySelector('[data-sub="sandbox"]');
-      if (sandboxBtn) sandboxBtn.addEventListener('click', () => { closeModal(); onSandbox(); });
-      const trBtn = back.querySelector('[data-sub="training"]');
-      if (trBtn) trBtn.addEventListener('click', () => { if (onTraining) onTraining(); });
-      back.querySelector('[data-sub="career"]').addEventListener('click', () => showCareer());
-      back.querySelector('[data-sub="pitch"]').addEventListener('click', () => showPitch());
-      const homeBtn = back.querySelector('[data-sub="home"]');
-      if (homeBtn && onHome) homeBtn.addEventListener('click', () => { closeModal(); onHome(); });
-      const rp = back.querySelector('[data-reset-progress]');
-      if (rp) rp.addEventListener('click', () => {
-        try { localStorage.removeItem('efir_progress_v1'); } catch { /* ignore */ }
-        if (onReset) onReset();
-        closeModal();
-        showMissions({}, { onStart, onSandbox, onHelp, onTraining, onCareer, onPitch, onReset, onHome, canClose, initialId: selected });
-        toast('Прогресс сброшен: пройдите три уровня обучения заново', 'ok');
-      });
-    },
-  });
-}
-
-function showHelp(onBack = null) {
-  const html = `
-    <p style="margin:0 0 10px;color:#e4e8ed;font-size:12.5px">Правило одно: <b>смотри на цель сверху и выбирай карточки справа</b>. Всё остальное подсветится.</p>
-    <div class="how-steps">${HELP_STEPS.map(s => `<div class="fact-card"><h4>${s.icon} ${s.title}</h4><p>${s.text}</p></div>`).join('')}</div>
-    <div class="info-box" style="margin-top:10px"><b>Горячие клавиши (необязательно):</b> <span class="mono">←</span> <span class="mono">→</span> — частота приёмника · <span class="mono">1 / 2 / 3</span> — вкладки сцены · <span class="mono">H</span> — подсказка · <span class="mono">M</span> — звук · <span class="mono">Esc</span> — закрыть окно.</div>`;
-  openModal({
-    title: 'Как играть', sub: 'Понятно с первого клика — тонкости открываются по желанию', html,
-    actions: [
-      ...(onBack ? [{ label: '‹ К выбору смены', kind: 'btn-ghost', onClick: () => onBack() }] : []),
-      { label: 'Понятно, в эфир!', kind: 'btn-primary', onClick: () => closeModal() },
-    ],
-  });
-}
-
-function showCareer() {
-  const html = `
-    <p style="margin:0 0 10px;color:#e0e4e9;font-size:12px">4G расширяется, сети 5G растут, а операторам не хватает техников, монтажников и инженеров. В профессию заходят <b>через колледж (СПО)</b> — с реальной практикой на оборудовании, а дальше растут до инженерных ролей.</p>
-    <div class="fact-grid">${CAREER_CARDS.map(c => `
-      <div class="fact-card">
-        <span class="tag">${c.base}</span>
-        <h4>${c.icon} ${c.role}</h4>
-        <p>${c.does}</p>
-        <p style="margin-top:6px"><b class="blue-text" style="color:#c9d3dd">Где учиться:</b> ${c.study}</p>
-        <p style="margin-top:5px;color:#c9d3dd"><b>Рост:</b> ${c.grow}</p>
-      </div>`).join('')}</div>
-    <div class="info-box" style="margin-top:10px"><b>Как выбрать колледж в Приморье:</b> ищи в приёмной кампании специальности укрупнённой группы <b>11.02.00 «Электроника, радиотехника и системы связи»</b> (например, <b>11.02.15 «Инфокоммуникационные сети и системы связи»</b>) и смежные ИКТ/монтажные профили, включая программы «Профессионалитета». Точный перечень колледжей, бюджетных мест и дат дней открытых дверей проверяй в текущей приёмной кампании региона.</div>`;
-  openModal({ title: '▤ От школьной скамьи до инженера связи', sub: 'Какая специальность стоит за каждым игровым действием', html, wide: true, actions: [{ label: 'Закрыть', kind: 'btn-primary', onClick: () => closeModal() }] });
-}
-
-function showFact(factOrId) {
-  const f = typeof factOrId === 'string' ? KNOWLEDGE[factOrId] : factOrId;
-  if (!f) return;
-  openModal({
-    title: f.title, sub: f.tag || 'Инженерная заметка', narrow: true,
-    html: `<p style="margin:0;font-size:13px;line-height:1.6;color:#e8ecf1">${f.text}</p>${f.role ? `<div class="info-box" style="margin-top:12px"><b>Кто делает это в жизни:</b> ${f.role}</div>` : ''}`,
-    actions: [{ label: 'Запомнил(а) ✓', kind: 'btn-accent', onClick: () => closeModal() }],
-  });
-}
-
-function showWhy({ mission, evalRes, selectedBs, pointInfo, city = false }) {
-  const s = selectedBs;
-  const l = pointInfo && pointInfo.link;
-  const budgetRows = l ? `
-    <tr><td>Мощность сектора + усиление антенны − джампер</td><td>+${l.eirp.toFixed(1)} дБм</td></tr>
-    <tr><td>Попадание в луч сектора (азимут / наклон)</td><td>${(l.gh + l.gv).toFixed(1)} дБ</td></tr>
-    <tr><td>Расстояние ${l.dKm.toFixed(2)} км на ${s ? s.freqMHz : 1800} МГц${city ? ' · свободное пространство' : ' + земля/застройка'}</td><td>−${(l.fspl + l.excess).toFixed(1)} дБ</td></tr>
-    <tr><td>Рельеф (дифракция)${city ? '' : ' / здания на пути'}</td><td>−${(l.diffLoss + l.buildLoss).toFixed(1)} дБ</td></tr>
-    <tr><td>${city ? 'Условные потери у земли и погода' : 'Лес · погода · улица · проникание внутрь'}</td><td>−${(l.forestLoss + l.weatherLoss + l.clutterLoss + l.indoorLoss).toFixed(1)} дБ</td></tr>
-    <tr><td>Переход к опорному сигналу ресурсного элемента</td><td>−30,0 дБ${city ? '' : ' (для 4G/5G)'}</td></tr>
-    <tr style="font-weight:700;color:#fff"><td>Итого у абонента (RSRP / экв.)</td><td>${l.rsrp.toFixed(1)} дБм</td></tr>` : '';
-  const loadRows = !city && evalRes && evalRes.stations.length ? evalRes.stations.map(st => {
-    const f = formatFor(st);
-    return `<tr><td>${escapeHtml(st.name || st.id)} · ${f.gen} ${f.band}</td><td>${f.voiceOnly ? `голос/SMS · условный экв. ${st.loadMbps || 0} / ${st.capMbps} Мбит/с` : `${st.loadMbps || 0} / ${st.capMbps || '—'} Мбит/с ${st.overloaded ? '⚠ перегруз' : '✓'}`}</td></tr>`;
-  }).join('') : '';
-  const selFmt = s ? formatFor(s) : null;
-  const html = `
-    <div class="fact-grid">
-      <div class="fact-card"><span class="tag">ПОКРЫТИЕ · RSRP / RSSI</span><h4>Насколько громко слышно вышку</h4><p>Для 4G/5G: ≥ −95 дБм — отлично · до −108 дБм — рабочий уровень. Узкополосный 2G (−115 дБм) чувствительнее за счёт узкой полосы: голос слышно дальше, но мобильный интернет это не даёт.${selFmt ? ` Выбрана <b>${selFmt.label}</b>: порог ${selFmt.minRsrp} дБм.` : ''}</p></div>
-      <div class="fact-card"><span class="tag">ЧИСТОТА · SINR</span><h4>Насколько полезный сигнал громче шума</h4><p>Соседние соты <b>того же диапазона</b> и чужой усилитель складываются по мощности: <span class="mono">SINR = RSRP − 10·lg(Σ помехи + шум)</span>. Соты на 900, 1800, 2100, 2600 и 3500 МГц друг другу в прямую помеху не создают. ≥ 12 дБ — отлично · &lt; −3 дБ — сбои даже при «полных палочках».</p></div>
-      ${city ? `
-      <div class="fact-card"><span class="tag">РЕЛЬЕФ · NASA SRTM</span><h4>Что перекрывает луч</h4><p>Высоты усреднены по сетке 125 м. Между антенной и приёмником на высоте 1,6 м модель проверяет просвет над рельефом с учётом кривизны Земли. Гребень в зоне Френеля ослабляет сигнал даже при прямой видимости. Потери оценены по одному препятствию, без отдельных зданий и деревьев.</p></div>
-      <div class="fact-card"><span class="tag">СЕКТОРЫ · 360°</span><h4>Как изменить покрытие</h4><p>Потяните за A, B или C на карте. Угол между направлениями — 120°. Веер показывает направление, а не дальность. Цвет — запас сигнала над порогом либо SINR. Доля суши считается в центрах ячеек 250 м. Выберите БС и точку «Замер» для разбора потерь.</p></div>` : `
-      <div class="fact-card"><span class="tag">ЁМКОСТЬ И СТОИМОСТЬ</span><h4>Частота против полосы</h4><p>${BS_FORMATS.map(f => `<b>${f.short}</b> ${f.voiceOnly ? `голос/SMS (экв. ${f.capMbps} Мбит/с)` : `≈${f.capMbps} Мбит/с`} · ${f.costDelta > 0 ? '+' + f.costDelta : f.costDelta} б.`).join('<br>')}<br>Широкополосные абоненты выбирают лучшую слышимую широкополосную соту; если её нет, телефон падает в 2G только для голоса.</p></div>
-      <div class="fact-card"><span class="tag">СРЕДА</span><h4>Что забирает децибелы</h4><p>Сопка проверяется лучом каждые ~35 м (с запасом до зоны Френеля для радиомоста); лес добавляет ~9 дБ/км на 1,8 ГГц и ~15 дБ/км на 3,5 ГГц (мокрый — в 1,3–1,5 раза больше); стекло-металл ЖК — повышенные потери проникания.</p></div>`}
-
-    </div>
-    ${budgetRows ? `<div class="subhead" style="margin-top:12px">Бюджет выбранного луча <span class="dim">упрощённая учебная модель</span></div><table class="simple-table">${budgetRows}</table>` : ''}
-    ${loadRows ? `<div class="subhead" style="margin-top:12px">Вечерняя нагрузка станций</div><table class="simple-table">${loadRows}</table>` : ''}`;
-  openModal({ title: 'Почему так? Расчёт без магии', sub: mission ? mission.title : 'Как устроена модель', html, wide: true, actions: [{ label: 'Понятно', kind: 'btn-primary', onClick: () => closeModal() }] });
-}
-
-function showPitch() {
-  const tabs = [
-    { id: 'concept', label: 'Концепция', html: `
-      <p style="font-size:13px;color:#e7ebf0;margin-top:0">${PITCH.concept}</p>
-      <div class="info-box">${PITCH.hook}</div>
-      <div class="subhead">Игровой цикл</div>
-      <ol style="margin:4px 0 0;padding-left:20px;color:#dee2e7;font-size:12px;line-height:1.55">${PITCH.loop.map(x => `<li style="margin-bottom:5px">${x}</li>`).join('')}</ol>` },
-    { id: 'scenario', label: 'Сценарий игрока', html: `
-      <table class="simple-table"><tr><th style="width:95px">Время</th><th>Что делает школьник и что понимает</th></tr>${PITCH.scenario.map(r => `<tr><td class="mono" style="color:#c9d3dd">${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</table>
-      <div class="info-box" style="margin-top:10px"><b>Принцип доступности:</b> ни один уровень не блокирует прохождение жёстким Game Over. Неверное действие даёт короткую обратную связь («стало хуже, потому что…») и оставляет игрока в сценарии. Тонкие числа спрятаны под «Почему так?».</div>` },
-    { id: 'realism', label: 'Реализм кейса', html: `
-      <table class="simple-table"><tr><th style="width:150px">Требование / факт</th><th>Как воплощено в прототипе</th></tr>${PITCH.realism.map(r => `<tr><td><b>${r[0]}</b></td><td>${r[1]}</td></tr>`).join('')}</table>` },
-    { id: 'spread', label: 'Распространение', html: `
-      <div class="fact-grid">${PITCH.distribution.map((d, i) => `<div class="fact-card"><span class="tag">КАНАЛ ${i + 1}</span><p style="color:#e0e4e9">${d}</p></div>`).join('')}</div>
-      <div class="subhead" style="margin-top:12px">Метрики пилота в 3–5 школах / на дне открытых дверей</div>
-      <ul style="margin:4px 0 0;padding-left:18px;color:#dee2e7;font-size:12px;line-height:1.5">${PITCH.metrics.map(m => `<li>${m}</li>`).join('')}</ul>` },
-  ];
-  const renderTab = id => tabs.find(t => t.id === id)?.html || tabs[0].html;
-  openModal({
-    title: PITCH.title, sub: PITCH.subtitle, wide: true,
-    html: `<div class="pitch-tabs">${tabs.map((t, i) => `<button data-pt="${t.id}" class="${i === 0 ? 'active' : ''}">${t.label}</button>`).join('')}</div><div id="pitch-pane">${tabs[0].html}</div>`,
-    actions: [{ label: 'Закрыть', kind: 'btn-primary', onClick: () => closeModal() }],
-    onMount: back => {
-      back.querySelectorAll('[data-pt]').forEach(b => b.addEventListener('click', () => {
-        back.querySelectorAll('[data-pt]').forEach(o => o.classList.toggle('active', o === b));
-        back.querySelector('#pitch-pane').innerHTML = renderTab(b.dataset.pt);
-      }));
-    },
-  });
-}
-
-function copyText(text) {
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    return navigator.clipboard.writeText(text).then(() => true).catch(() => fallbackCopy(text));
-  }
-  return Promise.resolve(fallbackCopy(text));
-}
-
-function fallbackCopy(text) {
-  try {
-    const ta = document.createElement('textarea');
-    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
-    document.body.appendChild(ta); ta.select();
-    const ok = document.execCommand('copy');
-    ta.remove();
-    if (ok) return true;
-  } catch { /* ignore */ }
-  openModal({ title: 'Текст вызова другу', sub: 'Скопируй вручную (Ctrl/Cmd + C)', narrow: true, html: `<textarea style="width:100%;height:150px;background:#101112;color:#eaeef3;border:1px solid #4d525b;border-radius:4px;padding:8px;font:12px/1.5 var(--mono);user-select:text">${escapeHtml(text)}</textarea>`, actions: [{ label: 'Готово', kind: 'btn-primary', onClick: () => closeModal() }] });
-  return false;
-}
-
-function makeScorecardPng(data) {
-  const c = document.createElement('canvas');
-  c.width = 960; c.height = 540;
-  const ctx = c.getContext('2d');
-  const accent = '#e8edf2';
-  const g = ctx.createLinearGradient(0, 0, 960, 540);
-  g.addColorStop(0, '#0b0e12'); g.addColorStop(0.65, '#11161d'); g.addColorStop(1, '#1b222b');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, 960, 540);
-  // Waterfall-inspired bars along bottom
-  let seed = data.points || 120;
-  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
-  for (let x = 0; x < 960; x += 4) {
-    const peak = Math.exp(-(((x - 650) / 75) ** 2)) * 66 + Math.exp(-(((x - 280) / 110) ** 2)) * 38;
-    const h = 10 + rnd() * 12 + peak;
-    const a = clamp(h / 110, 0.1, 0.85);
-    ctx.fillStyle = x > 580 && x < 720 ? `rgba(232,237,242,${(a * 0.72).toFixed(3)})` : `rgba(150,166,182,${(a * 0.45).toFixed(3)})`;
-    ctx.fillRect(x, 540 - h, 3, h);
-  }
-  ctx.strokeStyle = '#4d525b'; ctx.lineWidth = 2; ctx.strokeRect(18, 18, 924, 504);
-  ctx.fillStyle = accent; ctx.fillRect(18, 18, 6, 504);
-
-  ctx.font = '600 15px "JetBrains Mono", Consolas, monospace'; ctx.fillStyle = '#c9d3dd';
-  ctx.fillText('SIGNAL ENGINEER · ИНЖЕНЕР СВЯЗИ', 46, 54);
-  ctx.fillStyle = '#b4bbc4'; ctx.textAlign = 'right'; ctx.fillText(data.unlockedModes ? 'ВЛАДИВОСТОК · ОБУЧЕНИЕ ПРОЙДЕНО' : 'ВЛАДИВОСТОК · 08.12.2026', 914, 54); ctx.textAlign = 'left';
-
-  const headline = data.headline || 'Смена закрыта: связь работает!';
-  let hSize = 34;
-  do { ctx.font = `800 ${hSize}px Inter, "Segoe UI", sans-serif`; hSize -= 1; } while (hSize > 23 && ctx.measureText(headline).width > 866);
-  ctx.fillStyle = '#ffffff';
-  if (ctx.measureText(headline).width <= 866) {
-    ctx.fillText(headline, 46, 108);
-    ctx.font = '500 19px Inter, "Segoe UI", sans-serif'; ctx.fillStyle = '#dee2e7';
-    ctx.fillText(data.missionTitle || '', 46, 140);
-  } else {
-    ctx.font = '800 25px Inter, "Segoe UI", sans-serif';
-    const cut = headline.lastIndexOf(' ', Math.ceil(headline.length * 0.58));
-    const l1 = cut > 18 ? headline.slice(0, cut) : headline, l2 = cut > 18 ? headline.slice(cut + 1) : '';
-    ctx.fillText(l1, 46, 98);
-    if (l2) ctx.fillText(l2, 46, 127);
-    ctx.font = '500 16px Inter, "Segoe UI", sans-serif'; ctx.fillStyle = '#dee2e7';
-    ctx.fillText(data.missionTitle || '', 46, 153);
-  }
-
-  // Rank badge
-  ctx.fillStyle = '#1a1b1e'; ctx.strokeStyle = accent; ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.roundRect(46, 172, 190, 190, 12); ctx.fill(); ctx.stroke();
-  ctx.textAlign = 'center';
-  ctx.font = '800 76px "JetBrains Mono", monospace'; ctx.fillStyle = '#fff'; ctx.fillText(data.grade || 'A', 141, 268);
-  ctx.font = '700 20px "JetBrains Mono", monospace'; ctx.fillStyle = '#c9d3dd'; ctx.fillText(`${data.points} баллов`, 141, 302);
-  ctx.font = '600 14px Inter, sans-serif'; ctx.fillStyle = '#e8ecf1';
-  wrapText(ctx, data.rankTitle || '', 141, 330, 164, 18, true);
-  ctx.textAlign = 'left';
-
-  // Stats & learned
-  const stats = data.stats || [];
-  stats.slice(0, 3).forEach((s, i) => {
-    const x = 268 + i * 218;
-    ctx.fillStyle = '#16181a'; ctx.strokeStyle = '#42474e'; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.roundRect(x, 172, 204, 86, 8); ctx.fill(); ctx.stroke();
-    ctx.font = '600 13px Inter, sans-serif'; ctx.fillStyle = '#c0c7d0'; ctx.fillText(s[0], x + 14, 197);
-    ctx.font = '800 28px "JetBrains Mono", monospace'; ctx.fillStyle = '#fff'; ctx.fillText(String(s[1]), x + 14, 236);
-  });
-  ctx.fillStyle = '#16181a'; ctx.strokeStyle = '#42474e';
-  ctx.beginPath(); ctx.roundRect(268, 274, 640, 88, 8); ctx.fill(); ctx.stroke();
-  ctx.font = '700 13px Inter, sans-serif'; ctx.fillStyle = '#c9d3dd'; ctx.fillText('ИНЖЕНЕРНЫЙ ИНСАЙТ СМЕНЫ', 284, 298);
-  ctx.font = '500 16px Inter, sans-serif'; ctx.fillStyle = '#eaeef3';
-  wrapText(ctx, data.insight || '', 284, 322, 606, 21, false);
-
-  ctx.font = '600 15px Inter, sans-serif'; ctx.fillStyle = '#fff';
-  ctx.fillText(`Вызов другу: ${data.challenge || 'сможешь повторить без подсказок?'}`, 46, 406);
-  ctx.font = '500 13px Inter, sans-serif'; ctx.fillStyle = '#d8dce1';
-  wrapText(ctx, data.role || '', 46, 430, 860, 18, false);
-  ctx.fillStyle = 'rgba(8,10,13,.88)';
-  ctx.beginPath(); ctx.roundRect(38, 468, 462, 28, 6); ctx.fill();
-  ctx.fillStyle = accent; ctx.font = '700 13px "JetBrains Mono", monospace';
-  ctx.fillText('#SignalEngineer  #Радиосвязь  #ТелекомКолледж', 46, 487);
-  return c;
-}
-
-function wrapText(ctx, text, x, y, maxW, lineH, center) {
-  const words = String(text).split(' ');
-  let line = '', yy = y;
-  for (const w of words) {
-    const test = line ? line + ' ' + w : w;
-    if (ctx.measureText(test).width > maxW && line) {
-      ctx.fillText(line, x, yy); line = w; yy += lineH;
-      if (yy > y + lineH * 2) break;
-    } else line = test;
-  }
-  if (line) ctx.fillText(line, x, yy);
-}
-
-function showDebrief(data) {
-  const bars = data.breakdown.map(b => `<div class="score-row"><span>${b.label}</span><div class="bar"><i style="width:${clamp(b.pct, 0, 100)}%"></i></div><span class="pts">+${b.pts}</span></div>`).join('');
-  const html = `
-    <div class="debrief-score">
-      <div class="rank-badge"><div class="rank-grade">${data.grade}</div><div class="rank-pts">${data.points} БАЛЛОВ</div></div>
-      <div><h3 class="debrief-title">${data.headline}</h3><div class="debrief-sub">Ранг: <b style="color:#fff">${data.rankTitle}</b> · ${data.starsText} · время ${data.timeText}</div></div>
-    </div>
-    <div class="score-bars">${bars}</div>
-    ${data.unlockedModes ? '<div class="unlock-banner"><b>Обучение завершено!</b><span>Открыты полноценная карта Южного Приморья и отдельный ретро-режим.</span></div>' : ''}
-    <div class="fact-grid">
-      <div class="fact-card"><span class="tag">ЧТО ТЫ ПОНЯЛ(А) ДЕЙСТВИЕМ</span><h4>${data.learnedTitle}</h4><p>${data.learnedText}</p></div>
-      <div class="fact-card"><span class="tag">КЕМ ЭТО РАБОТА</span><h4>${data.careerTitle}</h4><p>${data.careerText}</p><p style="margin-top:6px;color:#c9d3dd"><b>Старт в колледже:</b> ${data.careerStudy}</p></div>
-    </div>`;
-  const actions = [
-    { label: '▣ Карточка PNG', kind: 'btn-ghost', onClick: () => { makeScorecardPng(data).toBlob(blob => { if (blob) downloadBlob(blob, `signal_engineer_${data.missionId}_card.png`); }, 'image/png'); toast('Карточка результата сохранена — отправь другу!', 'ok'); } },
-    { label: '⧉ Скопировать вызов', kind: 'btn-ghost', onClick: () => copyText(data.shareText).then(ok => { if (ok) toast('Вызов скопирован — отправляй в чат класса', 'ok'); }) },
-    { label: '↺ Ещё раз', kind: 'btn-ghost', onClick: () => { closeModal(); data.onReplay(); } },
-    { label: '▦ Уровни', kind: 'btn-ghost', onClick: () => { closeModal(); data.onMissions(); } },
-    ...(data.unlockedModes && data.onRetro ? [{ label: '☎ Ретро-режим', kind: 'btn-ghost', onClick: () => { closeModal(); data.onRetro(); } }] : []),
-    ...(data.unlockedModes && data.onCity && data.missionId !== 'm3' ? [{ label: '🗺 Южное Приморье', kind: 'btn-ghost', onClick: () => { closeModal(); data.onCity(); } }] : []),
-    ...(data.onNext ? [{ label: data.nextLabel || 'Следующий уровень →', kind: 'btn-accent', onClick: () => { closeModal(); data.onNext(); } }] : []),
-  ];
-  openModal({ title: `Смена закрыта · ${data.missionTitle}`, sub: data.subline || 'Дебрифинг со старшим инженером', html, wide: true, actions });
-}
-
-__exports.toast = toast;
-__exports.isModalOpen = isModalOpen;
-__exports.doesModalPauseGame = doesModalPauseGame;
-__exports.closeModal = closeModal;
-__exports.openModal = openModal;
-__exports.showMissions = showMissions;
-__exports.showHelp = showHelp;
-__exports.showCareer = showCareer;
-__exports.showFact = showFact;
-__exports.showWhy = showWhy;
-__exports.showPitch = showPitch;
-__exports.copyText = copyText;
-__exports.makeScorecardPng = makeScorecardPng;
-__exports.showDebrief = showDebrief;
-return __exports;
-});
-
 // ---- broadcast-ui.js ----
 __cache["broadcast-ui.js"] = (function(){
 const __exports = {};
@@ -5140,6 +5296,7 @@ return __exports;
 // ---- streets.js ----
 __cache["streets.js"] = (function(){
 const __exports = {};
+const { PRIMORYE_GEOMETRY: PRIMORYE_GEOMETRY, polygonsOf: polygonsOf, containsGeometry: containsGeometry } = __load("region-geography.js");
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Optional, user-initiated OSM street download. No third-party request on startup.
 // © OpenStreetMap contributors, ODbL 1.0. Cached separately from game saves.
@@ -5157,12 +5314,43 @@ const STREET_TOWNS = [
   {id:'posyet',name:'Посьет',lon:130.807,lat:42.654,radius:4},
   {id:'khasan',name:'Хасан',lon:130.638,lat:42.431,radius:4},
 ];
+// Bounded one-degree requests: no giant region-wide Overpass query.
+// Include every intersecting cell, including thin coastal strips and islands.
+function intersectsCell(west,south){
+ const east=west+1,north=south+1;
+ const inside=([x,y])=>x>=west&&x<=east&&y>=south&&y<=north;
+ if([[west,south],[east,south],[east,north],[west,north]].some(([x,y])=>containsGeometry(PRIMORYE_GEOMETRY,x,y)))return true;
+ for(const rings of polygonsOf(PRIMORYE_GEOMETRY))for(const ring of rings){
+  if(ring.some(inside))return true;
+  for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+   const [x,y]=ring[j],[bx,by]=ring[i],dx=bx-x,dy=by-y;
+   let lo=0,hi=1,hit=true;
+   for(const [p,q] of [[-dx,x-west],[dx,east-x],[-dy,y-south],[dy,north-y]]){
+    if(p===0){if(q<0){hit=false;break;}continue;}
+    const t=q/p;if(p<0)lo=Math.max(lo,t);else hi=Math.min(hi,t);
+    if(lo>hi){hit=false;break;}
+   }
+   if(hit)return true;
+  }
+ }
+ return false;
+}
+const REGION_ROAD_TILES=[];
+for(let south=42;south<49;south++)for(let west=130;west<140;west++)if(intersectsCell(west,south)){
+ REGION_ROAD_TILES.push({id:`region-roads-${south}-${west}`,name:`Участок ${west}–${west+1}° в. д., ${south}–${south+1}° с. ш.`,bounds:{west,south,east:west+1,north:south+1},scope:'region'});
+}
+const targets=()=>[...STREET_TOWNS,...REGION_ROAD_TILES];
+function targetBounds(target){
+ if(target.bounds)return target.bounds;
+ const dx=target.radius/81.3,dy=target.radius/111.1;
+ return {west:target.lon-dx,east:target.lon+dx,south:target.lat-dy,north:target.lat+dy};
+}
 const STREET_ENDPOINTS = ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'];
 const VERSION=1, DB='efir_osm_streets_v1';
 function streetQuery(town) {
-  const dx=town.radius/81.3,dy=town.radius/111.1;
-  const box=[town.lat-dy,town.lon-dx,town.lat+dy,town.lon+dx].map(v=>v.toFixed(6)).join(',');
-  return `[out:json][timeout:45];way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service)(_link)?$"](${box});out geom;`;
+  const b=targetBounds(town),box=[b.south,b.west,b.north,b.east].map(v=>v.toFixed(6)).join(',');
+  const tracks=town.scope==='region'?'|track|road':'';
+  return `[out:json][timeout:45];way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service${tracks})(_link)?$"](${box});out geom;`;
 }
 // Overpass/proxies may return HTML/XML even with HTTP 200. Never show raw server pages.
 async function parseStreetResponse(response){
@@ -5171,23 +5359,60 @@ async function parseStreetResponse(response){
  if(!text.startsWith('{'))throw new Error('Сервер OSM вернул не JSON (возможны перегрузка или блокировка). Попробуйте позже или через другую сеть.');
  try{return JSON.parse(text);}catch{throw new Error('Ответ OSM повреждён или обрезан. Повторите загрузку позже.');}
 }
+// Overpass returns complete ways even when only one segment intersects a bbox.
+// Clip those segments, rather than dropping a long intercity road at a tile edge.
+function clipRoad(points,b){
+ const lines=[];let line=null;
+ for(let i=1;i<points.length;i++){
+  const [x,y]=points[i-1],[bx,by]=points[i],dx=bx-x,dy=by-y;
+  let lo=0,hi=1,hit=true;
+  for(const [p,q] of [[-dx,x-b.west],[dx,b.east-x],[-dy,y-b.south],[dy,b.north-y]]){
+   if(p===0){if(q<0){hit=false;break;}continue;}
+   const t=q/p;if(p<0)lo=Math.max(lo,t);else hi=Math.min(hi,t);
+   if(lo>hi){hit=false;break;}
+  }
+  if(!hit){line=null;continue;}
+  const at=t=>[Math.round((x+dx*t)*1e5)/1e5,Math.round((y+dy*t)*1e5)/1e5],a=at(lo),z=at(hi);
+  if(a[0]===z[0]&&a[1]===z[1])continue;
+  if(line&&line.at(-1)[0]===a[0]&&line.at(-1)[1]===a[1])line.push(z);
+  else{line=[a,z];lines.push(line);}
+ }
+ return lines;
+}
 // Keep only finite, in-window WGS84 polylines; never render API HTML or tags.
-function normalizeStreets(data,town) {
+function normalizeStreetData(data,town) {
   if (!Array.isArray(data?.elements)) throw new Error('OSM вернул данные неизвестного формата');
   if (data.remark) throw new Error('Сервер OSM не завершил запрос. Попробуйте позже.');
-  const lines=[],seen=new Set();
+  const lines=[],wayIds=[],majorLines=[],seen=new Set(),bounds=targetBounds(town);
   let vertices=0;
   for (const way of data.elements) {
-    if (way.type!=='way' || !Array.isArray(way.geometry) || way.geometry.length<2 || way.geometry.length>10000 || seen.has(way.id)) continue;
-    const valid=way.geometry.every(p=>Number.isFinite(p.lon)&&Number.isFinite(p.lat)&&Math.abs(p.lon-town.lon)<town.radius/81.3+.2&&Math.abs(p.lat-town.lat)<town.radius/111.1+.2);
+    if (way.type!=='way' || !Array.isArray(way.geometry) || way.geometry.length<2 || way.geometry.length>10000 || !Number.isSafeInteger(way.id) || seen.has(way.id)) continue;
+    const valid=way.geometry.every(p=>p&&Number.isFinite(p.lon)&&Number.isFinite(p.lat)&&(town.scope==='region'?Math.abs(p.lon)<=180&&Math.abs(p.lat)<=90:p.lon>=bounds.west-.2&&p.lon<=bounds.east+.2&&p.lat>=bounds.south-.2&&p.lat<=bounds.north+.2));
     if (!valid) continue;
     vertices+=way.geometry.length;
     if(vertices>500000) throw new Error('Слишком большой ответ OSM');
     seen.add(way.id);
-    lines.push(way.geometry.map(p=>[Math.round(p.lon*1e5)/1e5,Math.round(p.lat*1e5)/1e5]));
+    const line=way.geometry.map(p=>[Math.round(p.lon*1e5)/1e5,Math.round(p.lat*1e5)/1e5]);
+    for(const part of town.scope==='region'?clipRoad(line,bounds):[line]){
+     lines.push(part);wayIds.push(way.id);
+     if(/^(motorway|trunk|primary|secondary|tertiary)(_link)?$/.test(way.tags?.highway))majorLines.push(part);
+    }
   }
-  if (!lines.length) throw new Error('Улицы не получены — повторите загрузку позже');
-  return lines;
+  if (!lines.length && town.scope!=='region') throw new Error('Улицы не получены — повторите загрузку позже');
+  return {lines,wayIds,majorLines};
+}
+function normalizeStreets(data,town){return normalizeStreetData(data,town).lines;}
+function mergeStreetRecords(records){
+ const collected=new Map(),streets=[],majorRoads=[];
+ for(const record of records){
+  const major=new Set((record.majorLines||[]).map(line=>JSON.stringify(line)));
+  for(const line of record.lines){
+   const key=JSON.stringify(line),previous=collected.get(key);
+   collected.set(key,{line,major:!!previous?.major||major.has(key)});
+  }
+ }
+ for(const road of collected.values())(road.major?majorRoads:streets).push(road.line);
+ return {streets,majorRoads};
 }
 function openCache() {
   return new Promise((resolve,reject)=>{
@@ -5211,9 +5436,13 @@ async function cacheAction(mode,action) {
 }
 async function readStreetCache() {
   const records=await cacheAction('readonly',store=>store.getAll());
-  const validPoint = p => Array.isArray(p) && p.length === 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]) && p[0] >= 130 && p[0] <= 134 && p[1] >= 42 && p[1] <= 45;
-  const validLine = line => Array.isArray(line) && line.length >= 2 && line.length <= 10000 && line.every(validPoint);
-  return records.filter(r => r && r.version === VERSION && STREET_TOWNS.some(t => t.id === r.id) && Array.isArray(r.lines) && r.lines.length <= 100000 && r.lines.every(validLine));
+  return records.filter(r=>{
+   const target=targets().find(t=>t.id===r?.id);if(!target||r.version!==VERSION)return false;
+   const b=targetBounds(target);
+   const validPoint=p=>Array.isArray(p)&&p.length===2&&Number.isFinite(p[0])&&Number.isFinite(p[1])&&p[0]>=b.west-.2&&p[0]<=b.east+.2&&p[1]>=b.south-.2&&p[1]<=b.north+.2;
+   const validLine=line=>Array.isArray(line)&&line.length>=2&&line.length<=10000&&line.every(validPoint);
+   return Array.isArray(r.lines)&&r.lines.length<=100000&&r.lines.every(validLine)&&(!r.majorLines||(Array.isArray(r.majorLines)&&r.majorLines.length<=100000&&r.majorLines.every(validLine)))&&(!r.wayIds||(Array.isArray(r.wayIds)&&r.wayIds.length===r.lines.length&&r.wayIds.every(Number.isSafeInteger)));
+  });
 }
 async function downloadTownStreets(town,signal) {
   let last;
@@ -5224,8 +5453,8 @@ async function downloadTownStreets(town,signal) {
     const timeout=setTimeout(()=>timer.abort(),60000);
     try {
       const response=await fetch(endpoint,{method:'POST',body:new URLSearchParams({data:streetQuery(town)}),signal:timer.signal,credentials:'omit',referrerPolicy:'no-referrer'});
-      const lines=normalizeStreets(await parseStreetResponse(response),town);
-      const record={id:town.id,version:VERSION,capturedAt:new Date().toISOString(),lines};
+      const geometry=normalizeStreetData(await parseStreetResponse(response),town);
+      const record={id:town.id,version:VERSION,scope:town.scope||'town',capturedAt:new Date().toISOString(),...geometry};
       // Do not claim offline availability until the transaction has committed.
       await cacheAction('readwrite',store=>store.put(record));
       return record;
@@ -5240,10 +5469,13 @@ async function downloadTownStreets(town,signal) {
 }
 
 __exports.STREET_TOWNS = STREET_TOWNS;
+__exports.REGION_ROAD_TILES = REGION_ROAD_TILES;
 __exports.STREET_ENDPOINTS = STREET_ENDPOINTS;
 __exports.streetQuery = streetQuery;
 __exports.parseStreetResponse = parseStreetResponse;
+__exports.normalizeStreetData = normalizeStreetData;
 __exports.normalizeStreets = normalizeStreets;
+__exports.mergeStreetRecords = mergeStreetRecords;
 __exports.readStreetCache = readStreetCache;
 __exports.downloadTownStreets = downloadTownStreets;
 return __exports;
@@ -5695,7 +5927,7 @@ class MapView {
     this.cityLandPath = pathFor(polygonsOf(PRIMORYE_GEOMETRY).flat(), true);
     this.contextPaths=REGION_CONTEXT.filter(r=>r.id!=='Primorsky Krai').map(r=>({...r,path:pathFor(polygonsOf(r.geometry).flat(),true)}));
     this.cityRoadPath = pathFor([...CITY_ROADS, ...(this.extraStreets || [])]);
-    this.regionRoadPath = pathFor(REGION_ROADS);
+    this.regionRoadPath = pathFor([...REGION_ROADS,...(this.extraRegionRoads||[])]);
   }
 
   drawCity(ctx, w, h, state) {
@@ -9295,6 +9527,8 @@ return __exports;
 // ---- game.js ----
 __cache["game.js"] = (function(){
 const __exports = {};
+const { openStationWorkshop: openStationWorkshop } = __load("station-workshop.js");
+const { needsStationTemplate: needsStationTemplate, stationTemplateReady: stationTemplateReady, templateDraft: templateDraft, applyStationTemplate: applyStationTemplate } = __load("station-template.js");
 const { appendFiberPoint: appendFiberPoint, finishFiberDraft: finishFiberDraft, undoFiberPoint: undoFiberPoint, fiberDraftTarget: fiberDraftTarget, beginTrainingFiber: beginTrainingFiber, trainingFiberDone: trainingFiberDone, beginFiberRoute: beginFiberRoute, fiberNodes: fiberNodes } = __load("fiber-editor.js");
 const { isPrimorye: isPrimorye, CONTEXT_BOUNDS: CONTEXT_BOUNDS, FORBIDDEN_BUILD_CURSOR: FORBIDDEN_BUILD_CURSOR } = __load("region-geography.js");
 const { FREE_PLAY_FORMATS: FREE_PLAY_FORMATS, FREE_PLAY_STATION_LIMIT: FREE_PLAY_STATION_LIMIT } = __load("free-play.js");
@@ -9322,7 +9556,7 @@ const { weatherAt: weatherAt, weatherText: weatherText, WEATHER_NAMES: WEATHER_N
 // Main game controller: three guided shifts + sandbox, minimal controls outside, real RF inside.
 const { createClock: createClock, advanceClock: advanceClock, formatClock: formatClock, clockKey: clockKey, CLOCK_SPEED_TEXT: CLOCK_SPEED_TEXT } = __load("clock.js");
 const { RETRO_STAGES: RETRO_STAGES, retroGoalDone: retroGoalDone, migrateRetro450: migrateRetro450 } = __load("retro.js");
-const { STREET_TOWNS: STREET_TOWNS, readStreetCache: readStreetCache, downloadTownStreets: downloadTownStreets } = __load("streets.js");
+const { STREET_TOWNS: STREET_TOWNS, REGION_ROAD_TILES: REGION_ROAD_TILES, mergeStreetRecords: mergeStreetRecords, readStreetCache: readStreetCache, downloadTownStreets: downloadTownStreets } = __load("streets.js");
 const { routeStats: routeStats, loadTelephoneRoutes: loadTelephoneRoutes, validRoutePoint: validRoutePoint } = __load("telephone.js");
 const { RETRO_FORMAT_IDS: RETRO_FORMAT_IDS, retroFormats: retroFormats, MISSIONS: MISSIONS, BUILD_STEPS: BUILD_STEPS, CABLE_STEPS: CABLE_STEPS, KNOWLEDGE: KNOWLEDGE, BUILD_CATEGORY_GROUPS: BUILD_CATEGORY_GROUPS, SANDBOX_MAX_STATIONS: SANDBOX_MAX_STATIONS, SANDBOX_SAVE_KEY: SANDBOX_SAVE_KEY, SANDBOX_PRESETS: SANDBOX_PRESETS, REPEATER_BANDS: REPEATER_BANDS, repeaterBandById: repeaterBandById, formatById: formatById, formatFor: formatFor, isDampsUnlocked: isDampsUnlocked, shiftsCompleted: shiftsCompleted, bandLabelAt: bandLabelAt, SDR_BANDS: SDR_BANDS, sdrBandAt: sdrBandAt, sdrBandById: sdrBandById } = __load("data.js");
 const { TerrainModel: TerrainModel, WORLD: WORLD, PADS: PADS, CORE: CORE, CLUSTERS: CLUSTERS } = __load("terrain.js");
@@ -9551,6 +9785,8 @@ class Game {
     }
     if (retro && Array.isArray(saved?.telephoneLines)) this.state.telephoneLines = saved.telephoneLines.filter(id => REGION_PHONE_ENDPOINTS.slice(1).some(c => c.id === id));
     if (retro) this.state.telephoneRoutes = loadTelephoneRoutes(saved?.telephoneRoutes, this.state.telephoneLines);
+    if(stationTemplateReady(saved?.stationTemplate))this.state.stationTemplate=saved.stationTemplate;
+    if(saved?.stationTemplateDraft)this.state.stationTemplateDraft=templateDraft(saved.stationTemplateDraft);
     if(saved?.thermal)this.state.thermal=saved.thermal;
     if(saved?.weatherDamage)this.state.weatherDamage=saved.weatherDamage;
     if(saved?.infrastructure && typeof saved.infrastructure==='object')this.state.infrastructure=saved.infrastructure;
@@ -9580,10 +9816,10 @@ class Game {
 
   _saveCityStations() {
     if (!this.state?.city || this.state.fullSandbox) return;
-    const stations = this.state.stations.map(s => ({ id:s.id,cellularHostId:s.cellularHostId,siteHostId:s.siteHostId,powerLineType:s.powerLineType,cooling:s.cooling,rds:s.rds,tvAudioSystem:s.tvAudioSystem,hfElevationDeg:s.hfElevationDeg,x: s.x, y: s.y, formatId: s.formatId, mastH: s.mastH, azimuth: s.azimuth, modulation:s.modulation||'auto',freqMHz:s.freqMHz,powerDbm:s.powerDbm,name:s.name,tilt:s.tilt,antennaPattern:s.antennaPattern }));
-    if(this.state.broadcast)storage.set('efir_broadcast_v1',{stations,thermal:this.state.thermal,weatherDamage:this.state.weatherDamage,infrastructure:this.state.infrastructure});
-    else if (this.state.retro) storage.set('efir_retro_region_v1', { thermal:this.state.thermal,weatherDamage:this.state.weatherDamage,infrastructure:this.state.infrastructure, stations, retroStage: this.state.retroStage, retroComplete: this.state.retroComplete, telephoneLines: this.state.telephoneLines, telephoneRoutes: this.state.telephoneRoutes });
-    else storage.set('efir_city_v1', { campaignVersion: 2, thermal:this.state.thermal,weatherDamage:this.state.weatherDamage,infrastructure:this.state.infrastructure, stations, stage: this.state.regionStage, complete: !!this.state.regionComplete, legacyCredit: this.state.regionLegacyCredit || 0 });
+    const stations = this.state.stations.map(s => ({ equipmentTemplate:s.equipmentTemplate,id:s.id,cellularHostId:s.cellularHostId,siteHostId:s.siteHostId,powerLineType:s.powerLineType,cooling:s.cooling,rds:s.rds,tvAudioSystem:s.tvAudioSystem,hfElevationDeg:s.hfElevationDeg,x: s.x, y: s.y, formatId: s.formatId, mastH: s.mastH, azimuth: s.azimuth, modulation:s.modulation||'auto',freqMHz:s.freqMHz,powerDbm:s.powerDbm,name:s.name,tilt:s.tilt,antennaPattern:s.antennaPattern }));
+    if(this.state.broadcast)storage.set('efir_broadcast_v1',{stationTemplate:this.state.stationTemplate,stationTemplateDraft:this.state.stationTemplateDraft,stations,thermal:this.state.thermal,weatherDamage:this.state.weatherDamage,infrastructure:this.state.infrastructure});
+    else if (this.state.retro) storage.set('efir_retro_region_v1', { stationTemplate:this.state.stationTemplate,stationTemplateDraft:this.state.stationTemplateDraft,thermal:this.state.thermal,weatherDamage:this.state.weatherDamage,infrastructure:this.state.infrastructure, stations, retroStage: this.state.retroStage, retroComplete: this.state.retroComplete, telephoneLines: this.state.telephoneLines, telephoneRoutes: this.state.telephoneRoutes });
+    else storage.set('efir_city_v1', { campaignVersion: 2, stationTemplate:this.state.stationTemplate,stationTemplateDraft:this.state.stationTemplateDraft,thermal:this.state.thermal,weatherDamage:this.state.weatherDamage,infrastructure:this.state.infrastructure, stations, stage: this.state.regionStage, complete: !!this.state.regionComplete, legacyCredit: this.state.regionLegacyCredit || 0 });
   }
 
   setMapTool(tool) {
@@ -10844,12 +11080,16 @@ class Game {
         <small>До 30 линий. Промежуточные точки задают трассу, а не реальные колодцы или разрешения на строительство.</small></div>` : ''}
       <button class="btn btn-block" data-infrastructure>☎ Терминалы / транспорт · РРЛ / оптика</button>
       <div class="cat-note">Весь Приморский край: реальные высоты NASA SRTM с шагом около 100–155 м; юг — сетка 125 м. Покрытие рассчитано по ячейкам суши 250 м с учётом рельефа, секторов и помех. Здания и питание условные. Транспорт можно настроить отдельно; проверка обязательного подключения включается в редакторе. Сеть учебная.</div>
-      <div class="info-box"><b>Улицы городов · OpenStreetMap</b><br>
-        Уссурийск, Находка, Артём, Большой Камень, Фокино, Славянка и посёлки.
-        <p>Сохранено: ${(this.streetRecords || []).length}/${STREET_TOWNS.length} населённых пунктов.</p>
-        <button class="btn btn-small" data-streets-download ${(this.streetRecords || []).length === STREET_TOWNS.length && !this.streetAbort ? 'disabled' : ''}>${this.streetAbort ? 'Отменить загрузку' : 'Загрузить улицы OSM'}</button>
-        <p class="dim">Первой загрузке нужен интернет. Запрос отправит публичные границы городов сервису Overpass. Дальше улицы работают офлайн, пока браузер хранит данные сайта. Показываются при приближении карты.</p>
-        <small role="status">${escapeHtml(this.streetStatus || '')}</small></div>
+      <div class="info-box"><b>Дороги и улицы · OpenStreetMap</b>
+        <p>Весь Приморский край: межгородские трассы, дороги городов, посёлков, северных районов и лесные проезды, отмеченные в OSM.</p>
+        <p>Регион: ${(this.streetRecords||[]).filter(r=>REGION_ROAD_TILES.some(t=>t.id===r.id)).length}/${REGION_ROAD_TILES.length} участков сохранено.</p>
+        <button class="btn btn-small btn-block" data-region-roads-download ${this.streetAbort&&this.streetDownloadScope!=='region'?'disabled':(this.streetRecords||[]).filter(r=>REGION_ROAD_TILES.some(t=>t.id===r.id)).length===REGION_ROAD_TILES.length&&!this.streetAbort?'disabled':''}>${this.streetAbort&&this.streetDownloadScope==='region'?'Отменить загрузку дорог':'Загрузить дороги всего края'}</button>
+        <details><summary>Улицы отдельных городов · быстрая загрузка</summary>
+        <p>Уссурийск, Находка, Артём, Большой Камень, Фокино, Славянка и посёлки.</p>
+        <p>Города: ${(this.streetRecords||[]).filter(r=>STREET_TOWNS.some(t=>t.id===r.id)).length}/${STREET_TOWNS.length} сохранено.</p>
+        <button class="btn btn-small" data-streets-download ${this.streetAbort&&this.streetDownloadScope!=='town'?'disabled':(this.streetRecords||[]).filter(r=>STREET_TOWNS.some(t=>t.id===r.id)).length===STREET_TOWNS.length&&!this.streetAbort?'disabled':''}>${this.streetAbort&&this.streetDownloadScope==='town'?'Отменить загрузку':'Загрузить улицы городов'}</button></details>
+        <p class="dim">Нужен интернет. Публичные границы участков отправляются сервису Overpass. Весь край загружается последовательно, по ${REGION_ROAD_TILES.length} участкам; это может занять длительное время. Каждый полученный участок сохраняется отдельно. Можно отменить и продолжить с недостающих участков. Дороги работают офлайн, пока браузер хранит данные сайта. Трассы видны на обзоре, местные улицы — при приближении.</p>
+        <small role="status" aria-live="polite">${escapeHtml(this.streetStatus || '')}</small></div>
       <div class="cat-group-head">Ориентировочная смета, USD</div><table class="kv-table">${categories.map(([key, label]) => `<tr><td>${label}</td><td class="mono">${dollars(cost[key])}</td></tr>`).join('')}<tr><td><b>Итого</b></td><td><b>${dollars(cityCostTotal(current))}</b></td></tr></table>
       <div class="cat-note">Оценка разовых затрат для новой макростанции, не коммерческое предложение и не цена Владивостока. Земля, лицензии, аренда, налоги и эксплуатация не включены. Цена зависит от проекта и страны. <a href="https://dgtlinfra.com/how-much-does-it-cost-to-build-a-cell-tower/" target="_blank" rel="noopener noreferrer">Источник: стоимость опоры</a> · <a href="https://www.alibaba.com/product-insights/cell-tower-price.html" target="_blank" rel="noopener noreferrer">оборудование и подключение</a>.</div>
       ${st.retro ? '<div class="cat-note">Смета носит условный характер и не отражает исторические цены ретро-оборудования.</div>' : ''}
@@ -10886,7 +11126,8 @@ class Game {
       this.say(st.retroComplete ? 'Все ретро-этапы пройдены.' : RETRO_STAGES[st.retroStage].goal);
     };
     const streetsButton = body.querySelector('[data-streets-download]');
-    if (streetsButton) streetsButton.onclick = () => this.downloadRegionalStreets();
+    if (streetsButton) streetsButton.onclick = () => this.downloadRegionalStreets('town');
+    body.querySelector('[data-region-roads-download]').onclick=()=>this.downloadRegionalStreets('region');
     const phoneAction = (attr, fn) => { const el = body.querySelector(`[${attr}]`); if (el) el.onclick = () => { fn(); this.renderTask(); this.renderTools(); }; };
     phoneAction('data-phone-start', () => { if (st.telephoneRoutes.length >= 30) return toast('Лимит: 30 линий', 'warn'); st.phoneDraft = []; this.setMapTool('phone'); });
     phoneAction('data-phone-undo', () => st.phoneDraft.pop());
@@ -10902,14 +11143,15 @@ class Game {
     body.querySelectorAll('[data-city-select]').forEach(b => b.onclick = () => { st.selectedBsId = b.dataset.citySelect; this.renderTools(); });
     body.querySelector('[data-city-modulation]')?.addEventListener('change',e=>{if(selected){selected.modulation=e.target.value;this.recompute();}});
     body.querySelectorAll('[data-city-format]').forEach(b => b.onclick = () => { const f = formatById(b.dataset.cityFormat); if(selected){const root=selected.cellularHostId||selected.id;if(st.stations.some(s=>s.id!==selected.id&&(s.id===root||s.cellularHostId===root)&&s.formatId===f.id))return toast('Этот стандарт уже есть на площадке','warn');} if(selected&&(selected.cellularHostId||st.stations.some(s=>s.cellularHostId===selected.id))&&!isCellularFormat(f.id))return toast('На общей сотовой площадке допустимы только сотовые стандарты','warn'); if (!(st.fullSandbox ? FREE_PLAY_FORMATS : st.retro ? retroFormats(st.retroStage) : regionFormats(st.regionStage)).includes(f.id)) return; st.nextFormatId = f.id; if (selected) { const extra = cityCostTotal({ ...selected, formatId: f.id }) - cityCostTotal(selected); if (!st.fullSandbox && !st.retro && extra > regionFunding(st.regionStage, st.regionLegacyCredit) - this.spent()) { toast('Недостаточно средств для смены стандарта', 'warn'); return; } if (f.omni) selected.mastH = 6; else if (formatFor(selected).omni) selected.mastH = 30; selected.powerDbm = f.txDbm ?? 46; selected.formatId = f.id; selected.freqMHz = f.freqMHz; } const band = SDR_BANDS.find(band => band.fmtId === f.id); if (band) this.selectSdrBand(band.id, { silent: true }); this.recompute(); });
-    body.querySelectorAll('[data-city-height]').forEach(b => b.onclick = () => { const height = Number(b.dataset.cityHeight); if (selected?.cellularHostId)return toast('Высота меняется у основной БС площадки','warn'); if (selected) { const extra = cityCostTotal({ ...selected, mastH: height }) - cityCostTotal(selected); if (!st.fullSandbox && !st.retro && extra > regionFunding(st.regionStage, st.regionLegacyCredit) - this.spent()) { toast('Недостаточно средств для опоры', 'warn'); return; } selected.mastH = height; } else st.cityNextHeight = height; this.recompute(); });
+    body.querySelectorAll('[data-city-height]').forEach(b => b.onclick = () => { const height = Number(b.dataset.cityHeight); if(!selected&&isCellularFormat(st.nextFormatId)){st.stationTemplateDraft=templateDraft(st.stationTemplateDraft||st.stationTemplate);st.stationTemplateDraft.equipment.mastH=height;openStationWorkshop(this);return;} if (selected?.cellularHostId)return toast('Высота меняется у основной БС площадки','warn'); if (selected) { const extra = cityCostTotal({ ...selected, mastH: height }) - cityCostTotal(selected); if (!st.fullSandbox && !st.retro && extra > regionFunding(st.regionStage, st.regionLegacyCredit) - this.spent()) { toast('Недостаточно средств для опоры', 'warn'); return; } selected.mastH = height; } else st.cityNextHeight = height; this.recompute(); });
     body.querySelector('[data-cellular-attach]')?.addEventListener('click',()=>{
       const id=body.querySelector('[data-cellular-guest]').value;
       const allowed=st.fullSandbox?FREE_PLAY_FORMATS:st.retro?retroFormats(st.retroStage):regionFormats(st.regionStage);
       if(!selected||selected.cellularHostId||!isCellularFormat(selected.formatId)||!allowed.includes(id)||!isCellularFormat(id))return;
       if(st.stations.length>=st.maxStations)return toast('Достигнут лимит станций','warn');
       if(st.stations.some(s=>(s.id===selected.id||s.cellularHostId===selected.id)&&s.formatId===id))return toast('Этот стандарт уже установлен на площадке','warn');
-      const guest=this.makeStation(selected.x,selected.y,{formatId:id,mastH:selected.mastH});guest.cellularHostId=selected.id;guest.name=`${selected.name} · ${formatById(id).short}`;
+      if(needsStationTemplate(st,id)){openStationWorkshop(this);return;}
+      const guest=applyStationTemplate(this.makeStation(selected.x,selected.y,{formatId:id,mastH:selected.mastH}),st.stationTemplate,{sharedMast:true});guest.cellularHostId=selected.id;guest.name=`${selected.name} · ${formatById(id).short}`;
       if(!st.fullSandbox&&!st.retro&&cityCostTotal(guest)>regionFunding(st.regionStage,st.regionLegacyCredit)-this.spent())return toast('Недостаточно средств для радиооборудования и монтажа','warn');
       st.stations.push(guest);st.selectedBsId=guest.id;this.recompute();
     });
@@ -10918,21 +11160,23 @@ class Game {
   }
 
   _refreshStreetPaths() {
-    this.mapView.extraStreets = this.streetRecords.flatMap(r => r.lines);
+    const roads=mergeStreetRecords(this.streetRecords);
+    this.mapView.extraStreets=roads.streets;this.mapView.extraRegionRoads=roads.majorRoads;
     this.mapView._buildCityPaths();
     this.mapView.cityBaseKey = '';
     if (this.state?.city) this.renderTools();
   }
 
-  async downloadRegionalStreets() {
+  async downloadRegionalStreets(scope='town') {
     if (this.streetAbort) { this.streetAbort.abort(); return; }
-    const controller = new AbortController(); this.streetAbort = controller;
+    const controller = new AbortController(); this.streetAbort = controller;this.streetDownloadScope=scope;
+    const targets=scope==='region'?REGION_ROAD_TILES:STREET_TOWNS;
     try {
       await this.streetCacheReady;
-      for (const town of STREET_TOWNS) {
+      for (const town of targets) {
         if (controller.signal.aborted) break;
         if (this.streetRecords.some(r => r.id === town.id)) continue;
-        this.streetStatus = `Загрузка: ${town.name}…`; if (this.state?.city) this.renderTools();
+        this.streetStatus = `Загрузка ${scope==='region'?'дорог края':'улиц'} (${targets.filter(t=>this.streetRecords.some(r=>r.id===t.id)).length}/${targets.length}): ${town.name}…`; if (this.state?.city) this.renderTools();
         try {
           const record = await downloadTownStreets(town, controller.signal);
           this.streetRecords.push(record); this._refreshStreetPaths();
@@ -10942,8 +11186,8 @@ class Game {
           return;
         }
       }
-      this.streetStatus = controller.signal.aborted ? 'Загрузка отменена. Полученные улицы сохранены.' : 'Улицы загружены и доступны офлайн.';
-    } finally { this.streetAbort = null; if (this.state?.city) this.renderTools(); }
+      this.streetStatus = controller.signal.aborted ? 'Загрузка отменена. Полученные участки сохранены; следующая загрузка продолжится с недостающих.' : `${scope==='region'?'Дороги всего края':'Улицы городов'} загружены и доступны офлайн.`;
+    } finally { this.streetAbort = null;this.streetDownloadScope=null; if (this.state?.city) this.renderTools(); }
   }
 
   startMapFiber(fromId,toId,deployment='overhead'){
@@ -11031,7 +11275,9 @@ class Game {
     if (st.stations.length >= st.maxStations) { toast(`Лимит модели: ${st.maxStations} станций`, 'warn'); return; }
     if (st.stations.some(s => Math.hypot(s.x - x, s.y - y) < 0.1)) { toast('Станции расположены слишком близко: минимум 100 м', 'warn'); return; }
     if (!(st.fullSandbox?FREE_PLAY_FORMATS:st.broadcast?BROADCAST_IDS:st.retro ? retroFormats(st.retroStage) : regionFormats(st.regionStage)).includes(st.nextFormatId)) { toast(st.retro ? 'Формат недоступен на текущем ретро-этапе' : 'Формат недоступен на текущем этапе регионального режима', 'warn'); return; }
+    if(needsStationTemplate(st,st.nextFormatId)){openStationWorkshop(this);return;}
     const bs = this.makeStation(x, y, { formatId: st.nextFormatId, mastH: st.cityNextHeight || formatById(st.nextFormatId).defaultMast || 30, siteName: 'Городская площадка' });
+    applyStationTemplate(bs,st.stationTemplate);
     if (!st.fullSandbox && !st.broadcast && !st.retro && cityCostTotal(bs) > regionFunding(st.regionStage, st.regionLegacyCredit) - this.spent()) { toast('Недостаточно средств для станции', 'warn'); return; }
     if(st.broadcast||formatFor(bs).broadcast){if(formatFor(bs).service==='tv')bs.freqMHz=(TV_BANDS.find(b=>b.id===st.broadcastTvBand)||TV_BANDS[2]).frequency;bs.name=`Передатчик ${st.stations.length+1}`;bs.mastH=60;bs.tilt=0;bs.antennaPattern='omni';this._tuneBroadcast(bs);}
     st.stations.push(bs); st.selectedBsId = bs.id; st.measurePoint = null;
@@ -11382,6 +11628,7 @@ class Game {
       if(st.mapBand && st.mapBand!=='all' && !bandOptions.includes(Number(st.mapBand)))bandOptions.push(Number(st.mapBand));
       box.innerHTML = `
         ${st.city?`<button class="tool-btn" data-infrastructure>${st.broadcast?'📡 РРЛ / MMDS · ТВ и радио':'☎ Терминалы / транспорт'}${st.infraDraft?' · Завершить оптику':''}</button><div class="tool-group band-filter"><label>Диапазон <select data-map-band aria-label="Диапазон карты"><option value="all">Все диапазоны</option>${bandOptions.map(f=>`<option value="${f}" ${String(st.mapBand)===String(f)?'selected':''}>${f} МГц · ${st.stations.filter(s=>formatFor(s).freqMHz===f).length} БС</option>`).join('')}</select></label><span data-band-summary>${(st.mapEval||st.evalRes)?.coveredKm2?.toFixed(2)||'0'} км² · ${(st.mapEval||st.evalRes)?.covPct||0}% суши</span>${st.broadcast?'<span class="broadcast-legend" title="Зелёный — уверенно; жёлтый — небольшой запас; оранжевый — ниже порога; синий — слабый сигнал, приём не гарантирован. Внешняя зона приближённая, сетка 2 км.">🟢 Уверенно · 🟡 На границе · 🟠 Ниже порога · 🔵 Слабо</span>':''}</div>`:''}
+        ${st.allowPlace&&isCellularFormat(st.nextFormatId)?`<button class="tool-btn ${stationTemplateReady(st.stationTemplate)?'':'accent'}" data-station-workshop>${stationTemplateReady(st.stationTemplate)?'✓ Шаблон БС':'⚒ Собрать шаблон БС'}</button>`:''}
         ${st.missionId!=='m1'?`<button class="tool-btn ${st.fiberPicker||st.infraDraft?'active accent':''}" data-map-fiber ${st.infraDraft?'disabled':''}>⌁ Оптика</button>`:''}
         ${st.fiberPicker&&!st.infraDraft?`<form class="fiber-route-picker" data-fiber-picker aria-label="Новая оптическая линия">
           <b>1 · Выберите узлы</b>
@@ -11413,6 +11660,7 @@ class Game {
           <button class="tool-btn wx-btn ${wx === 'rain' ? 'active' : ''}" data-wx="rain" title="Дождь · мокрая листва" aria-label="Дождь"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 9.5h8a2.5 2.5 0 0 0 0-5A3.5 3.5 0 0 0 5.3 5 2.3 2.3 0 0 0 4 9.5Z"/><path d="M5 11.5 4.3 13M8.5 11.5l-.7 1.5M12 11.5l-.7 1.5"/></svg></button>
           <button class="tool-btn wx-btn ${wx === 'wetsnow' ? 'active' : ''}" data-wx="wetsnow" title="Мокрый снег · сильнее на 5G" aria-label="Мокрый снег"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 9h8a2.5 2.5 0 0 0 0-5A3.5 3.5 0 0 0 5.3 4.5 2.3 2.3 0 0 0 4 9Z"/><path d="M5 11v2M8 11v2M11 11v2M4.4 12h1.2M7.4 12h1.2M10.4 12h1.2"/></svg></button>
         </div>` : ''}`;
+      box.querySelector('[data-station-workshop]')?.addEventListener('click',()=>openStationWorkshop(this));
       box.querySelector('[data-map-fiber]')?.addEventListener('click',()=>{st.fiberPicker=!st.fiberPicker;this.renderToolbar();if(st.fiberPicker)this.say('Оптика: выберите начальный и конечный узлы прямо над картой, затем нажмите «Начать трассу».');});
       box.querySelector('[data-map-fiber-close]')?.addEventListener('click',()=>{st.fiberPicker=false;this.renderToolbar();});
       box.querySelector('[data-fiber-picker]')?.addEventListener('submit',e=>{e.preventDefault();this.startMapFiber(box.querySelector('[data-map-fiber-from]').value,box.querySelector('[data-map-fiber-to]').value,box.querySelector('[data-map-fiber-deployment]').value);});
@@ -11549,8 +11797,10 @@ class Game {
     if (st.stations.some(s => Math.hypot(s.x - x, s.y - y) < 0.35)) { toast('Слишком близко к уже стоящей вышке — отойди хотя бы на 350 м', 'warn'); return; }
     const b = this.terrain.buildingAt(x, y);
     if (b && b.mat !== 'house') { toast(`Точка занята объектом «${b.name}» — поставь на площадку рядом`, 'warn'); return; }
+    if(needsStationTemplate(st,st.nextFormatId||'lte1800')){openStationWorkshop(this);return;}
     const baseCost = pad ? pad.cost : 34;
     const bs = this.makeStation(x, y, { padId: pad ? pad.id : null, baseCost, siteName: pad ? pad.name : 'Полевая площадка', formatId: st.nextFormatId || 'lte1800' });
+    applyStationTemplate(bs,st.stationTemplate);
     st.stations.push(bs);
     if (st.missionId === 'sandbox') { st.sandbox.preset = 'custom'; this._markSandbox('build'); }
     st.selectedBsId = bs.id;
@@ -13006,11 +13256,14 @@ return __exports;
 });
 
 function __load(rel){ const v = __cache[rel]; return typeof v === 'function' ? (__cache[rel] = v()) : v; }
-__load("utils.js");
+__load("cellular-site.js");
+__load("station-template.js");
 __load("broadcast.js");
 __load("data.js");
+__load("utils.js");
+__load("ui.js");
+__load("station-workshop.js");
 __load("terrain.js");
-__load("cellular-site.js");
 __load("region-elevation-data.js");
 __load("region-elevation.js");
 __load("context-elevation-data.js");
@@ -13039,7 +13292,6 @@ __load("tv-audio.js");
 __load("air-activity.js");
 __load("cellular-audio.js");
 __load("signal-audio.js");
-__load("ui.js");
 __load("broadcast-ui.js");
 __load("infrastructure-ui.js");
 __load("saves.js");

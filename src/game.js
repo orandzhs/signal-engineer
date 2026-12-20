@@ -1,3 +1,5 @@
+import {openStationWorkshop} from './station-workshop.js';
+import {needsStationTemplate,stationTemplateReady,templateDraft,applyStationTemplate} from './station-template.js';
 import {appendFiberPoint,finishFiberDraft,undoFiberPoint,fiberDraftTarget,beginTrainingFiber,trainingFiberDone,beginFiberRoute,fiberNodes} from './fiber-editor.js';
 import {isPrimorye,CONTEXT_BOUNDS,FORBIDDEN_BUILD_CURSOR} from './region-geography.js';
 import {FREE_PLAY_FORMATS,FREE_PLAY_STATION_LIMIT} from './free-play.js';
@@ -25,7 +27,7 @@ import { weatherAt, weatherText, WEATHER_NAMES } from './weather.js';
 // Main game controller: three guided shifts + sandbox, minimal controls outside, real RF inside.
 import { createClock, advanceClock, formatClock, clockKey, CLOCK_SPEED_TEXT } from './clock.js';
 import { RETRO_STAGES, retroGoalDone, migrateRetro450 } from './retro.js';
-import { STREET_TOWNS, readStreetCache, downloadTownStreets } from './streets.js';
+import { STREET_TOWNS, REGION_ROAD_TILES, mergeStreetRecords, readStreetCache, downloadTownStreets } from './streets.js';
 import { routeStats, loadTelephoneRoutes, validRoutePoint } from './telephone.js';
 import { RETRO_FORMAT_IDS, retroFormats, MISSIONS, BUILD_STEPS, CABLE_STEPS, KNOWLEDGE, BUILD_CATEGORY_GROUPS, SANDBOX_MAX_STATIONS, SANDBOX_SAVE_KEY, SANDBOX_PRESETS, REPEATER_BANDS, repeaterBandById, formatById, formatFor, isDampsUnlocked, shiftsCompleted, bandLabelAt, SDR_BANDS, sdrBandAt, sdrBandById } from './data.js';
 import { TerrainModel, WORLD, PADS, CORE, CLUSTERS } from './terrain.js';
@@ -255,6 +257,8 @@ export class Game {
     }
     if (retro && Array.isArray(saved?.telephoneLines)) this.state.telephoneLines = saved.telephoneLines.filter(id => REGION_PHONE_ENDPOINTS.slice(1).some(c => c.id === id));
     if (retro) this.state.telephoneRoutes = loadTelephoneRoutes(saved?.telephoneRoutes, this.state.telephoneLines);
+    if(stationTemplateReady(saved?.stationTemplate))this.state.stationTemplate=saved.stationTemplate;
+    if(saved?.stationTemplateDraft)this.state.stationTemplateDraft=templateDraft(saved.stationTemplateDraft);
     if(saved?.thermal)this.state.thermal=saved.thermal;
     if(saved?.weatherDamage)this.state.weatherDamage=saved.weatherDamage;
     if(saved?.infrastructure && typeof saved.infrastructure==='object')this.state.infrastructure=saved.infrastructure;
@@ -284,10 +288,10 @@ export class Game {
 
   _saveCityStations() {
     if (!this.state?.city || this.state.fullSandbox) return;
-    const stations = this.state.stations.map(s => ({ id:s.id,cellularHostId:s.cellularHostId,siteHostId:s.siteHostId,powerLineType:s.powerLineType,cooling:s.cooling,rds:s.rds,tvAudioSystem:s.tvAudioSystem,hfElevationDeg:s.hfElevationDeg,x: s.x, y: s.y, formatId: s.formatId, mastH: s.mastH, azimuth: s.azimuth, modulation:s.modulation||'auto',freqMHz:s.freqMHz,powerDbm:s.powerDbm,name:s.name,tilt:s.tilt,antennaPattern:s.antennaPattern }));
-    if(this.state.broadcast)storage.set('efir_broadcast_v1',{stations,thermal:this.state.thermal,weatherDamage:this.state.weatherDamage,infrastructure:this.state.infrastructure});
-    else if (this.state.retro) storage.set('efir_retro_region_v1', { thermal:this.state.thermal,weatherDamage:this.state.weatherDamage,infrastructure:this.state.infrastructure, stations, retroStage: this.state.retroStage, retroComplete: this.state.retroComplete, telephoneLines: this.state.telephoneLines, telephoneRoutes: this.state.telephoneRoutes });
-    else storage.set('efir_city_v1', { campaignVersion: 2, thermal:this.state.thermal,weatherDamage:this.state.weatherDamage,infrastructure:this.state.infrastructure, stations, stage: this.state.regionStage, complete: !!this.state.regionComplete, legacyCredit: this.state.regionLegacyCredit || 0 });
+    const stations = this.state.stations.map(s => ({ equipmentTemplate:s.equipmentTemplate,id:s.id,cellularHostId:s.cellularHostId,siteHostId:s.siteHostId,powerLineType:s.powerLineType,cooling:s.cooling,rds:s.rds,tvAudioSystem:s.tvAudioSystem,hfElevationDeg:s.hfElevationDeg,x: s.x, y: s.y, formatId: s.formatId, mastH: s.mastH, azimuth: s.azimuth, modulation:s.modulation||'auto',freqMHz:s.freqMHz,powerDbm:s.powerDbm,name:s.name,tilt:s.tilt,antennaPattern:s.antennaPattern }));
+    if(this.state.broadcast)storage.set('efir_broadcast_v1',{stationTemplate:this.state.stationTemplate,stationTemplateDraft:this.state.stationTemplateDraft,stations,thermal:this.state.thermal,weatherDamage:this.state.weatherDamage,infrastructure:this.state.infrastructure});
+    else if (this.state.retro) storage.set('efir_retro_region_v1', { stationTemplate:this.state.stationTemplate,stationTemplateDraft:this.state.stationTemplateDraft,thermal:this.state.thermal,weatherDamage:this.state.weatherDamage,infrastructure:this.state.infrastructure, stations, retroStage: this.state.retroStage, retroComplete: this.state.retroComplete, telephoneLines: this.state.telephoneLines, telephoneRoutes: this.state.telephoneRoutes });
+    else storage.set('efir_city_v1', { campaignVersion: 2, stationTemplate:this.state.stationTemplate,stationTemplateDraft:this.state.stationTemplateDraft,thermal:this.state.thermal,weatherDamage:this.state.weatherDamage,infrastructure:this.state.infrastructure, stations, stage: this.state.regionStage, complete: !!this.state.regionComplete, legacyCredit: this.state.regionLegacyCredit || 0 });
   }
 
   setMapTool(tool) {
@@ -1548,12 +1552,16 @@ export class Game {
         <small>До 30 линий. Промежуточные точки задают трассу, а не реальные колодцы или разрешения на строительство.</small></div>` : ''}
       <button class="btn btn-block" data-infrastructure>☎ Терминалы / транспорт · РРЛ / оптика</button>
       <div class="cat-note">Весь Приморский край: реальные высоты NASA SRTM с шагом около 100–155 м; юг — сетка 125 м. Покрытие рассчитано по ячейкам суши 250 м с учётом рельефа, секторов и помех. Здания и питание условные. Транспорт можно настроить отдельно; проверка обязательного подключения включается в редакторе. Сеть учебная.</div>
-      <div class="info-box"><b>Улицы городов · OpenStreetMap</b><br>
-        Уссурийск, Находка, Артём, Большой Камень, Фокино, Славянка и посёлки.
-        <p>Сохранено: ${(this.streetRecords || []).length}/${STREET_TOWNS.length} населённых пунктов.</p>
-        <button class="btn btn-small" data-streets-download ${(this.streetRecords || []).length === STREET_TOWNS.length && !this.streetAbort ? 'disabled' : ''}>${this.streetAbort ? 'Отменить загрузку' : 'Загрузить улицы OSM'}</button>
-        <p class="dim">Первой загрузке нужен интернет. Запрос отправит публичные границы городов сервису Overpass. Дальше улицы работают офлайн, пока браузер хранит данные сайта. Показываются при приближении карты.</p>
-        <small role="status">${escapeHtml(this.streetStatus || '')}</small></div>
+      <div class="info-box"><b>Дороги и улицы · OpenStreetMap</b>
+        <p>Весь Приморский край: межгородские трассы, дороги городов, посёлков, северных районов и лесные проезды, отмеченные в OSM.</p>
+        <p>Регион: ${(this.streetRecords||[]).filter(r=>REGION_ROAD_TILES.some(t=>t.id===r.id)).length}/${REGION_ROAD_TILES.length} участков сохранено.</p>
+        <button class="btn btn-small btn-block" data-region-roads-download ${this.streetAbort&&this.streetDownloadScope!=='region'?'disabled':(this.streetRecords||[]).filter(r=>REGION_ROAD_TILES.some(t=>t.id===r.id)).length===REGION_ROAD_TILES.length&&!this.streetAbort?'disabled':''}>${this.streetAbort&&this.streetDownloadScope==='region'?'Отменить загрузку дорог':'Загрузить дороги всего края'}</button>
+        <details><summary>Улицы отдельных городов · быстрая загрузка</summary>
+        <p>Уссурийск, Находка, Артём, Большой Камень, Фокино, Славянка и посёлки.</p>
+        <p>Города: ${(this.streetRecords||[]).filter(r=>STREET_TOWNS.some(t=>t.id===r.id)).length}/${STREET_TOWNS.length} сохранено.</p>
+        <button class="btn btn-small" data-streets-download ${this.streetAbort&&this.streetDownloadScope!=='town'?'disabled':(this.streetRecords||[]).filter(r=>STREET_TOWNS.some(t=>t.id===r.id)).length===STREET_TOWNS.length&&!this.streetAbort?'disabled':''}>${this.streetAbort&&this.streetDownloadScope==='town'?'Отменить загрузку':'Загрузить улицы городов'}</button></details>
+        <p class="dim">Нужен интернет. Публичные границы участков отправляются сервису Overpass. Весь край загружается последовательно, по ${REGION_ROAD_TILES.length} участкам; это может занять длительное время. Каждый полученный участок сохраняется отдельно. Можно отменить и продолжить с недостающих участков. Дороги работают офлайн, пока браузер хранит данные сайта. Трассы видны на обзоре, местные улицы — при приближении.</p>
+        <small role="status" aria-live="polite">${escapeHtml(this.streetStatus || '')}</small></div>
       <div class="cat-group-head">Ориентировочная смета, USD</div><table class="kv-table">${categories.map(([key, label]) => `<tr><td>${label}</td><td class="mono">${dollars(cost[key])}</td></tr>`).join('')}<tr><td><b>Итого</b></td><td><b>${dollars(cityCostTotal(current))}</b></td></tr></table>
       <div class="cat-note">Оценка разовых затрат для новой макростанции, не коммерческое предложение и не цена Владивостока. Земля, лицензии, аренда, налоги и эксплуатация не включены. Цена зависит от проекта и страны. <a href="https://dgtlinfra.com/how-much-does-it-cost-to-build-a-cell-tower/" target="_blank" rel="noopener noreferrer">Источник: стоимость опоры</a> · <a href="https://www.alibaba.com/product-insights/cell-tower-price.html" target="_blank" rel="noopener noreferrer">оборудование и подключение</a>.</div>
       ${st.retro ? '<div class="cat-note">Смета носит условный характер и не отражает исторические цены ретро-оборудования.</div>' : ''}
@@ -1590,7 +1598,8 @@ export class Game {
       this.say(st.retroComplete ? 'Все ретро-этапы пройдены.' : RETRO_STAGES[st.retroStage].goal);
     };
     const streetsButton = body.querySelector('[data-streets-download]');
-    if (streetsButton) streetsButton.onclick = () => this.downloadRegionalStreets();
+    if (streetsButton) streetsButton.onclick = () => this.downloadRegionalStreets('town');
+    body.querySelector('[data-region-roads-download]').onclick=()=>this.downloadRegionalStreets('region');
     const phoneAction = (attr, fn) => { const el = body.querySelector(`[${attr}]`); if (el) el.onclick = () => { fn(); this.renderTask(); this.renderTools(); }; };
     phoneAction('data-phone-start', () => { if (st.telephoneRoutes.length >= 30) return toast('Лимит: 30 линий', 'warn'); st.phoneDraft = []; this.setMapTool('phone'); });
     phoneAction('data-phone-undo', () => st.phoneDraft.pop());
@@ -1606,14 +1615,15 @@ export class Game {
     body.querySelectorAll('[data-city-select]').forEach(b => b.onclick = () => { st.selectedBsId = b.dataset.citySelect; this.renderTools(); });
     body.querySelector('[data-city-modulation]')?.addEventListener('change',e=>{if(selected){selected.modulation=e.target.value;this.recompute();}});
     body.querySelectorAll('[data-city-format]').forEach(b => b.onclick = () => { const f = formatById(b.dataset.cityFormat); if(selected){const root=selected.cellularHostId||selected.id;if(st.stations.some(s=>s.id!==selected.id&&(s.id===root||s.cellularHostId===root)&&s.formatId===f.id))return toast('Этот стандарт уже есть на площадке','warn');} if(selected&&(selected.cellularHostId||st.stations.some(s=>s.cellularHostId===selected.id))&&!isCellularFormat(f.id))return toast('На общей сотовой площадке допустимы только сотовые стандарты','warn'); if (!(st.fullSandbox ? FREE_PLAY_FORMATS : st.retro ? retroFormats(st.retroStage) : regionFormats(st.regionStage)).includes(f.id)) return; st.nextFormatId = f.id; if (selected) { const extra = cityCostTotal({ ...selected, formatId: f.id }) - cityCostTotal(selected); if (!st.fullSandbox && !st.retro && extra > regionFunding(st.regionStage, st.regionLegacyCredit) - this.spent()) { toast('Недостаточно средств для смены стандарта', 'warn'); return; } if (f.omni) selected.mastH = 6; else if (formatFor(selected).omni) selected.mastH = 30; selected.powerDbm = f.txDbm ?? 46; selected.formatId = f.id; selected.freqMHz = f.freqMHz; } const band = SDR_BANDS.find(band => band.fmtId === f.id); if (band) this.selectSdrBand(band.id, { silent: true }); this.recompute(); });
-    body.querySelectorAll('[data-city-height]').forEach(b => b.onclick = () => { const height = Number(b.dataset.cityHeight); if (selected?.cellularHostId)return toast('Высота меняется у основной БС площадки','warn'); if (selected) { const extra = cityCostTotal({ ...selected, mastH: height }) - cityCostTotal(selected); if (!st.fullSandbox && !st.retro && extra > regionFunding(st.regionStage, st.regionLegacyCredit) - this.spent()) { toast('Недостаточно средств для опоры', 'warn'); return; } selected.mastH = height; } else st.cityNextHeight = height; this.recompute(); });
+    body.querySelectorAll('[data-city-height]').forEach(b => b.onclick = () => { const height = Number(b.dataset.cityHeight); if(!selected&&isCellularFormat(st.nextFormatId)){st.stationTemplateDraft=templateDraft(st.stationTemplateDraft||st.stationTemplate);st.stationTemplateDraft.equipment.mastH=height;openStationWorkshop(this);return;} if (selected?.cellularHostId)return toast('Высота меняется у основной БС площадки','warn'); if (selected) { const extra = cityCostTotal({ ...selected, mastH: height }) - cityCostTotal(selected); if (!st.fullSandbox && !st.retro && extra > regionFunding(st.regionStage, st.regionLegacyCredit) - this.spent()) { toast('Недостаточно средств для опоры', 'warn'); return; } selected.mastH = height; } else st.cityNextHeight = height; this.recompute(); });
     body.querySelector('[data-cellular-attach]')?.addEventListener('click',()=>{
       const id=body.querySelector('[data-cellular-guest]').value;
       const allowed=st.fullSandbox?FREE_PLAY_FORMATS:st.retro?retroFormats(st.retroStage):regionFormats(st.regionStage);
       if(!selected||selected.cellularHostId||!isCellularFormat(selected.formatId)||!allowed.includes(id)||!isCellularFormat(id))return;
       if(st.stations.length>=st.maxStations)return toast('Достигнут лимит станций','warn');
       if(st.stations.some(s=>(s.id===selected.id||s.cellularHostId===selected.id)&&s.formatId===id))return toast('Этот стандарт уже установлен на площадке','warn');
-      const guest=this.makeStation(selected.x,selected.y,{formatId:id,mastH:selected.mastH});guest.cellularHostId=selected.id;guest.name=`${selected.name} · ${formatById(id).short}`;
+      if(needsStationTemplate(st,id)){openStationWorkshop(this);return;}
+      const guest=applyStationTemplate(this.makeStation(selected.x,selected.y,{formatId:id,mastH:selected.mastH}),st.stationTemplate,{sharedMast:true});guest.cellularHostId=selected.id;guest.name=`${selected.name} · ${formatById(id).short}`;
       if(!st.fullSandbox&&!st.retro&&cityCostTotal(guest)>regionFunding(st.regionStage,st.regionLegacyCredit)-this.spent())return toast('Недостаточно средств для радиооборудования и монтажа','warn');
       st.stations.push(guest);st.selectedBsId=guest.id;this.recompute();
     });
@@ -1622,21 +1632,23 @@ export class Game {
   }
 
   _refreshStreetPaths() {
-    this.mapView.extraStreets = this.streetRecords.flatMap(r => r.lines);
+    const roads=mergeStreetRecords(this.streetRecords);
+    this.mapView.extraStreets=roads.streets;this.mapView.extraRegionRoads=roads.majorRoads;
     this.mapView._buildCityPaths();
     this.mapView.cityBaseKey = '';
     if (this.state?.city) this.renderTools();
   }
 
-  async downloadRegionalStreets() {
+  async downloadRegionalStreets(scope='town') {
     if (this.streetAbort) { this.streetAbort.abort(); return; }
-    const controller = new AbortController(); this.streetAbort = controller;
+    const controller = new AbortController(); this.streetAbort = controller;this.streetDownloadScope=scope;
+    const targets=scope==='region'?REGION_ROAD_TILES:STREET_TOWNS;
     try {
       await this.streetCacheReady;
-      for (const town of STREET_TOWNS) {
+      for (const town of targets) {
         if (controller.signal.aborted) break;
         if (this.streetRecords.some(r => r.id === town.id)) continue;
-        this.streetStatus = `Загрузка: ${town.name}…`; if (this.state?.city) this.renderTools();
+        this.streetStatus = `Загрузка ${scope==='region'?'дорог края':'улиц'} (${targets.filter(t=>this.streetRecords.some(r=>r.id===t.id)).length}/${targets.length}): ${town.name}…`; if (this.state?.city) this.renderTools();
         try {
           const record = await downloadTownStreets(town, controller.signal);
           this.streetRecords.push(record); this._refreshStreetPaths();
@@ -1646,8 +1658,8 @@ export class Game {
           return;
         }
       }
-      this.streetStatus = controller.signal.aborted ? 'Загрузка отменена. Полученные улицы сохранены.' : 'Улицы загружены и доступны офлайн.';
-    } finally { this.streetAbort = null; if (this.state?.city) this.renderTools(); }
+      this.streetStatus = controller.signal.aborted ? 'Загрузка отменена. Полученные участки сохранены; следующая загрузка продолжится с недостающих.' : `${scope==='region'?'Дороги всего края':'Улицы городов'} загружены и доступны офлайн.`;
+    } finally { this.streetAbort = null;this.streetDownloadScope=null; if (this.state?.city) this.renderTools(); }
   }
 
   startMapFiber(fromId,toId,deployment='overhead'){
@@ -1735,7 +1747,9 @@ export class Game {
     if (st.stations.length >= st.maxStations) { toast(`Лимит модели: ${st.maxStations} станций`, 'warn'); return; }
     if (st.stations.some(s => Math.hypot(s.x - x, s.y - y) < 0.1)) { toast('Станции расположены слишком близко: минимум 100 м', 'warn'); return; }
     if (!(st.fullSandbox?FREE_PLAY_FORMATS:st.broadcast?BROADCAST_IDS:st.retro ? retroFormats(st.retroStage) : regionFormats(st.regionStage)).includes(st.nextFormatId)) { toast(st.retro ? 'Формат недоступен на текущем ретро-этапе' : 'Формат недоступен на текущем этапе регионального режима', 'warn'); return; }
+    if(needsStationTemplate(st,st.nextFormatId)){openStationWorkshop(this);return;}
     const bs = this.makeStation(x, y, { formatId: st.nextFormatId, mastH: st.cityNextHeight || formatById(st.nextFormatId).defaultMast || 30, siteName: 'Городская площадка' });
+    applyStationTemplate(bs,st.stationTemplate);
     if (!st.fullSandbox && !st.broadcast && !st.retro && cityCostTotal(bs) > regionFunding(st.regionStage, st.regionLegacyCredit) - this.spent()) { toast('Недостаточно средств для станции', 'warn'); return; }
     if(st.broadcast||formatFor(bs).broadcast){if(formatFor(bs).service==='tv')bs.freqMHz=(TV_BANDS.find(b=>b.id===st.broadcastTvBand)||TV_BANDS[2]).frequency;bs.name=`Передатчик ${st.stations.length+1}`;bs.mastH=60;bs.tilt=0;bs.antennaPattern='omni';this._tuneBroadcast(bs);}
     st.stations.push(bs); st.selectedBsId = bs.id; st.measurePoint = null;
@@ -2086,6 +2100,7 @@ export class Game {
       if(st.mapBand && st.mapBand!=='all' && !bandOptions.includes(Number(st.mapBand)))bandOptions.push(Number(st.mapBand));
       box.innerHTML = `
         ${st.city?`<button class="tool-btn" data-infrastructure>${st.broadcast?'📡 РРЛ / MMDS · ТВ и радио':'☎ Терминалы / транспорт'}${st.infraDraft?' · Завершить оптику':''}</button><div class="tool-group band-filter"><label>Диапазон <select data-map-band aria-label="Диапазон карты"><option value="all">Все диапазоны</option>${bandOptions.map(f=>`<option value="${f}" ${String(st.mapBand)===String(f)?'selected':''}>${f} МГц · ${st.stations.filter(s=>formatFor(s).freqMHz===f).length} БС</option>`).join('')}</select></label><span data-band-summary>${(st.mapEval||st.evalRes)?.coveredKm2?.toFixed(2)||'0'} км² · ${(st.mapEval||st.evalRes)?.covPct||0}% суши</span>${st.broadcast?'<span class="broadcast-legend" title="Зелёный — уверенно; жёлтый — небольшой запас; оранжевый — ниже порога; синий — слабый сигнал, приём не гарантирован. Внешняя зона приближённая, сетка 2 км.">🟢 Уверенно · 🟡 На границе · 🟠 Ниже порога · 🔵 Слабо</span>':''}</div>`:''}
+        ${st.allowPlace&&isCellularFormat(st.nextFormatId)?`<button class="tool-btn ${stationTemplateReady(st.stationTemplate)?'':'accent'}" data-station-workshop>${stationTemplateReady(st.stationTemplate)?'✓ Шаблон БС':'⚒ Собрать шаблон БС'}</button>`:''}
         ${st.missionId!=='m1'?`<button class="tool-btn ${st.fiberPicker||st.infraDraft?'active accent':''}" data-map-fiber ${st.infraDraft?'disabled':''}>⌁ Оптика</button>`:''}
         ${st.fiberPicker&&!st.infraDraft?`<form class="fiber-route-picker" data-fiber-picker aria-label="Новая оптическая линия">
           <b>1 · Выберите узлы</b>
@@ -2117,6 +2132,7 @@ export class Game {
           <button class="tool-btn wx-btn ${wx === 'rain' ? 'active' : ''}" data-wx="rain" title="Дождь · мокрая листва" aria-label="Дождь"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 9.5h8a2.5 2.5 0 0 0 0-5A3.5 3.5 0 0 0 5.3 5 2.3 2.3 0 0 0 4 9.5Z"/><path d="M5 11.5 4.3 13M8.5 11.5l-.7 1.5M12 11.5l-.7 1.5"/></svg></button>
           <button class="tool-btn wx-btn ${wx === 'wetsnow' ? 'active' : ''}" data-wx="wetsnow" title="Мокрый снег · сильнее на 5G" aria-label="Мокрый снег"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M4 9h8a2.5 2.5 0 0 0 0-5A3.5 3.5 0 0 0 5.3 4.5 2.3 2.3 0 0 0 4 9Z"/><path d="M5 11v2M8 11v2M11 11v2M4.4 12h1.2M7.4 12h1.2M10.4 12h1.2"/></svg></button>
         </div>` : ''}`;
+      box.querySelector('[data-station-workshop]')?.addEventListener('click',()=>openStationWorkshop(this));
       box.querySelector('[data-map-fiber]')?.addEventListener('click',()=>{st.fiberPicker=!st.fiberPicker;this.renderToolbar();if(st.fiberPicker)this.say('Оптика: выберите начальный и конечный узлы прямо над картой, затем нажмите «Начать трассу».');});
       box.querySelector('[data-map-fiber-close]')?.addEventListener('click',()=>{st.fiberPicker=false;this.renderToolbar();});
       box.querySelector('[data-fiber-picker]')?.addEventListener('submit',e=>{e.preventDefault();this.startMapFiber(box.querySelector('[data-map-fiber-from]').value,box.querySelector('[data-map-fiber-to]').value,box.querySelector('[data-map-fiber-deployment]').value);});
@@ -2253,8 +2269,10 @@ export class Game {
     if (st.stations.some(s => Math.hypot(s.x - x, s.y - y) < 0.35)) { toast('Слишком близко к уже стоящей вышке — отойди хотя бы на 350 м', 'warn'); return; }
     const b = this.terrain.buildingAt(x, y);
     if (b && b.mat !== 'house') { toast(`Точка занята объектом «${b.name}» — поставь на площадку рядом`, 'warn'); return; }
+    if(needsStationTemplate(st,st.nextFormatId||'lte1800')){openStationWorkshop(this);return;}
     const baseCost = pad ? pad.cost : 34;
     const bs = this.makeStation(x, y, { padId: pad ? pad.id : null, baseCost, siteName: pad ? pad.name : 'Полевая площадка', formatId: st.nextFormatId || 'lte1800' });
+    applyStationTemplate(bs,st.stationTemplate);
     st.stations.push(bs);
     if (st.missionId === 'sandbox') { st.sandbox.preset = 'custom'; this._markSandbox('build'); }
     st.selectedBsId = bs.id;

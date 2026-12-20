@@ -1164,3 +1164,28 @@ body.crt-enabled .app { filter:url(#crt-refraction); }
 .fiber-route-picker small { flex-basis:100%; color:var(--dim); line-height:1.5; }
 .canvas-toolbar .fiber-draft-tools { flex-wrap:wrap; border-color:var(--accent); }
 .fiber-draft-tools small { padding:4px 6px; color:var(--dim); font-size:11px; }
+
+/* Equipment workshop: a functional assembly drawing, never a geographic site. */
+.station-workshop .template-equipment { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.template-equipment label { display:flex; flex-direction:column; gap:5px; color:var(--dim); font-size:12px; }
+.template-equipment select { width:100%; min-width:0; min-height:36px; background:var(--bg-0); color:var(--accent); border:1px solid var(--line); border-radius:4px; }
+.station-template-diagram { display:block; width:100%; background:var(--bg-0); border:1px solid var(--line); border-radius:6px; }
+.template-node { cursor:pointer; outline:none; }
+.template-node rect { fill:var(--bg-1); stroke:var(--line-hi); stroke-width:1.5; }
+.template-node.assembled rect { fill:var(--bg-2); stroke:var(--accent); }
+.template-node:hover rect,.template-node:focus-visible rect { stroke:var(--accent-hi); stroke-width:3; }
+.template-node text { fill:var(--accent); text-anchor:middle; font:12px sans-serif; pointer-events:none; }
+.template-node .template-node-status { fill:var(--dim); font-size:11px; }
+.template-wire { fill:none; stroke:var(--line-hi); stroke-width:3; stroke-dasharray:6 4; }
+.template-wire.connected { stroke:var(--accent); stroke-dasharray:none; }
+.template-bracket { fill:none; stroke:var(--dim); stroke-width:3; }
+.template-connections { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
+.template-connections .btn { white-space:normal; text-align:left; }
+@media(max-width:600px){
+ .station-workshop .template-equipment,.template-connections { grid-template-columns:1fr; }
+ .station-template-diagram { min-height:220px; }
+}
+.template-diagram-scroll { overflow-x:auto; }
+@media(max-width:600px){
+ .station-template-diagram { min-width:620px; }
+}
