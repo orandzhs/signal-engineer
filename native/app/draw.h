@@ -28,6 +28,7 @@ void se_draw_shutdown(SeDraw *d);
 
 void se_set(SeDraw *d, SeColor c);
 void se_fill(SeDraw *d, SeRect r, SeColor c);
+void se_vgrad(SeDraw *d, SeRect r, SeColor top, SeColor bottom); /* soft vertical wash */
 void se_fill_round(SeDraw *d, SeRect r, SeColor c); /* small corner cut, instrument look */
 void se_frame(SeDraw *d, SeRect r, SeColor c, float thickness);
 void se_hline(SeDraw *d, float x0, float x1, float y, SeColor c);

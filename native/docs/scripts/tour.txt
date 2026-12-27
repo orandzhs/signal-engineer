@@ -133,4 +133,13 @@ start start
 wait 3
 expect start
 shot build/shots/17-back.png
+
+# Акцент gruvbox: синий, затем обратно оранжевый (ряд под кнопками старта).
+click 253 615
+wait 2
+expect start
+shot build/shots/18-accent-blue.png
+click 125 615
+wait 2
+expect start
 quit

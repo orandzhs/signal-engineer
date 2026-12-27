@@ -376,6 +376,7 @@ int main(int argc, char **argv)
         }
     }
     load_save(&app);
+    se_theme_accent(app.game.progress.accent); /* gruvbox accent from the save */
     app.game.screen = SE_SCREEN_START;
 
     if (modeArg) {

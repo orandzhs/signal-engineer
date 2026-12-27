@@ -49,12 +49,14 @@ void se_ui_panel(SeUi *ui, SeRect r, const char *title, const char *right)
     SeDraw *d = ui->d;
     se_fill(d, r, C_BG1);
     se_frame(d, r, C_LINE, 1.0f);
+    /* Web module head: warm bar, accent dot, accent letterspaced caption. */
     se_fill(d, (SeRect){ r.x + 1, r.y + 1, r.w - 2, 30 }, C_HEAD);
     se_hline(d, r.x + 1, r.x + r.w - 1, r.y + 31, C_LINE);
+    se_fill(d, (SeRect){ r.x + 1, r.y + 1, 3, 30 }, C_ACCENT);
     if (title) {
-        float room = r.w - 24.0f - (right ? (float)se_text_width(right, 1) + 18.0f : 0.0f);
+        float room = r.w - 32.0f - (right ? (float)se_text_width(right, 1) + 18.0f : 0.0f);
         int ts = fit_scale(title, room, 0.0f, 2);
-        se_text(d, title, r.x + 10, r.y + 9 + (ts == 2 ? 0.0f : 2.0f), ts, C_DIM);
+        se_text(d, title, r.x + 14, r.y + 9 + (ts == 2 ? 0.0f : 2.0f), ts, C_ACCENT);
     }
     if (right) se_text_right(d, right, r.x + r.w - 10, r.y + 11, 1, C_FAINT);
 }
@@ -69,13 +71,13 @@ int se_ui_button(SeUi *ui, SeRect r, const char *label, int enabled)
     SeDraw *d = ui->d;
     int hover = enabled && se_ui_hover(ui, r);
     int clicked = enabled && se_ui_take_click(ui, r);
-    SeColor bg = hover ? (SeColor){ 38, 47, 58, 255 } : C_BG3;
-    SeColor border = hover ? C_LINE_HI : C_LINE;
-    SeColor fg = enabled ? C_TXT : C_FAINT;
+    SeColor bg = hover ? C_BG3 : C_BG2;
+    SeColor border = hover ? C_ACCENT : C_LINE;
+    SeColor fg = enabled ? (hover ? C_ACCENT_HI : C_ACCENT) : C_FAINT;
     int scale = fit_scale(label, r.w, 24.0f, r.h >= 40.0f ? 2 : 2);
     se_fill(d, r, bg);
     se_frame(d, r, border, 1.0f);
-    if (hover) se_fill(d, (SeRect){ r.x, r.y, 3, r.h }, C_TXT);
+    if (hover) se_fill(d, (SeRect){ r.x, r.y, 3, r.h }, C_ACCENT);
     se_text(d, label, r.x + 12, r.y + floorf((r.h - (float)se_text_height(scale)) * 0.5f), scale, fg);
     return clicked;
 }
@@ -85,11 +87,11 @@ int se_ui_primary(SeUi *ui, SeRect r, const char *label, int enabled)
     SeDraw *d = ui->d;
     int hover = enabled && se_ui_hover(ui, r);
     int clicked = enabled && se_ui_take_click(ui, r);
-    SeColor bg = enabled ? (hover ? C_BRIGHT : C_TXT) : (SeColor){ 48, 55, 64, 255 };
-    SeColor fg = enabled ? C_BG0 : C_FAINT;
+    SeColor bg = enabled ? (hover ? C_ACCENT_HI : C_ACCENT) : C_BG3;
+    SeColor fg = enabled ? C_BG1 : C_FAINT;
     int scale = fit_scale(label, r.w, 32.0f, 2);
     se_fill(d, r, bg);
-    se_frame(d, r, enabled ? (hover ? C_BRIGHT : C_LINE_HI) : C_LINE, 1.0f);
+    se_frame(d, r, enabled ? bg : C_LINE, 1.0f);
     se_text_centered(d, label, r.x + r.w * 0.5f,
                      r.y + floorf((r.h - (float)se_text_height(scale)) * 0.5f), scale, fg);
     return clicked;
@@ -100,14 +102,14 @@ int se_ui_primary_wide(SeUi *ui, SeRect r, const char *label, int scale, int ena
     SeDraw *d = ui->d;
     int hover = enabled && se_ui_hover(ui, r);
     int clicked = enabled && se_ui_take_click(ui, r);
-    SeColor bg = enabled ? (hover ? C_BRIGHT : C_TXT) : (SeColor){ 48, 55, 64, 255 };
-    SeColor fg = enabled ? C_BG0 : C_FAINT;
+    SeColor bg = enabled ? (hover ? C_ACCENT_HI : C_ACCENT) : C_BG3;
+    SeColor fg = enabled ? C_BG1 : C_FAINT;
     float h;
     if (scale < 1) scale = 1;
     scale = fit_scale(label, r.w, 40.0f, scale);
     h = (float)se_text_height(scale);
     se_fill(d, r, bg);
-    se_frame(d, r, enabled ? (hover ? C_BRIGHT : C_LINE_HI) : C_LINE, 1.0f);
+    se_frame(d, r, enabled ? bg : C_LINE, 1.0f);
     se_text(d, label, r.x + 18, floorf(r.y + (r.h - h) * 0.5f), scale, fg);
     return clicked;
 }
@@ -117,13 +119,13 @@ int se_ui_chip(SeUi *ui, SeRect r, const char *label, int selected, int enabled)
     SeDraw *d = ui->d;
     int hover = enabled && se_ui_hover(ui, r);
     int clicked = enabled && se_ui_take_click(ui, r);
-    SeColor bg = selected ? (SeColor){ 46, 56, 68, 255 } : (hover ? C_BG3 : C_BG2);
-    SeColor border = selected ? C_TXT : (hover ? C_LINE_HI : C_LINE);
-    SeColor fg = !enabled ? C_FAINT : (selected ? C_BRIGHT : C_DIM);
+    SeColor bg = selected ? se_theme_soft() : (hover ? C_BG3 : C_BG2);
+    SeColor border = selected ? C_ACCENT : (hover ? C_LINE_HI : C_LINE);
+    SeColor fg = !enabled ? C_FAINT : (selected ? C_ACCENT_HI : C_DIM);
     se_fill(d, r, bg);
     se_frame(d, r, border, 1.0f);
     int scale = fit_scale(label, r.w, 14.0f, 2);
-    if (selected) se_fill(d, (SeRect){ r.x + 1, r.y + r.h - 3, r.w - 2, 2 }, C_TXT);
+    if (selected) se_fill(d, (SeRect){ r.x + 1, r.y + r.h - 3, r.w - 2, 2 }, C_ACCENT);
     se_text_centered(d, label, r.x + r.w * 0.5f,
                      r.y + floorf((r.h - (float)se_text_height(scale)) * 0.5f), scale, fg);
     return clicked;
@@ -139,7 +141,7 @@ int se_ui_card(SeUi *ui, SeRect r, const char *title, const char *sub, int state
     if (state == 1) border = C_OK;      /* done */
     if (state == 2) border = C_WARN;    /* attention */
     if (state == 3) border = C_ERR;     /* fault */
-    se_fill(d, r, hover ? (SeColor){ 30, 38, 47, 255 } : C_BG2);
+    se_fill(d, r, hover ? C_BG3 : C_BG2);
     se_frame(d, r, border, 1.0f);
     if (state == 1) se_fill(d, (SeRect){ r.x, r.y, 3, r.h }, C_OK);
     if (state == 2) se_fill(d, (SeRect){ r.x, r.y, 3, r.h }, C_WARN);
@@ -150,7 +152,7 @@ int se_ui_card(SeUi *ui, SeRect r, const char *title, const char *sub, int state
         se_text(d, title, r.x + 10, r.y + 6, ts, titleColor);
     }
     if (sub) se_text(d, sub, r.x + 10, r.y + 24, 1, C_FAINT);
-    if (badge) se_text_right(d, badge, r.x + r.w - 10, r.y + 8, 2, C_DIM);
+    if (badge) se_text_right(d, badge, r.x + r.w - 10, r.y + 8, 2, C_ACCENT);
     return clicked;
 }
 
@@ -176,9 +178,9 @@ int se_ui_slider(SeUi *ui, SeRect r, float *value, float lo, float hi, const cha
     t = se_clampf((*value - lo) / (hi - lo), 0.0f, 1.0f);
     se_fill(d, track, C_BG3);
     se_frame(d, track, hover ? C_LINE_HI : C_LINE, 1.0f);
-    se_fill(d, (SeRect){ track.x + 1, track.y + 1, (track.w - 2) * t, track.h - 2 }, C_STEEL);
+    se_fill(d, (SeRect){ track.x + 1, track.y + 1, (track.w - 2) * t, track.h - 2 }, C_ACCENT);
     knob = (SeRect){ track.x + (track.w - 12) * t, r.y + r.h * 0.5f - 8, 12, 16 };
-    se_fill(d, knob, (hover || ui->activeSlider == value) ? C_BRIGHT : C_TXT);
+    se_fill(d, knob, (hover || ui->activeSlider == value) ? C_ACCENT_HI : C_ACCENT);
     se_frame(d, knob, C_BG0, 1.0f);
     if (label) se_text(d, label, r.x, r.y - 18, 1, C_FAINT);
     return changed;
@@ -228,7 +230,7 @@ float se_ui_scroll_text(SeUi *ui, SeRect box, const char *text, int scale, SeCol
         float maxScroll = content - box.h;
         float t = maxScroll > 0.0f ? se_clampf(scroll / maxScroll, 0.0f, 1.0f) : 0.0f;
         SeRect thumb = { box.x + box.w - 5, box.y + (trackH - thumbH) * t, 3, thumbH };
-        se_fill(d, (SeRect){ box.x + box.w - 6, box.y, 5, box.h }, C_BG1);
+        se_fill(d, (SeRect){ box.x + box.w - 6, box.y, 5, box.h }, C_BG0);
         se_fill(d, thumb, C_LINE_HI);
         if (se_ui_hover(ui, box)) {
             scroll = se_clampf(scroll - (float)ui->scroll * 42.0f, 0.0f, maxScroll);

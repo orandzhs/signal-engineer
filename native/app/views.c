@@ -59,50 +59,96 @@ static const char *site_short(const SeSite *s)
     return "ПОРТ";
 }
 
+/* ---------------------------------------------------------------- backdrop */
+
+/* The web original fades a warm #282828 sheen into the dark desk behind it. */
+static void page_bg(SeDraw *d, SeRect area)
+{
+    se_vgrad(d, area, (SeColor){ 39, 37, 35, 255 }, (SeColor){ 22, 22, 23, 255 });
+}
+
 /* ----------------------------------------------------------------- top bar */
+
+/* Web menu button: no frame, accent label, warm wash on hover. */
+static int topbar_item(SeUi *ui, SeRect r, const char *label, int active)
+{
+    SeDraw *d = ui->d;
+    int hover = se_ui_hover(ui, r);
+    int clicked = se_ui_take_click(ui, r);
+    int scale = 2;
+    se_fill(d, r, hover ? C_BG3 : C_BG1);
+    if (active) {
+        se_fill(d, (SeRect){ r.x, r.y, r.w, 1 }, C_LINE_HI);
+        se_fill(d, (SeRect){ r.x, r.y + r.h - 3, r.w, 3 }, C_ACCENT);
+    } else if (hover) {
+        se_fill(d, (SeRect){ r.x, r.y, r.w, 1 }, C_LINE);
+    }
+    se_text_centered(d, label, r.x + r.w * 0.5f,
+                     r.y + floorf((r.h - (float)se_text_height(scale)) * 0.5f), scale,
+                     active ? C_ACCENT_HI : C_ACCENT);
+    return clicked;
+}
 
 static void topbar(SeDraw *d, SeUi *ui, SeGame *g)
 {
     SeRect bar = { 0, 0, L_W, TOP_H };
-    float x = L_W - 8;
-    char buf[64];
-    se_fill(d, bar, C_HEAD);
+    float x;
+    int i;
+    se_fill(d, bar, C_BG1);
     se_hline(d, 0, L_W, TOP_H - 1, C_LINE);
 
-    se_text(d, "◮", 12, 14, 2, C_TXT);
-    se_text(d, "SIGNAL ENGINEER", 34, 13, 2, C_TXT);
-    se_text(d, "C99 · SDL3 · НАТИВНЫЙ ПОРТ", 228, 15, 1, C_FAINT);
-
-    /* Right-most controls. */
+    /* Brand: four rising accent bars, as in the web menu. */
     {
-        SeRect help = { x - 30, 7, 30, 30 };
-        if (se_ui_button(ui, help, "?", 1)) g->screen = SE_SCREEN_PROJECT;
-        x -= 36;
-    }
-    {
-        SeRect snd = { x - 118, 7, 118, 30 };
-        if (se_ui_button(ui, snd, g->sound ? "ЗВУК: ВКЛ" : "ЗВУК: ВЫКЛ", 1)) {
-            g->sound = !g->sound;
-            if (!g->sound) g->spectrum.listening = 0;
-        }
-        x -= 124;
-    }
-    {
-        const char *labels[] = { "ПЕСОЧНИЦА", "ОБУЧЕНИЕ", "СМЕНЫ", "СТАРТ" };
-        int i;
+        static const float heights[4] = { 10.0f, 17.0f, 26.0f, 21.0f };
+        static const int alphas[4] = { 140, 190, 255, 235 };
         for (i = 0; i < 4; ++i) {
-            float w = (float)se_text_width(labels[i], 2) + 24;
-            SeRect b = { x - w, 7, w, 30 };
-            if (se_ui_button(ui, b, labels[i], 1)) {
-                if (i == 0) se_game_start(g, SE_MODE_SANDBOX);
-                else if (i == 1) g->screen = SE_SCREEN_TRAINING;
-                else if (i == 2) g->screen = SE_SCREEN_MISSIONS;
-                else g->screen = SE_SCREEN_START;
-            }
-            x -= w + 6;
+            se_fill(d, (SeRect){ 14.0f + (float)i * 7.0f, TOP_H - 10.0f - heights[i], 5.0f,
+                                 heights[i] },
+                    se_alpha(C_ACCENT, alphas[i]));
         }
     }
-    (void)buf;
+    se_text(d, "SIGNAL ENGINEER", 48, 14, 2, C_BRIGHT);
+    x = 48.0f + (float)se_text_width("SIGNAL ENGINEER", 2) + 14.0f;
+    se_vline(d, x, 8, TOP_H - 9, C_LINE);
+    x += 12.0f;
+
+    {
+        const char *labels[4] = { "СТАРТ", "СМЕНЫ", "ОБУЧЕНИЕ", "ПЕСОЧНИЦА" };
+        int active[4] = {
+            g->screen == SE_SCREEN_START,
+            g->screen == SE_SCREEN_MISSIONS,
+            g->screen == SE_SCREEN_TRAINING,
+            g->screen == SE_SCREEN_GAME && g->mode == SE_MODE_SANDBOX,
+        };
+        for (i = 0; i < 4; ++i) {
+            float w = (float)se_text_width(labels[i], 2) + 26;
+            SeRect b = { x, 0, w, TOP_H - 1 };
+            if (topbar_item(ui, b, labels[i], active[i])) {
+                if (i == 0) g->screen = SE_SCREEN_START;
+                else if (i == 1) g->screen = SE_SCREEN_MISSIONS;
+                else if (i == 2) g->screen = SE_SCREEN_TRAINING;
+                else se_game_start(g, SE_MODE_SANDBOX);
+            }
+            x += w + 4.0f;
+        }
+    }
+
+    /* Right side: build tag, sound and help. */
+    {
+        float rx = L_W - 8;
+        SeRect help = { rx - 30, 7, 30, 30 };
+        if (se_ui_button(ui, help, "?", 1)) g->screen = SE_SCREEN_PROJECT;
+        rx -= 36;
+        {
+            SeRect snd = { rx - 118, 7, 118, 30 };
+            if (se_ui_button(ui, snd, g->sound ? "ЗВУК: ВКЛ" : "ЗВУК: ВЫКЛ", 1)) {
+                g->sound = !g->sound;
+                if (!g->sound) g->spectrum.listening = 0;
+            }
+            rx -= 126;
+        }
+        se_text_right(d, "C99 · SDL3", rx, 17, 1, C_FAINT);
+    }
 }
 
 /* -------------------------------------------------------------- start view */
@@ -131,7 +177,7 @@ static void start_menu(SeDraw *d, SeUi *ui, SeGame *g, SeRect area)
         stars += g->progress.stars[i];
     }
 
-    se_text(d, "ПРИМОРЬЕ // SIGNAL ENGINEER", x, y, 2, C_AMBER);
+    se_text(d, "ПРИМОРЬЕ // SIGNAL ENGINEER", x, y, 2, C_ACCENT);
     se_text(d, "SIGNAL ENGINEER", x, y + 30, 6, C_TXT);
     se_text(d, "НАТИВНЫЙ ПОРТ НА C99 + SDL3", x, y + 88, 2, C_DIM);
     se_text(d, SE_START_TAGLINE, x, y + 110, 1, C_FAINT);
@@ -169,13 +215,33 @@ static void start_menu(SeDraw *d, SeUi *ui, SeGame *g, SeRect area)
     if (se_ui_button(ui, (SeRect){ x, y, w, 44 }, "▤ ПРОФЕССИЯ", 1)) g->screen = SE_SCREEN_PROFESSION;
     y += 50;
     if (se_ui_button(ui, (SeRect){ x, y, w, 44 }, "ⓘ О ПРОЕКТЕ", 1)) g->screen = SE_SCREEN_PROJECT;
-    y += 56;
+    y += 62;
+
+    /* Accent picker of the web settings: eight gruvbox brights. */
+    {
+        float sw = 26.0f, gap = 6.0f;
+        snprintf(buf, sizeof(buf), "АКЦЕНТ · GRUVBOX · %s", se_theme_accent_name(se_theme_accent_id()));
+        se_text(d, buf, x, y, 1, C_FAINT);
+        for (i = 0; i < SE_ACCENT_COUNT; ++i) {
+            SeRect box = { x + (float)i * (sw + gap), y + 13, sw, 18 };
+            int active = se_theme_accent_id() == i;
+            se_fill(d, box, se_theme_accent_color(i));
+            se_frame(d, box, active ? C_BRIGHT : C_LINE, active ? 2.0f : 1.0f);
+            if (active) se_frame(d, (SeRect){ box.x - 3, box.y - 3, box.w + 6, box.h + 6 }, C_LINE_HI, 1.0f);
+            if (se_ui_take_click(ui, box)) {
+                se_theme_accent(i);
+                g->progress.accent = i;
+                if (g->savePath[0]) se_game_save(g);
+            }
+        }
+        y += 46;
+    }
 
     {
         snprintf(buf, sizeof(buf), "СМЕНЫ %d/3 · ЗВЁЗД %d/9", shifts_done, stars);
         se_text(d, buf, x, y, 1, C_DIM);
         snprintf(buf, sizeof(buf), "АРХИВ D-AMPS: %s", g->progress.dampsUnlocked ? "ОТКРЫТ" : "ЗАКРЫТ");
-        se_text(d, buf, x, y + 14, 1, g->progress.dampsUnlocked ? C_AMBER : C_FAINT);
+        se_text(d, buf, x, y + 14, 1, g->progress.dampsUnlocked ? C_ACCENT : C_FAINT);
     }
     /* Footer: controls and licence, quiet and out of the way. */
     {
@@ -211,7 +277,7 @@ static void start_monitor(SeDraw *d, SeUi *ui, SeGame *g, SeRect area)
 void se_view_start(SeDraw *d, SeUi *ui, SeGame *g)
 {
     SeRect area = { 0, TOP_H, L_W, L_H - TOP_H };
-    se_fill(d, area, C_BG0);
+    page_bg(d, area);
     /* Quiet background grid, no glow or motion. */
     for (float x = 0; x < L_W; x += 48) se_vline(d, x, area.y, area.y + area.h, se_alpha(C_LINE_SOFT, 70));
     for (float y = area.y; y < area.y + area.h; y += 48) se_hline(d, 0, L_W, y, se_alpha(C_LINE_SOFT, 70));
@@ -379,7 +445,7 @@ void se_view_console(SeDraw *d, SeUi *ui, SeGame *g)
     const SeMissionInfo *info = current_info(g);
     char buf[128];
 
-    se_fill(d, (SeRect){ 0, TOP_H, L_W, L_H - TOP_H }, C_BG0);
+    page_bg(d, (SeRect){ 0, TOP_H, L_W, L_H - TOP_H });
 
     /* Left dock: SDR + knowledge. */
     sdr_dock(d, ui, g, left);
@@ -413,8 +479,8 @@ void se_view_console(SeDraw *d, SeUi *ui, SeGame *g)
     hint = (SeRect){ center.x, center.y + center.h - 82, center.w, 82 };
     se_fill(d, hint, C_BG1);
     se_frame(d, hint, C_LINE, 1.0f);
-    se_fill(d, (SeRect){ hint.x, hint.y + 1, 3, hint.h - 2 }, C_AMBER);
-    se_text(d, "ТИМУР · НАСТАВНИК", hint.x + 12, hint.y + 8, 1, C_AMBER);
+    se_fill(d, (SeRect){ hint.x, hint.y + 1, 3, hint.h - 2 }, C_ACCENT);
+    se_text(d, "ТИМУР · НАСТАВНИК", hint.x + 12, hint.y + 8, 1, C_ACCENT);
     {
         const char *text = (g->hintLevel > 0) ? info->hint : info->coach;
         se_text_box(d, text, (SeRect){ hint.x + 12, hint.y + 22, hint.w - 122, 56 }, 1, C_DIM, 0, NULL);
@@ -428,8 +494,8 @@ void se_view_console(SeDraw *d, SeUi *ui, SeGame *g)
         SeRect head = { right.x, right.y, right.w, 132 };
         se_fill(d, head, C_BG1);
         se_frame(d, head, C_LINE, 1.0f);
-        se_fill(d, (SeRect){ head.x + 1, head.y + 1, head.w - 2, 3 }, C_AMBER);
-        se_text(d, info->code, head.x + 12, head.y + 10, 1, C_AMBER);
+        se_fill(d, (SeRect){ head.x + 1, head.y + 1, head.w - 2, 3 }, C_ACCENT);
+        se_text(d, info->code, head.x + 12, head.y + 10, 1, C_ACCENT);
         se_text_box(d, info->title, (SeRect){ head.x + 12, head.y + 24, head.w - 24, 40 }, 2, C_TXT, 0, NULL);
         se_text_box(d, info->goal, (SeRect){ head.x + 12, head.y + 68, head.w - 24, 56 }, 1, C_DIM, 0, NULL);
         (void)buf;
@@ -575,7 +641,7 @@ void se_view_console(SeDraw *d, SeUi *ui, SeGame *g)
                 {
                     SeRect steps = { editor.x + 12, editor.y + 120, editor.w - 24, 150 };
                     se_dashed_rect(d, steps, C_LINE, 4.0f, 4.0f);
-                    se_text(d, "КАК СОБРАТЬ СЕТЬ", steps.x + 12, steps.y + 12, 1, C_AMBER);
+                    se_text(d, "КАК СОБРАТЬ СЕТЬ", steps.x + 12, steps.y + 12, 1, C_ACCENT);
                     se_text(d, "1. ЧИП ПЛОЩАДКИ — ПОСТАВИТЬ БС", steps.x + 12, steps.y + 34, 1, C_DIM);
                     se_text(d, "2. ВЫБРАТЬ БС НА КАРТЕ ИЛИ В СПИСКЕ", steps.x + 12, steps.y + 54, 1, C_DIM);
                     se_text(d, "3. НАСТРОИТЬ ВЫСОТУ, СЕКТОР, КАНАЛ", steps.x + 12, steps.y + 74, 1, C_DIM);
@@ -680,8 +746,8 @@ static void screen_panel(SeDraw *d, SeRect panel, const char *kicker, const char
 {
     se_fill(d, panel, C_BG1);
     se_frame(d, panel, C_LINE_HI, 1.0f);
-    se_fill(d, (SeRect){ panel.x + 1, panel.y + 1, panel.w - 2, 3 }, C_AMBER);
-    if (kicker) se_text(d, kicker, panel.x + 28, panel.y + 20, 1, C_AMBER);
+    se_fill(d, (SeRect){ panel.x + 1, panel.y + 1, panel.w - 2, 3 }, C_ACCENT);
+    if (kicker) se_text(d, kicker, panel.x + 28, panel.y + 20, 1, C_ACCENT);
     if (title) {
         int sc = 4;
         while (sc > 2 && se_text_width(title, sc) > (int)panel.w - 260) sc--;
@@ -717,7 +783,8 @@ void se_view_missions(SeDraw *d, SeUi *ui, SeGame *g)
         {
             char st[16];
             stars_text(st, sizeof(st), stars);
-            se_text(d, st, card.x + card.w - 110, card.y + 16, 3, stars > 0 ? C_OK : C_FAINT);
+            se_text(d, st, card.x + card.w - 110, card.y + 16, 3,
+                    stars > 0 ? C_GOLD : C_FAINT);
             snprintf(buf, sizeof(buf), "РЕКОРД %.0f", (double)g->progress.best[i]);
             se_text_right(d, buf, card.x + card.w - 14, card.y + 54, 1, C_DIM);
         }
@@ -736,7 +803,7 @@ void se_view_missions(SeDraw *d, SeUi *ui, SeGame *g)
         if (se_ui_button(ui, (SeRect){ side.x + 16, side.y + 170, side.w - 32, 40 }, "▧ ОТКРЫТЬ ПОЛИГОН", 1))
             se_game_start(g, SE_MODE_SANDBOX);
         snprintf(buf, sizeof(buf), "D-AMPS: %s", g->progress.dampsUnlocked ? "ОТКРЫТ" : "ЗАКРЫТ");
-        se_text(d, buf, side.x + 16, side.y + 226, 2, g->progress.dampsUnlocked ? C_AMBER : C_FAINT);
+        se_text(d, buf, side.x + 16, side.y + 226, 2, g->progress.dampsUnlocked ? C_ACCENT : C_FAINT);
         se_text(d, "Открывается после 3/3 смен", side.x + 16, side.y + 252, 1, C_FAINT);
     }
     {
@@ -786,12 +853,12 @@ void se_view_debrief(SeDraw *d, SeUi *ui, SeGame *g)
     se_fill(d, (SeRect){ 0, TOP_H, L_W, L_H - TOP_H }, se_alpha(C_BLACK, 150));
     se_fill(d, panel, C_BG1);
     se_frame(d, panel, C_LINE_HI, 1.0f);
-    se_fill(d, (SeRect){ panel.x + 1, panel.y + 1, panel.w - 2, 3 }, C_OK);
-    se_text(d, "СМЕНА ЗАКРЫТА", panel.x + 32, panel.y + 26, 1, C_OK);
+    se_fill(d, (SeRect){ panel.x + 1, panel.y + 1, panel.w - 2, 3 }, C_ACCENT);
+    se_text(d, "СМЕНА ЗАКРЫТА", panel.x + 32, panel.y + 26, 1, C_ACCENT);
     se_text(d, current_info(g)->title, panel.x + 32, panel.y + 44, 4, C_TXT);
 
     stars_text(buf, sizeof(buf), stars);
-    se_text(d, buf, panel.x + 32, panel.y + 100, 6, C_OK);
+    se_text(d, buf, panel.x + 32, panel.y + 100, 6, C_GOLD);
     snprintf(buf, sizeof(buf), "%.0f Б.", (double)score);
     se_text(d, buf, panel.x + 300, panel.y + 96, 5, C_TXT);
     se_text(d, "БАЛЛ", panel.x + 300, panel.y + 140, 1, C_FAINT);
@@ -820,11 +887,11 @@ void se_view_debrief(SeDraw *d, SeUi *ui, SeGame *g)
 
     if (g->progress.dampsUnlocked) {
         SeRect banner = { panel.x + 32, panel.y + 366, panel.w - 64, 60 };
-        se_fill(d, banner, se_alpha(C_AMBER, 22));
-        se_frame(d, banner, C_AMBER, 1.0f);
-        se_text(d, "АРХИВ ЧАСТОТ ОТКРЫТ: D-AMPS 800/1900 МГЦ", banner.x + 14, banner.y + 12, 2, C_AMBER);
+        se_fill(d, banner, se_alpha(C_ACCENT, 22));
+        se_frame(d, banner, C_ACCENT, 1.0f);
+        se_text(d, "АРХИВ ЧАСТОТ ОТКРЫТ: D-AMPS 800/1900 МГЦ", banner.x + 14, banner.y + 12, 2, C_ACCENT);
         se_text(d, "3/3 СМЕН · ТЕПЕРЬ ДОСТУПЕН ЧИП 800 И РЕТРО-ФОРМАТ В ПЕСОЧНИЦЕ",
-                banner.x + 14, banner.y + 38, 1, C_AMBER);
+                banner.x + 14, banner.y + 38, 1, C_ACCENT);
     }
     if (g->mode == SE_MODE_M3) {
         se_text(d, "ТЕПЕРЬ ЗАГЛЯНИ В ПЕСОЧНИЦУ: ТАМ МОЖНО ВКЛЮЧИТЬ РЕПИТЕР И ПОСМОТРЕТЬ, КАК ПАДАЕТ SINR.",
@@ -859,14 +926,14 @@ void se_view_training(SeDraw *d, SeUi *ui, SeGame *g)
         int cur = g->trainingLesson == i;
         se_fill(d, b, cur ? C_BG3 : C_BG2);
         se_frame(d, b, cur ? C_TXT : C_LINE, 1.0f);
-        if (cur) se_fill(d, (SeRect){ b.x, b.y, 3, b.h }, C_AMBER);
+        if (cur) se_fill(d, (SeRect){ b.x, b.y, 3, b.h }, C_ACCENT);
         if (se_ui_take_click(ui, b)) {
             g->trainingLesson = i;
             g->trainingPick = -1;
             g->trainingAnswered[i] = 0;
         }
         snprintf(buf, sizeof(buf), "%d", i + 1);
-        se_text(d, buf, b.x + 10, b.y + 10, 3, cur ? C_AMBER : C_FAINT);
+        se_text(d, buf, b.x + 10, b.y + 10, 3, cur ? C_ACCENT : C_FAINT);
         se_text_box(d, SE_LESSONS[i].title, (SeRect){ b.x + 40, b.y + 6, b.w - 54, 26 }, 1,
                     C_TXT, 0, NULL);
         se_text(d, SE_LESSONS[i].tag, b.x + 40, b.y + 36, 1, C_FAINT);
@@ -882,7 +949,7 @@ void se_view_training(SeDraw *d, SeUi *ui, SeGame *g)
         se_fill(d, body, C_BG2);
         se_frame(d, body, C_LINE, 1.0f);
         se_text(d, lesson->title, body.x + 20, body.y + 18, 3, C_TXT);
-        se_text(d, lesson->tag, body.x + 20, body.y + 50, 1, C_AMBER);
+        se_text(d, lesson->tag, body.x + 20, body.y + 50, 1, C_ACCENT);
         se_text_box(d, lesson->body, (SeRect){ body.x + 20, body.y + 74, body.w - 40, 300 }, 2,
                     C_DIM, 0, NULL);
     }
@@ -938,10 +1005,10 @@ void se_view_profession(SeDraw *d, SeUi *ui, SeGame *g)
                         580, 252 };
         se_fill(d, card, C_BG2);
         se_frame(d, card, C_LINE, 1.0f);
-        se_fill(d, (SeRect){ card.x, card.y, 3, card.h }, i == 0 ? C_AMBER : C_LINE_HI);
+        se_fill(d, (SeRect){ card.x, card.y, 3, card.h }, i == 0 ? C_ACCENT : C_LINE_HI);
         se_text_box(d, SE_CAREERS[i].role, (SeRect){ card.x + 18, card.y + 12, card.w - 36, 42 }, 2,
                     C_TXT, 0, NULL);
-        se_text(d, SE_CAREERS[i].base, card.x + 18, card.y + 64, 1, C_AMBER);
+        se_text(d, SE_CAREERS[i].base, card.x + 18, card.y + 64, 1, C_ACCENT);
         se_text(d, "ЧТО ДЕЛАЕТ", card.x + 18, card.y + 88, 1, C_FAINT);
         se_text_box(d, SE_CAREERS[i].does, (SeRect){ card.x + 18, card.y + 100, card.w - 36, 54 }, 1,
                     C_DIM, 0, NULL);
@@ -998,7 +1065,7 @@ void se_view_knowledge(SeDraw *d, SeUi *ui, SeGame *g)
     se_text_box(d, k->text, (SeRect){ panel.x + 32, panel.y + 110, panel.w - 120,
                                       (float)(nLines * se_line_height(2)) }, 2, C_DIM,
                 g->knowledgeScroll, NULL);
-    se_text(d, k->role, panel.x + 32, panel.y + panel.h - 76, 1, C_AMBER);
+    se_text(d, k->role, panel.x + 32, panel.y + panel.h - 76, 1, C_ACCENT);
     se_text(d, "СПРАВКА НЕ ОСТАНАВЛИВАЕТ СМЕНУ", panel.x + 32, panel.y + panel.h - 48, 1, C_FAINT);
     if (se_ui_button(ui, (SeRect){ panel.x + panel.w - 172, panel.y + 24, 140, 36 }, "ЗАКРЫТЬ ▸", 1)) {
         g->whyTopic = -1;

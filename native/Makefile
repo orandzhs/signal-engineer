@@ -35,6 +35,7 @@ APP_SRC := \
 	app/main.c \
 	app/draw.c \
 	app/ui.c \
+	app/theme.c \
 	app/views.c \
 	app/scene.c \
 	app/audio.c

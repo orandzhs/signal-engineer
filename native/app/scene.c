@@ -511,9 +511,9 @@ static void draw_profile_terrain(SeDraw *d, const ProfileData *pd, SeRect plot, 
         float x = plot.x + plot.w * t;
         float y = plot.y + plot.h * (1.0f - se_clampf(pd->h[i] / maxH, 0.0f, 1.0f));
         se_fill(d, (SeRect){ x, y, plot.w / (float)pd->n + 1.0f, plot.y + plot.h - y },
-                (SeColor){ 44, 52, 60, 255 });
+                (SeColor){ 52, 47, 43, 255 });
         se_fill(d, (SeRect){ x, y, plot.w / (float)pd->n + 1.0f, 2 },
-                (SeColor){ 78, 88, 98, 255 });
+                (SeColor){ 124, 111, 100, 255 });
     }
     /* Fresnel tube around the line of sight, then the sight line itself. */
     for (i = 0; i < pd->n; ++i) {
@@ -769,7 +769,7 @@ static void spectrum_plot(SeDraw *d, const SeSpectrum *sp, SeRect r)
     int i;
     float minDb = -118.0f, maxDb = -40.0f;
     char buf[32];
-    se_fill(d, r, (SeColor){ 9, 12, 15, 255 });
+    se_fill(d, r, (SeColor){ 26, 25, 24, 255 });
     /* dBm grid. */
     for (i = 0; i <= 3; ++i) {
         float db = minDb + (maxDb - minDb) * (float)i / 3.0f;
@@ -783,15 +783,15 @@ static void spectrum_plot(SeDraw *d, const SeSpectrum *sp, SeRect r)
         float x = r.x + (float)i / (float)(SE_SPEC_BINS - 1) * r.w;
         float y = r.y + r.h * (1.0f - se_clampf((sp->bins[i] - minDb) / (maxDb - minDb), 0.0f, 1.0f));
         float barW = r.w / (float)SE_SPEC_BINS + 1.0f;
-        se_fill(d, (SeRect){ x, y, barW, r.y + r.h - y }, se_alpha(C_STEEL, 55));
-        se_fill(d, (SeRect){ x, y, barW, 1.5f }, C_TXT);
+        se_fill(d, (SeRect){ x, y, barW, r.y + r.h - y }, se_alpha(C_BLUE, 48));
+        se_fill(d, (SeRect){ x, y, barW, 1.5f }, C_DIM);
     }
     /* VFO marker. */
     {
         float x = r.x + (sp->vfoMHz - (sp->centerMHz - sp->spanMHz * 0.5f)) / sp->spanMHz * r.w;
         if (x >= r.x && x <= r.x + r.w) {
-            se_vline(d, x, r.y, r.y + r.h, C_BRIGHT);
-            se_triangle(d, x, r.y, x - 5, r.y - 8, x + 5, r.y - 8, C_BRIGHT);
+            se_vline(d, x, r.y, r.y + r.h, C_ACCENT);
+            se_triangle(d, x, r.y, x - 5, r.y - 8, x + 5, r.y - 8, C_ACCENT);
         }
     }
     se_frame(d, r, C_LINE, 1.0f);
@@ -883,8 +883,15 @@ void se_scene_sdr(SeDraw *d, SeUi *ui, SeGame *g, SeRect rect)
                 }
             }
             if (locked) {
-                se_fill(d, (SeRect){ chip.x + chip.w - 8, chip.y + 6, 4, 6 }, C_WARN);
+                /* Small padlock instead of a loose mark: body plus shackle. */
+                float lx = chip.x + chip.w - 15.0f;
+                float ly = chip.y + 13.0f;
                 se_frame(d, chip, C_WARN, 1.0f);
+                if (chip.w >= 76.0f) {
+                    se_fill(d, (SeRect){ lx, ly, 8, 6 }, C_WARN);
+                    se_frame(d, (SeRect){ lx + 1.5f, ly - 4.0f, 5, 4 }, C_WARN, 1.0f);
+                    se_fill(d, (SeRect){ lx + 3, ly + 2, 2, 2 }, C_BG2);
+                }
             }
         }
     }
@@ -973,7 +980,7 @@ void se_scene_sdr(SeDraw *d, SeUi *ui, SeGame *g, SeRect rect)
 
         se_fill(d, vfo, C_BG2);
         se_frame(d, vfo, C_LINE, 1.0f);
-        se_fill(d, (SeRect){ vfo.x + 1, vfo.y + 1, 3, vfo.h - 2 }, C_AMBER);
+        se_fill(d, (SeRect){ vfo.x + 1, vfo.y + 1, 3, vfo.h - 2 }, C_ACCENT);
         se_text(d, "VFO", vfo.x + 12, vfo.y + 10, 1, C_FAINT);
         {
             int fs = se_text_width(se_fmt_freq_unit(buf, sizeof(buf), sp->vfoMHz), 3) + 24 < (int)vfo.w
@@ -1003,7 +1010,7 @@ void se_scene_sdr(SeDraw *d, SeUi *ui, SeGame *g, SeRect rect)
             SeRect note = { right.x, vfo.y + 224, right.w, right.h - 234 };
             se_fill(d, note, C_BG1);
             se_frame(d, note, C_LINE_SOFT, 1.0f);
-            se_text(d, "КАК ЧИТАТЬ", note.x + 10, note.y + 10, 1, C_AMBER);
+            se_text(d, "КАК ЧИТАТЬ", note.x + 10, note.y + 10, 1, C_ACCENT);
             se_text_box(d,
                         "Пик — несущая, полка — модуляция. Водопад показывает те же полосы во "
                         "времени: вертикальные столбы — помехи, редкие точки — слабые пакеты.",

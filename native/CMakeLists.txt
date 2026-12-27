@@ -42,6 +42,7 @@ add_executable(signal-engineer
   app/main.c
   app/draw.c
   app/ui.c
+  app/theme.c
   app/views.c
   app/scene.c
   app/audio.c

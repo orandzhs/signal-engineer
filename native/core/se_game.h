@@ -115,6 +115,7 @@ typedef struct SeProgress {
     float best[SE_SHIFT_COUNT];
     int lessons[3];
     int dampsUnlocked;
+    int accent; /* gruvbox accent id, 2 = orange, kept with the save */
 } SeProgress;
 
 typedef struct SeGame {

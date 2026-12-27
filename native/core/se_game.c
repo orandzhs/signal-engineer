@@ -207,6 +207,7 @@ void se_game_init(SeGame *g, const char *savePath)
     if (savePath && savePath[0]) snprintf(g->savePath, sizeof(g->savePath), "%s", savePath);
     g->whyTopic = -1;
     g->trainingLesson = 0;
+    g->progress.accent = 2; /* gruvbox orange, as in the web default */
     g->screen = SE_SCREEN_START;
     g->screenBeforeOverlay = SE_SCREEN_START;
     se_game_init_world(g);
@@ -837,6 +838,7 @@ int se_game_save(const SeGame *g)
     fprintf(f, "lessons %d %d %d\n", g->progress.lessons[0], g->progress.lessons[1],
             g->progress.lessons[2]);
     fprintf(f, "damps %d\n", g->progress.dampsUnlocked);
+    fprintf(f, "accent %d\n", g->progress.accent);
     fprintf(f, "sound %d\n", g->sound);
     fprintf(f, "sandbox traffic %.3f weather %d count %d preset %d incidents %d\n", g->sb.traffic,
             g->sb.weather, g->sb.count, g->sb.preset, g->sb.incidents);
@@ -892,6 +894,9 @@ int se_game_load(SeGame *g)
                           &g->progress.lessons[2]) == 3) {
             loaded = 1;
         } else if (sscanf(line, "damps %d", &g->progress.dampsUnlocked) == 1) {
+            loaded = 1;
+        } else if (sscanf(line, "accent %d", &g->progress.accent) == 1) {
+            g->progress.accent = se_clampi(g->progress.accent, 0, 7);
             loaded = 1;
         } else if (sscanf(line, "sound %d", &g->sound) == 1) {
             loaded = 1;

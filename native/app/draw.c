@@ -90,6 +90,19 @@ void se_fill(SeDraw *d, SeRect r, SeColor c)
     SDL_RenderFillRect(d->r, &o);
 }
 
+/* Vertical wash: the web original fades #282828 into the desk behind it. */
+void se_vgrad(SeDraw *d, SeRect r, SeColor top, SeColor bottom)
+{
+    float y = r.y;
+    float band = 3.0f;
+    while (y < r.y + r.h) {
+        float k = (y - r.y) / (r.h > 0.0f ? r.h : 1.0f);
+        float h = se_minf(band, r.y + r.h - y);
+        se_fill(d, (SeRect){ r.x, y, r.w, h }, se_mix(top, bottom, k));
+        y += h;
+    }
+}
+
 void se_fill_round(SeDraw *d, SeRect r, SeColor c)
 {
     /* "Chamfered" instrument panels: three rects is enough and stays pixel-crisp. */
@@ -361,25 +374,51 @@ SeRect se_clip_get(SeDraw *d)
 
 /* ------------------------------------------------------------- waterfall */
 
+/* Gruvbox ramps: the noise floor stays on the desk colour and every carrier
+ * climbs through brown into the accent, never into magenta. */
+typedef struct SeRampStop {
+    float t;
+    int r, g, b;
+} SeRampStop;
+
+static void ramp_pick(const SeRampStop *stops, int n, float v, int *r, int *g, int *b)
+{
+    int i;
+    v = se_clampf(v, 0.0f, 1.0f);
+    for (i = 0; i < n - 1; ++i) {
+        if (v <= stops[i + 1].t) {
+            float k = (v - stops[i].t) / (stops[i + 1].t - stops[i].t);
+            *r = (int)(stops[i].r + (float)(stops[i + 1].r - stops[i].r) * k);
+            *g = (int)(stops[i].g + (float)(stops[i + 1].g - stops[i].g) * k);
+            *b = (int)(stops[i].b + (float)(stops[i + 1].b - stops[i].b) * k);
+            return;
+        }
+    }
+    *r = stops[n - 1].r;
+    *g = stops[n - 1].g;
+    *b = stops[n - 1].b;
+}
+
 static void palette_lookup(int palette, float v, int *r, int *g, int *b)
 {
-    v = se_clampf(v, 0.0f, 1.0f);
-    if (palette == 1) { /* phosphor */
-        float t = powf(v, 1.1f);
-        *r = (int)(10 + t * 118);
-        *g = (int)(16 + t * 168);
-        *b = (int)(14 + t * 128);
-    } else if (palette == 2) { /* amber */
-        float t = powf(v, 1.1f);
-        *r = (int)(12 + t * 196);
-        *g = (int)(11 + t * 148);
-        *b = (int)(9 + t * 78);
-    } else { /* graphite */
-        float t = powf(v, 1.15f);
-        *r = (int)(9 + t * 150);
-        *g = (int)(12 + t * 158);
-        *b = (int)(16 + t * 167);
-    }
+    /* Warm graphite: stays neutral under any of the eight accents, the way the
+     * web field keeps its own palette. */
+    static const SeRampStop gruvbox[] = {
+        { 0.00f, 26, 27, 28 },   { 0.30f, 46, 43, 40 },   { 0.55f, 90, 80, 70 },
+        { 0.74f, 150, 135, 118 }, { 0.90f, 205, 190, 168 }, { 1.00f, 251, 241, 199 },
+    };
+    static const SeRampStop phosphor[] = {
+        { 0.00f, 26, 27, 28 },   { 0.30f, 44, 47, 38 },   { 0.54f, 88, 90, 30 },
+        { 0.72f, 121, 116, 14 }, { 0.90f, 184, 187, 38 }, { 1.00f, 214, 219, 149 },
+    };
+    static const SeRampStop amber[] = {
+        { 0.00f, 26, 27, 28 },   { 0.30f, 44, 42, 40 },   { 0.52f, 90, 74, 52 },
+        { 0.70f, 152, 84, 24 },  { 0.88f, 215, 153, 33 }, { 1.00f, 250, 189, 47 },
+    };
+    float t = powf(v, 1.12f);
+    if (palette == 1) ramp_pick(phosphor, 6, t, r, g, b);
+    else if (palette == 2) ramp_pick(amber, 6, t, r, g, b);
+    else ramp_pick(gruvbox, 6, t, r, g, b);
 }
 
 void se_draw_waterfall(SeDraw *d, const float rows[][256], int rowCount, int head, SeRect dst,
@@ -400,7 +439,8 @@ void se_draw_waterfall(SeDraw *d, const float rows[][256], int rowCount, int hea
             /* Soft knee keeps the loudest carriers from turning into flat white,
              * and a little per-cell grain gives the field an instrument texture. */
             float v = rows[srcRow][x];
-            float grain = (float)(((x * 37 + srcRow * 101) & 31) - 15) * 0.0022f;
+            float grain = (float)(((x * 37) & 31) - 15) * 0.0013f +
+                          (float)(((srcRow * 101) & 7) - 3) * 0.0006f;
             v = 1.0f - expf(-v * 1.9f);
             palette_lookup(palette, v + grain, &r, &g, &b);
             pixels[y * 256 + x] = 0xff000000u | ((uint32_t)r << 16) | ((uint32_t)g << 8) |
@@ -445,9 +485,10 @@ static SeColor terrain_color(const SeWorld *w, int gx, int gy, float *shade)
     float t;
     if (c->water) return C_WATER;
     t = se_clampf((c->h - 4.0f) / 230.0f, 0.0f, 1.0f);
-    col = se_mix((SeColor){ 20, 25, 31, 255 }, (SeColor){ 66, 76, 88, 255 }, t);
-    if (c->forest) col = se_mix(col, (SeColor){ 30, 44, 34, 255 }, 0.6f);
-    if (c->urban) col = se_mix(col, (SeColor){ 46, 52, 58, 255 }, 0.55f);
+    /* Warm gruvbox relief: low ground is desk-dark, ridges go to line-hi brown. */
+    col = se_mix((SeColor){ 38, 37, 35, 255 }, (SeColor){ 106, 94, 80, 255 }, t);
+    if (c->forest) col = se_mix(col, C_FOREST, 0.55f);
+    if (c->urban) col = se_mix(col, (SeColor){ 92, 78, 66, 255 }, 0.55f);
 
     /* Cheap hillshade: light from the north-west. */
     {
@@ -512,7 +553,7 @@ void se_draw_map(SeDraw *d, const void *worldPtr, int mapLayer, SeRect dst)
                 float y0 = (SE_MAP_H - r->y[k - 1]) * 540.0f / SE_MAP_H;
                 float x1 = r->x[k] * 720.0f / SE_MAP_W;
                 float y1 = (SE_MAP_H - r->y[k]) * 540.0f / SE_MAP_H;
-                map_line(x0, y0, x1, y1, (SeColor){ 70, 78, 88, 255 }, 1);
+                map_line(x0, y0, x1, y1, (SeColor){ 124, 111, 100, 255 }, 1);
             }
         }
         /* Buildings. */
@@ -525,7 +566,7 @@ void se_draw_map(SeDraw *d, const void *worldPtr, int mapLayer, SeRect dst)
             if (bw < 2) bw = 2;
             if (bh < 2) bh = 2;
             for (int yy = 0; yy < bh; ++yy)
-                for (int xx = 0; xx < bw; ++xx) map_plot(x0 + xx, y0 + yy, (SeColor){ 120, 130, 140, 255 });
+                for (int xx = 0; xx < bw; ++xx) map_plot(x0 + xx, y0 + yy, (SeColor){ 168, 153, 132, 255 });
         }
         SDL_UpdateTexture(d->map, NULL, map_pixels, 720 * (int)sizeof(uint32_t));
         d->mapValid = 1;
