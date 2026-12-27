@@ -74,89 +74,71 @@ static void page_bg(SeDraw *d, SeRect area)
 
 /* ----------------------------------------------------------------- top bar */
 
-/* Web menu button: no frame, accent label, warm wash on hover. */
-static int topbar_item(SeUi *ui, SeRect r, const char *label, int active)
+/* Web menubar: the brand is a button back to the start screen. */
+static void topbar_brand(SeDraw *d, SeUi *ui, SeGame *g, float barH)
 {
-    SeDraw *d = ui->d;
-    int hover = se_ui_hover(ui, r);
-    int clicked = se_ui_take_click(ui, r);
-    int scale = 2;
-    se_fill(d, r, hover ? C_BG3 : C_BG1);
-    if (active) {
-        se_fill(d, (SeRect){ r.x, r.y, r.w, 1 }, C_LINE_HI);
-        se_fill(d, (SeRect){ r.x, r.y + r.h - 3, r.w, 3 }, C_ACCENT);
-    } else if (hover) {
-        se_fill(d, (SeRect){ r.x, r.y, r.w, 1 }, C_LINE);
+    static const float heights[4] = { 10.0f, 17.0f, 26.0f, 21.0f };
+    static const int alphas[4] = { 140, 190, 255, 235 };
+    SeRect hit = { 8, 0, 250, barH };
+    int i;
+    for (i = 0; i < 4; ++i) {
+        se_fill(d, (SeRect){ 14.0f + (float)i * 7.0f, barH - 14.0f - heights[i], 5.0f, heights[i] },
+                se_alpha(C_ACCENT, alphas[i]));
     }
-    se_text_centered(d, label, r.x + r.w * 0.5f,
-                     r.y + floorf((r.h - (float)se_text_height(scale)) * 0.5f), scale,
-                     active ? C_ACCENT_HI : C_ACCENT);
-    return clicked;
+    se_text(d, "SIGNAL ENGINEER", 48, floorf((barH - (float)se_text_height(2)) * 0.5f), 2,
+            C_BRIGHT);
+    if (se_ui_take_click(ui, hit)) {
+        if (g->screen != SE_SCREEN_START) {
+            g->overlay = SE_OVERLAY_NONE;
+            g->screen = SE_SCREEN_START;
+            g->menuStep = SE_MENU_MAIN;
+            if (g->savePath[0]) se_game_save(g);
+        } else {
+            g->menuStep = SE_MENU_MAIN;
+        }
+    }
+}
+
+/* Which section the bar labels; empty on the title screen, as in the web build. */
+static const char *section_title(const SeGame *g)
+{
+    switch (g->screen) {
+    case SE_SCREEN_MISSIONS: return "СМЕНЫ";
+    case SE_SCREEN_TRAINING: return "ОБУЧЕНИЕ";
+    case SE_SCREEN_PROFESSION: return "ПРОФЕССИЯ";
+    case SE_SCREEN_PROJECT: return "О ПРОЕКТЕ";
+    case SE_SCREEN_DEBRIEF: return "ИТОГИ СМЕНЫ";
+    case SE_SCREEN_GAME: return se_game_mode_code(g);
+    default: return "";
+    }
 }
 
 static void topbar(SeDraw *d, SeUi *ui, SeGame *g)
 {
     /* The web menu keeps a 66 px bar; the console screens stay compact. */
     float barH = (g->screen == SE_SCREEN_START) ? START_BAR : TOP_H;
-    SeRect bar = { 0, 0, L_W, barH };
-    float x, by;
+    float x;
     int i;
-    se_fill(d, bar, C_BG1);
+    se_fill(d, (SeRect){ 0, 0, L_W, barH }, C_BG1);
     se_hline(d, 0, L_W, barH - 1, C_LINE);
-    by = floorf((barH - 30.0f) * 0.5f);
 
-    /* Brand: four rising accent bars, as in the web menu. */
-    {
-        static const float heights[4] = { 10.0f, 17.0f, 26.0f, 21.0f };
-        static const int alphas[4] = { 140, 190, 255, 235 };
-        for (i = 0; i < 4; ++i) {
-            se_fill(d, (SeRect){ 14.0f + (float)i * 7.0f, barH - 14.0f - heights[i], 5.0f,
-                                 heights[i] },
-                    se_alpha(C_ACCENT, alphas[i]));
-        }
-    }
-    se_text(d, "SIGNAL ENGINEER", 48, floorf((barH - (float)se_text_height(2)) * 0.5f), 2,
-            C_BRIGHT);
-    x = 48.0f + (float)se_text_width("SIGNAL ENGINEER", 2) + 14.0f;
-    se_vline(d, x, barH * 0.25f, barH * 0.75f, C_LINE);
-    x += 12.0f;
+    topbar_brand(d, ui, g, barH);
+    x = 48.0f + (float)se_text_width("SIGNAL ENGINEER", 2) + 16.0f;
+    se_vline(d, x, barH * 0.22f, barH * 0.78f, C_LINE);
+    x += 14.0f;
+    se_text(d, section_title(g), x, floorf((barH - (float)se_text_height(1)) * 0.5f), 1, C_DIM);
 
+    /* Right side: build tag and the ☰ game menu of the web menubar. */
     {
-        const char *labels[4] = { "СТАРТ", "СМЕНЫ", "ОБУЧЕНИЕ", "ПЕСОЧНИЦА" };
-        int active[4] = {
-            g->screen == SE_SCREEN_START,
-            g->screen == SE_SCREEN_MISSIONS,
-            g->screen == SE_SCREEN_TRAINING,
-            g->screen == SE_SCREEN_GAME && g->mode == SE_MODE_SANDBOX,
-        };
-        for (i = 0; i < 4; ++i) {
-            float w = (float)se_text_width(labels[i], 2) + 26;
-            SeRect b = { x, 0, w, barH - 1 };
-            if (topbar_item(ui, b, labels[i], active[i])) {
-                if (i == 0) g->screen = SE_SCREEN_START;
-                else if (i == 1) g->screen = SE_SCREEN_MISSIONS;
-                else if (i == 2) g->screen = SE_SCREEN_TRAINING;
-                else se_game_start(g, SE_MODE_SANDBOX);
-            }
-            x += w + 4.0f;
-        }
-    }
-
-    /* Right side: build tag, sound and help. */
-    {
-        float rx = L_W - 8;
-        SeRect help = { rx - 30, by, 30, 30 };
-        if (se_ui_button(ui, help, "?", 1)) g->screen = SE_SCREEN_PROJECT;
-        rx -= 36;
-        {
-            SeRect snd = { rx - 118, by, 118, 30 };
-            if (se_ui_button(ui, snd, g->sound ? "ЗВУК: ВКЛ" : "ЗВУК: ВЫКЛ", 1)) {
-                g->sound = !g->sound;
-                if (!g->sound) g->spectrum.listening = 0;
-            }
-            rx -= 126;
-        }
-        se_text_right(d, "C99 · SDL3", rx, floorf(barH * 0.5f - 5.0f), 1, C_FAINT);
+        SeRect menu = { L_W - 40.0f, floorf((barH - 30.0f) * 0.5f), 30, 30 };
+        int hover = se_ui_hover(ui, menu);
+        se_text_right(d, "C99 · SDL3", menu.x - 14.0f, floorf(barH * 0.5f - 5.0f), 1, C_FAINT);
+        se_fill(d, menu, hover ? C_BG3 : C_BG2);
+        se_frame(d, menu, hover ? C_ACCENT : C_LINE, 1.0f);
+        for (i = 0; i < 3; ++i)
+            se_fill(d, (SeRect){ menu.x + 8, menu.y + 9 + (float)i * 5, 14, 2 }, C_TXT);
+        if (se_ui_take_click(ui, menu))
+            g->overlay = (g->overlay == SE_OVERLAY_GAME) ? SE_OVERLAY_NONE : SE_OVERLAY_GAME;
     }
 }
 
@@ -172,29 +154,80 @@ static void stars_text(char *buf, size_t size, int stars)
     }
 }
 
+/* Shrink a label until it fits: the same rule the widgets use. */
+static int fit_text(const char *s, float w, float pad, int preferred)
+{
+    int sc = preferred;
+    if (!s) return 1;
+    while (sc > 1 && (float)se_text_width(s, sc) + pad > w) sc--;
+    return sc;
+}
+
+/* -------------------------------------------------- title-menu widgets */
+
+/* Web .st-menu-button: a full-width bar of the four-entry title menu. */
+static int st_menu_button(SeUi *ui, SeRect r, const char *label, int enabled, int primary)
+{
+    SeDraw *d = ui->d;
+    int hover = enabled && se_ui_hover(ui, r);
+    int clicked = enabled && se_ui_take_click(ui, r);
+    SeColor fill = primary ? (hover ? C_ACCENT_HI : C_ACCENT) : (hover ? C_BG3 : C_BG2);
+    SeColor fg = primary ? C_BG1 : (enabled ? (hover ? C_ACCENT_HI : C_ACCENT) : C_FAINT);
+    int scale = fit_text(label, r.w, 24.0f, 2);
+
+    se_fill(d, r, fill);
+    se_frame(d, r, primary ? fill : (hover ? C_ACCENT : C_LINE), 1.0f);
+    if (!primary) se_fill(d, (SeRect){ r.x + 1, r.y + 1, r.w - 2, 1 }, se_alpha(C_LINE_HI, 70));
+    se_text_centered(d, label, r.x + r.w * 0.5f,
+                     r.y + floorf((r.h - (float)se_text_height(scale)) * 0.5f), scale, fg);
+    return clicked;
+}
+
+/* Framed column of the title menu, as #start-main-menu in the web build. */
+static void st_menu_frame(SeDraw *d, SeRect r)
+{
+    se_fill(d, r, se_alpha(C_BG1, 246));
+    se_frame(d, r, C_LINE, 1.0f);
+    se_fill(d, (SeRect){ r.x + 1, r.y + 1, r.w - 2, 1 }, se_alpha(C_LINE_HI, 120));
+}
+
+/* Web .st-shift card: index and stars, mission title, best result. */
+static int st_shift_card(SeUi *ui, SeRect r, int index, int stars, const char *title, const char *note,
+                         int next)
+{
+    SeDraw *d = ui->d;
+    char head[32];
+    int hover = se_ui_hover(ui, r);
+    int clicked = se_ui_take_click(ui, r);
+    snprintf(head, sizeof(head), "0%d · %s%s%s", index + 1, stars > 0 ? "★" : "☆",
+             stars > 1 ? "★" : "☆", stars > 2 ? "★" : "☆");
+    se_fill(d, r, hover ? C_BG3 : C_BG2);
+    se_frame(d, r, hover ? C_LINE_HI : C_LINE, 1.0f);
+    if (stars >= 3) se_fill(d, (SeRect){ r.x, r.y, 3, r.h }, C_OK);
+    if (next) se_fill(d, (SeRect){ r.x + 1, r.y + r.h - 3, r.w - 2, 2 }, C_ACCENT);
+    se_text(d, head, r.x + 10, r.y + 6, 1, stars > 0 ? C_GOLD : C_FAINT);
+    se_text(d, title, r.x + 10, r.y + 20, 2, C_TXT);
+    if (note) {
+        /* Long tags (shift 3) would run past the card edge: clip, don't shrink. */
+        se_clip(d, (SeRect){ r.x + 8, r.y + 30, r.w - 16, 24 });
+        se_text(d, note, r.x + 10, r.y + 39, 1, C_FAINT);
+        se_clip_off(d);
+    }
+    return clicked;
+}
+
+static void st_menu_heading(SeDraw *d, SeRect r, const char *text)
+{
+    se_text(d, text, r.x, r.y, 1, C_ACCENT);
+    se_text_right(d, "ESC · НАЗАД", r.x + r.w, r.y, 1, C_FAINT);
+}
+
+
 /* Caption above the hero title: a 22x2 accent bar plus tracked caps. */
 static void start_eyebrow(SeDraw *d, float x, float y, const char *text)
 {
     se_fill(d, (SeRect){ x, y + 3, 22, 2 }, C_ACCENT);
     se_text(d, text, x + 32, y - 4, 1, C_ACCENT);
-}
-
-/* Body paragraph wrapped to the column; returns the height it consumed. */
-static void start_paragraph(SeDraw *d, SeRect box, const char *text, SeColor col, float *height)
-{
-    SeTextLine lines[12];
-    char buf[256];
-    int n = se_text_wrap(text, (int)box.w, 2, lines, 12);
-    int lh = se_line_height(2);
-    int i;
-    for (i = 0; i < n; ++i) {
-        int len = lines[i].len;
-        if (len > (int)sizeof(buf) - 1) len = (int)sizeof(buf) - 1;
-        memcpy(buf, lines[i].start, (size_t)len);
-        buf[len] = 0;
-        se_text(d, buf, box.x, box.y + (float)i * (float)lh, 2, col);
-    }
-    if (height) *height = (float)(n * lh);
 }
 
 /* Right-hand analyzer of the web menu: live spectrum, band chips, big readout. */
@@ -247,7 +280,7 @@ void se_view_start(SeDraw *d, SeUi *ui, SeGame *g)
     SeRect area = { 0, START_BAR, L_W, L_H - START_BAR };
     float cw = L_W - 2.0f * START_PAD;
     float x0, leftW, rightX, rightW, y, gy;
-    char buf[160], badge[16];
+    char buf[160];
     int i, next = SE_SHIFT_COUNT, shiftsDone = 0, stars = 0;
 
     if (cw > START_MAXW) cw = START_MAXW;
@@ -274,101 +307,97 @@ void se_view_start(SeDraw *d, SeUi *ui, SeGame *g)
                                                  : "СМЕНЫ ПРОЙДЕНЫ · СВОБОДНЫЙ ЭФИР");
     y += 26;
     se_text(d, "SIGNAL ENGINEER", x0, y, 6, C_BRIGHT);
-    y += (float)se_text_height(6) + 30;
-    {
-        float h = 0;
-        start_paragraph(d, (SeRect){ x0, y, leftW - 6.0f, 0 }, SE_START_TAGLINE, C_DIM, &h);
-        y += h + 30;
-    }
+    y += (float)se_text_height(6) + 26;
 
-    /* ------------------------------------------------ primary actions */
-    if (next >= SE_SHIFT_COUNT) {
-        if (se_ui_primary_wide(ui, (SeRect){ x0, y, 306, 52 }, "СВОБОДНЫЙ ЭФИР", 2, 1))
-            se_game_start(g, SE_MODE_SANDBOX);
-    } else {
-        snprintf(buf, sizeof(buf), "▶ %s СМЕНА 0%d", shiftsDone ? "ПРОДОЛЖИТЬ" : "НАЧАТЬ",
-                 next + 1);
-        if (se_ui_primary_wide(ui, (SeRect){ x0, y, 306, 52 }, buf, 2, 1))
-            se_game_start(g, (SeMode)next);
-    }
-    if (se_ui_button(ui, (SeRect){ x0 + 318, y, 176, 52 }, "ОБУЧЕНИЕ", 1))
-        g->screen = SE_SCREEN_TRAINING;
-    y += 66;
-
+    /* Title menu, mirroring #start-main-menu / #start-play-options of the web:
+     * a framed column whose first entry opens the play submenu. */
     {
-        static const char *labels[3] = { "СМЕНЫ И ЗВЁЗДЫ", "ПЕСОЧНИЦА", "О ПРОЕКТЕ" };
-        float sx = x0;
-        for (i = 0; i < 3; ++i) {
-            float w = (float)se_text_width(labels[i], 2) + 26.0f;
-            if (se_ui_button(ui, (SeRect){ sx, y, w, 34 }, labels[i], 1)) {
-                if (i == 0) g->screen = SE_SCREEN_MISSIONS;
-                else if (i == 1) se_game_start(g, SE_MODE_SANDBOX);
-                else g->screen = SE_SCREEN_PROJECT;
+        float mw = 372.0f;
+        float bx = x0 + 10.0f;
+        float bw = mw - 20.0f;
+        float h;
+
+        if (g->menuStep == SE_MENU_MAIN) {
+            h = 20.0f + 4.0f * 44.0f + 3.0f * 7.0f;
+            st_menu_frame(d, (SeRect){ x0, y, mw, h });
+            if (st_menu_button(ui, (SeRect){ bx, y + 10, bw, 44 }, "Играть", 1, 0))
+                g->menuStep = SE_MENU_PLAY;
+            if (st_menu_button(ui, (SeRect){ bx, y + 61, bw, 44 }, "Настройки", 1, 0))
+                g->overlay = SE_OVERLAY_SETTINGS;
+            if (st_menu_button(ui, (SeRect){ bx, y + 112, bw, 44 }, "О проекте", 1, 0))
+                g->screen = SE_SCREEN_PROJECT;
+            if (st_menu_button(ui, (SeRect){ bx, y + 163, bw, 44 }, "Выход", 1, 0))
+                g->overlay = SE_OVERLAY_QUIT;
+        } else if (g->menuStep == SE_MENU_PLAY) {
+            h = 20.0f + 5.0f * 44.0f + 4.0f * 7.0f + 22.0f;
+            st_menu_frame(d, (SeRect){ x0, y, mw, h });
+            st_menu_heading(d, (SeRect){ bx, y + 10, bw, 12 }, "ИГРАТЬ");
+            if (st_menu_button(ui, (SeRect){ bx, y + 32, bw, 44 }, "Продолжить", g->session, 0))
+                g->screen = SE_SCREEN_GAME;
+            if (st_menu_button(ui, (SeRect){ bx, y + 83, bw, 44 }, "Новая игра", 1, 0))
+                g->menuStep = SE_MENU_NEW;
+            if (st_menu_button(ui, (SeRect){ bx, y + 134, bw, 44 }, "Загрузить", 1, 0)) {
+                if (g->savePath[0] && se_game_load(g))
+                    se_game_log(g, SE_LOG_OK, "Прогресс прочитан из файла сохранения.");
+                else
+                    se_game_log(g, SE_LOG_WARN, "Файла сохранения нет — играем с чистого прогресса.");
             }
-            sx += w + 7.0f;
+            if (st_menu_button(ui, (SeRect){ bx, y + 185, bw, 44 }, "Обучение", 1, 0))
+                g->screen = SE_SCREEN_TRAINING;
+            if (st_menu_button(ui, (SeRect){ bx, y + 236, bw, 44 }, "Назад", 1, 0))
+                g->menuStep = SE_MENU_MAIN;
+        } else {
+            float by = y + 32.0f;
+            h = 32.0f + 44.0f + 51.0f + 2.0f * 63.0f + 63.0f + 51.0f + 10.0f;
+            st_menu_frame(d, (SeRect){ x0, y, mw, h });
+            st_menu_heading(d, (SeRect){ bx, y + 10, bw, 12 }, "НОВАЯ ИГРА");
+            if (next >= SE_SHIFT_COUNT)
+                snprintf(buf, sizeof(buf), "▶ ИГРАТЬ · ПЕСОЧНИЦА");
+            else
+                snprintf(buf, sizeof(buf), "▶ %s ОБУЧЕНИЕ · УРОВЕНЬ 0%d",
+                         shiftsDone ? "ПРОДОЛЖИТЬ" : "НАЧАТЬ", next + 1);
+            if (st_menu_button(ui, (SeRect){ bx, by, bw, 44 }, buf, 1, 1)) {
+                if (next >= SE_SHIFT_COUNT) se_game_start(g, SE_MODE_SANDBOX);
+                else se_game_start(g, (SeMode)next);
+            }
+            by += 51.0f;
+            for (i = 0; i < SE_SHIFT_COUNT; ++i) {
+                int st = g->progress.stars[i];
+                if (g->progress.best[i] > 0.0f)
+                    snprintf(buf, sizeof(buf), "лучший %.0f б.", (double)g->progress.best[i]);
+                else
+                    snprintf(buf, sizeof(buf), "%s", SE_MISSIONS[i].tags);
+                if (st_shift_card(ui, (SeRect){ bx, by, bw, 56 }, i, st, SE_MISSIONS[i].title, buf,
+                                  i == next))
+                    se_game_start(g, (SeMode)i);
+                by += 63.0f;
+            }
+            if (st_menu_button(ui, (SeRect){ bx, by, bw, 44 }, "Песочница · конструктор", 1, 0))
+                se_game_start(g, SE_MODE_SANDBOX);
+            by += 51.0f;
+            if (st_menu_button(ui, (SeRect){ bx, by, bw, 44 }, "Назад", 1, 0))
+                g->menuStep = SE_MENU_PLAY;
+            by += 51.0f;
+            (void)by;
         }
+        y += h + 18.0f;
     }
-    y += 48;
 
-    /* Gruvbox accent picker, the only settings control on this screen. */
     {
-        se_text(d, "АКЦЕНТ", x0, y + 5, 1, C_FAINT);
-        for (i = 0; i < SE_ACCENT_COUNT; ++i) {
-            SeRect box = { x0 + 62 + (float)i * 26, y, 20, 20 };
-            int active = se_theme_accent_id() == i;
-            se_fill(d, box, se_theme_accent_color(i));
-            se_frame(d, box, active ? C_BRIGHT : C_LINE, active ? 2.0f : 1.0f);
-            if (active)
-                se_frame(d, (SeRect){ box.x - 3, box.y - 3, box.w + 6, box.h + 6 }, C_LINE_HI,
-                         1.0f);
-            if (se_ui_take_click(ui, box)) {
-                se_theme_accent(i);
-                g->progress.accent = i;
-                if (g->savePath[0]) se_game_save(g);
-            }
-        }
+        float span = (float)se_text_width("СМЕНЫ 0/3 · ЗВЁЗД 0/9 · АРХИВ D-AMPS: ЗАКРЫТ", 1);
+        (void)span;
+        snprintf(buf, sizeof(buf), "СМЕНЫ %d/3 · ЗВЁЗД %d/9 · АРХИВ D-AMPS: %s", shiftsDone, stars,
+                 g->progress.dampsUnlocked ? "ОТКРЫТ" : "ЗАКРЫТ");
+        se_text(d, buf, x0, y, 1, g->progress.dampsUnlocked ? C_ACCENT : C_DIM);
+        se_text(d, "МЫШЬ ИЛИ ПАЛЕЦ · ESC НАЗАД · M ЗВУК · F11 ЭКРАН · H ПОДСКАЗКА", x0, y + 16, 1,
+                C_FAINT);
     }
-    y += 44;
-
-    /* ------------------------------------------------------ shift cards */
-    {
-        float cardW = (leftW - 10.0f) / 2.0f;
-        float cardH = 72.0f;
-        for (i = 0; i < 4; ++i) {
-            SeRect card = { x0 + (float)(i % 2) * (cardW + 10.0f),
-                            y + (float)(i / 2) * (cardH + 10.0f), cardW, cardH };
-            const char *title, *sub;
-            int state = 0, clicked;
-            if (i < SE_SHIFT_COUNT) {
-                int s = g->progress.stars[i];
-                title = SE_MISSIONS[i].title;
-                sub = SE_MISSIONS[i].tags;
-                state = s >= 3 ? 1 : (s > 0 ? 2 : 0);
-                snprintf(badge, sizeof(badge), "%s%s%s", s > 0 ? "★" : "☆",
-                         s > 1 ? "★" : "☆", s > 2 ? "★" : "☆");
-            } else {
-                title = "Свободный эфир";
-                sub = "песочница · свой эфир без проверки";
-                badge[0] = 0;
-            }
-            clicked = se_ui_card(ui, card, title, sub, state, badge[0] ? badge : NULL);
-            if (i == next)
-                se_fill(d, (SeRect){ card.x + 1, card.y + card.h - 3, card.w - 2, 2 }, C_ACCENT);
-            if (clicked) {
-                if (i < SE_SHIFT_COUNT) se_game_start(g, (SeMode)i);
-                else se_game_start(g, SE_MODE_SANDBOX);
-            }
-        }
-        y += 2.0f * (cardH + 10.0f) + 14.0f;
-    }
-
-    se_text(d, "МЫШЬ ИЛИ ПАЛЕЦ · ESC НАЗАД · M ЗВУК · F11 ЭКРАН · H ПОДСКАЗКА", x0, y, 1,
-            C_FAINT);
 
     /* Briefing of the shift that is next in line: goal and coach line. */
     {
         const SeMissionInfo *m = next < SE_SHIFT_COUNT ? &SE_MISSIONS[next] : &SANDBOX_INFO;
-        SeRect brief = { x0, y + 22.0f, cw, 104 };
+        /* Anchored to the footer: the menu column stays top-aligned. */
+        SeRect brief = { x0, L_H - 58.0f - 104.0f, cw, 104 };
         se_fill(d, brief, se_alpha(C_BG1, 210));
         se_frame(d, brief, C_LINE, 1.0f);
         se_fill(d, (SeRect){ brief.x, brief.y, 3, brief.h }, C_ACCENT);
@@ -1191,6 +1220,153 @@ void se_view_knowledge(SeDraw *d, SeUi *ui, SeGame *g)
         g->knowledgeScroll =
             se_maxf(0.0f, g->knowledgeScroll - (float)ui->scroll * 44.0f);
     }
+}
+
+/* -------------------------------------------------------------- overlays */
+
+
+/* Shared dialog of the web build: scrim, accent-topped panel, title block.
+ * Returns the body rect the caller fills with rows and buttons. */
+static SeRect modal_frame(SeDraw *d, float w, float h, const char *title, const char *sub)
+{
+    SeRect r = { floorf((L_W - w) * 0.5f), floorf((L_H - h) * 0.5f), w, h };
+    se_fill(d, (SeRect){ 0, 0, L_W, L_H }, se_alpha(C_BLACK, 172));
+    se_fill(d, r, C_BG1);
+    se_frame(d, r, C_LINE_HI, 1.0f);
+    se_fill(d, (SeRect){ r.x, r.y, r.w, 3 }, C_ACCENT);
+    se_text(d, title, r.x + 22, r.y + 24, 3, C_BRIGHT);
+    if (sub) se_text(d, sub, r.x + 22, r.y + 52, 1, C_FAINT);
+    return (SeRect){ r.x + 22, r.y + (sub ? 80.0f : 66.0f), w - 44,
+                     h - (sub ? 100.0f : 86.0f) };
+}
+
+/* «Меню» из игрового пульта: те же пункты, что в ☰ веб-версии. */
+static void overlay_game_menu(SeDraw *d, SeUi *ui, SeGame *g)
+{
+    SeRect body = modal_frame(d, 400, 470, "МЕНЮ", section_title(g));
+    float bw = body.w, by = body.y;
+
+    if (st_menu_button(ui, (SeRect){ body.x, by, bw, 44 }, "Продолжить", 1, 1))
+        g->overlay = SE_OVERLAY_NONE;
+    by += 51.0f;
+    if (st_menu_button(ui, (SeRect){ body.x, by, bw, 44 }, "Настройки", 1, 0))
+        g->overlay = SE_OVERLAY_SETTINGS;
+    by += 51.0f;
+    if (st_menu_button(ui, (SeRect){ body.x, by, bw, 44 }, "Как играть", 1, 0)) {
+        g->overlay = SE_OVERLAY_NONE;
+        g->screen = SE_SCREEN_TRAINING;
+    }
+    by += 51.0f;
+    if (st_menu_button(ui, (SeRect){ body.x, by, bw, 44 }, "Профессия", 1, 0)) {
+        g->overlay = SE_OVERLAY_NONE;
+        g->screen = SE_SCREEN_PROFESSION;
+    }
+    by += 51.0f;
+    if (st_menu_button(ui, (SeRect){ body.x, by, bw, 44 }, "О проекте", 1, 0)) {
+        g->overlay = SE_OVERLAY_NONE;
+        g->screen = SE_SCREEN_PROJECT;
+    }
+    by += 51.0f;
+    if (st_menu_button(ui, (SeRect){ body.x, by, bw, 44 }, "Смену заново", g->session, 0)) {
+        g->overlay = SE_OVERLAY_NONE;
+        se_game_start(g, g->mode);
+    }
+    by += 51.0f;
+    if (st_menu_button(ui, (SeRect){ body.x, by, bw, 44 }, "Выйти в главное меню", 1, 0)) {
+        g->overlay = SE_OVERLAY_NONE;
+        g->screen = SE_SCREEN_START;
+        g->menuStep = SE_MENU_MAIN;
+        if (g->savePath[0]) se_game_save(g);
+    }
+}
+
+/* «Настройки» веб-версии: пульт, покрытие на воде, акцентный цвет. */
+static void overlay_settings(SeDraw *d, SeUi *ui, SeGame *g)
+{
+    static const char *rows[2] = { "Звуки пульта", "Показывать покрытие на воде" };
+    static const char *notes[2] = {
+        "Клики и сигналы · прослушка VFO включается отдельной кнопкой у SDR",
+        "Только заливка карты: расчёт сигнала и замеры над морем не меняются"
+    };
+    SeRect body = modal_frame(d, 660, 436, "НАСТРОЙКИ", "ИГРОВОЙ ПУЛЬТ И СТАРТОВЫЙ ЭКРАН");
+    float y = body.y;
+    int i;
+
+    for (i = 0; i < 2; ++i) {
+        int on = i == 0 ? g->sound : g->showWater;
+        se_text(d, rows[i], body.x, y, 2, C_TXT);
+        se_text(d, notes[i], body.x, y + 21, 1, C_FAINT);
+        if (st_menu_button(ui, (SeRect){ body.x + body.w - 96, y + 4, 96, 30 }, on ? "Вкл" : "Выкл",
+                           1, 0)) {
+            if (i == 0) g->sound = !g->sound;
+            else g->showWater = !g->showWater;
+            if (g->savePath[0]) se_game_save(g);
+        }
+        y += 56.0f;
+    }
+
+    se_hline(d, body.x, body.x + body.w, y + 2, C_LINE_SOFT);
+    se_text(d, "АКЦЕНТНЫЙ ЦВЕТ · GRUVBOX", body.x, y + 14, 1, C_ACCENT);
+    y += 30.0f;
+    for (i = 0; i < SE_ACCENT_COUNT; ++i) {
+        float bw = (body.w - 18.0f) / 4.0f;
+        SeRect b = { body.x + (float)(i % 4) * (bw + 6.0f), y + (float)(i / 4) * 40.0f, bw, 34 };
+        int active = se_theme_accent_id() == i;
+        int hover = se_ui_hover(ui, b);
+        se_fill(d, b, active ? C_BG3 : (hover ? C_BG3 : C_BG2));
+        se_frame(d, b, active ? C_ACCENT : (hover ? C_LINE_HI : C_LINE), active ? 2.0f : 1.0f);
+        se_fill(d, (SeRect){ b.x + 8, b.y + 10, 14, 14 }, se_theme_accent_color(i));
+        se_frame(d, (SeRect){ b.x + 8, b.y + 10, 14, 14 }, C_BG0, 1.0f);
+        se_text(d, se_theme_accent_name(i), b.x + 30, b.y + 11, 1, active ? C_BRIGHT : C_DIM);
+        if (se_ui_take_click(ui, b)) {
+            se_theme_accent(i);
+            g->progress.accent = i;
+            if (g->savePath[0]) se_game_save(g);
+        }
+    }
+    y += 2.0f * 40.0f + 6.0f;
+
+    se_hline(d, body.x, body.x + body.w, y, C_LINE_SOFT);
+    se_text(d, "МАСШТАБ ИНТЕРФЕЙСА", body.x, y + 12, 1, C_ACCENT);
+    se_text_box(d,
+                "Окно можно растягивать: картинка масштабируется с чёрными полями, текст "
+                "остаётся 1:1. F11 — полный экран.",
+                (SeRect){ body.x, y + 30, body.w, 34 }, 1, C_FAINT, 0, NULL);
+
+    if (st_menu_button(ui, (SeRect){ body.x, body.y + body.h - 44, body.w, 44 }, "Готово", 1, 1))
+        g->overlay = SE_OVERLAY_NONE;
+}
+
+/* «Выйти из игры?» — прогресс уходит в файл, как в веб-версии. */
+static void overlay_quit(SeDraw *d, SeUi *ui, SeGame *g)
+{
+    SeRect body = modal_frame(d, 540, 236, "ВЫЙТИ ИЗ ИГРЫ?", NULL);
+    se_text_box(d, "Прогресс сохранится в файл: звёзды, рекорды, уроки, песочница и акцент.",
+                (SeRect){ body.x, body.y, body.w, 44 }, 2, C_DIM, 0, NULL);
+    if (st_menu_button(ui, (SeRect){ body.x, body.y + body.h - 44, 220, 44 }, "Отмена", 1, 0))
+        g->overlay = SE_OVERLAY_NONE;
+    if (st_menu_button(ui, (SeRect){ body.x + body.w - 260, body.y + body.h - 44, 260, 44 },
+                       "Сохранить и выйти", 1, 1)) {
+        if (g->savePath[0]) se_game_save(g);
+        g->overlay = SE_OVERLAY_NONE;
+        g->quit = 1;
+    }
+}
+
+void se_view_overlay(SeDraw *d, SeUi *ui, SeGame *g)
+{
+    int blocked;
+    if (g->overlay == SE_OVERLAY_NONE) return;
+    blocked = ui->blocked;
+    ui->blocked = 0;
+    ui->consumedClick = 0;
+    switch (g->overlay) {
+    case SE_OVERLAY_GAME: overlay_game_menu(d, ui, g); break;
+    case SE_OVERLAY_SETTINGS: overlay_settings(d, ui, g); break;
+    case SE_OVERLAY_QUIT: overlay_quit(d, ui, g); break;
+    default: break;
+    }
+    ui->blocked = blocked;
 }
 
 void se_view_topbar(SeDraw *d, SeUi *ui, SeGame *g) { topbar(d, ui, g); }

@@ -31,11 +31,13 @@ static int fit_scale(const char *s, float w, float pad, int preferred)
 
 int se_ui_hover(SeUi *ui, SeRect r)
 {
+    if (ui->blocked) return 0;
     return se_rect_contains(r, ui->mx, ui->my);
 }
 
 int se_ui_take_click(SeUi *ui, SeRect r)
 {
+    if (ui->blocked) return 0;
     if (ui->clicked && !ui->consumedClick && se_rect_contains(r, ui->mx, ui->my)) {
         ui->consumedClick = 1;
         ui->clickUsed = 1;

@@ -19,6 +19,7 @@ typedef struct SeUi {
     void *activeSlider;
     int consumedClick;
     int clickUsed;
+    int blocked; /* a modal owns the pointer: widgets below ignore clicks */
 } SeUi;
 
 void se_ui_begin(SeUi *ui, SeDraw *d, float mx, float my, int down, int clicked, int scroll,

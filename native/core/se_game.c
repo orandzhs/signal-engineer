@@ -208,6 +208,9 @@ void se_game_init(SeGame *g, const char *savePath)
     g->whyTopic = -1;
     g->trainingLesson = 0;
     g->progress.accent = 2; /* gruvbox orange, as in the web default */
+    g->showWater = 1;
+    g->menuStep = SE_MENU_MAIN;
+    g->overlay = SE_OVERLAY_NONE;
     g->screen = SE_SCREEN_START;
     g->screenBeforeOverlay = SE_SCREEN_START;
     se_game_init_world(g);
@@ -215,12 +218,16 @@ void se_game_init(SeGame *g, const char *savePath)
     g->mapLayer = 0;
     se_game_start(g, SE_MODE_M1);
     g->screen = SE_SCREEN_START;
+    g->session = 0; /* the boot state is a title screen, not a running shift */
     se_game_log(g, SE_LOG_INFO, "Signal Engineer · нативный порт C99 + SDL3. Учебная модель эфира.");
 }
 
 void se_game_start(SeGame *g, SeMode mode)
 {
     g->mode = mode;
+    g->session = 1;
+    g->overlay = SE_OVERLAY_NONE;
+    g->menuStep = SE_MENU_MAIN;
     g->tab = SE_TAB_MAST;
     g->hintLevel = 0;
     g->mapLayer = 0;
@@ -346,6 +353,7 @@ int se_game_m1_check(SeGame *g)
         se_game_log(g, SE_LOG_OK, "КСВ 1,2 · оптика −0,3 дБ · RSL −48 dBm · АКБ 100%%. Станция в эфире!");
         se_game_award(g, 0, g->m1.score);
         g->screen = SE_SCREEN_DEBRIEF;
+        g->session = 0;
     }
     return 1;
 }
@@ -497,6 +505,7 @@ int se_game_m2_check(SeGame *g)
                     e->coverage * 100.0f, e->quality * 100.0f, se_game_m2_cost(g), SE_M2_BUDGET);
         se_game_award(g, 1, g->m2.score);
         g->screen = SE_SCREEN_DEBRIEF;
+        g->session = 0;
     }
     return 1;
 }
@@ -562,6 +571,7 @@ void se_game_m3_action(SeGame *g, int action)
             se_game_log(g, SE_LOG_OK, "Три дела закрыты. Дежурство сдано: %.0f б.", score);
             se_game_award(g, 2, score);
             g->screen = SE_SCREEN_DEBRIEF;
+            g->session = 0;
         }
     }
 }
@@ -765,6 +775,9 @@ void se_game_close_debrief(SeGame *g)
 {
     g->screen = SE_SCREEN_START;
     g->mode = SE_MODE_M1;
+    g->session = 0;
+    g->overlay = SE_OVERLAY_NONE;
+    g->menuStep = SE_MENU_MAIN;
 }
 
 void se_game_update(SeGame *g, float dt)
@@ -840,6 +853,7 @@ int se_game_save(const SeGame *g)
     fprintf(f, "damps %d\n", g->progress.dampsUnlocked);
     fprintf(f, "accent %d\n", g->progress.accent);
     fprintf(f, "sound %d\n", g->sound);
+    fprintf(f, "water %d\n", g->showWater);
     fprintf(f, "sandbox traffic %.3f weather %d count %d preset %d incidents %d\n", g->sb.traffic,
             g->sb.weather, g->sb.count, g->sb.preset, g->sb.incidents);
     for (i = 0; i < g->sb.count; ++i) write_station(f, &g->sb.stations[i]);
@@ -900,6 +914,9 @@ int se_game_load(SeGame *g)
             loaded = 1;
         } else if (sscanf(line, "sound %d", &g->sound) == 1) {
             loaded = 1;
+        } else if (sscanf(line, "water %d", &g->showWater) == 1) {
+            g->showWater = g->showWater ? 1 : 0;
+            loaded = 1;
         } else if (strncmp(line, "sandbox ", 8) == 0) {
             float traffic = 1.0f;
             int weather = 0, count = 0, preset = 0, incidents = 0;
@@ -936,6 +953,7 @@ int se_game_load(SeGame *g)
     if (savedCount > stationLines) g->sb.count = stationLines; /* trust the lines we parsed */
     g->sb.selected = g->sb.count > 0 ? 0 : -1;
     sanitize_saved_sandbox(g);
+    g->session = 0; /* a restored save is progress, not a shift in progress */
     return loaded;
 }
 

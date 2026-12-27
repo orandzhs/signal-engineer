@@ -307,6 +307,8 @@ static void test_sandbox_and_save(void)
     g->progress.stars[1] = 2;
     g->progress.dampsUnlocked = 1;
     g->progress.accent = 5;
+    g->showWater = 0;
+    g->menuStep = SE_MENU_NEW;
     snprintf(g->savePath, sizeof(g->savePath), "%s", path);
     CHECK(se_game_save(g) == 1, "save writes a file");
 
@@ -316,6 +318,9 @@ static void test_sandbox_and_save(void)
         CHECK(se_game_load(h) == 1, "save loads back");
         CHECK(h->progress.stars[0] == 3 && h->progress.stars[1] == 2, "stars survive a round trip");
         CHECK(h->progress.accent == 5, "accent survives a round trip");
+        CHECK(h->showWater == 0, "water coverage toggle survives a round trip");
+        CHECK(h->menuStep == SE_MENU_MAIN, "the menu always opens on the title entry");
+        CHECK(h->session == 0, "a loaded save has no half-finished shift");
         CHECK(h->sb.count == 6, "sandbox layout survives a round trip");
         CHECK(h->sb.traffic > 1.9f, "traffic survives a round trip");
         CHECK(se_game_import_layout(h, layout) == 1, "layout import works");

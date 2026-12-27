@@ -17,5 +17,7 @@ void se_view_training(SeDraw *d, SeUi *ui, SeGame *g);
 void se_view_profession(SeDraw *d, SeUi *ui, SeGame *g);
 void se_view_project(SeDraw *d, SeUi *ui, SeGame *g);
 void se_view_knowledge(SeDraw *d, SeUi *ui, SeGame *g);
+/* Modals that sit above any screen: game menu, settings, quit confirmation. */
+void se_view_overlay(SeDraw *d, SeUi *ui, SeGame *g);
 
 #endif /* SE_VIEWS_H */

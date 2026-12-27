@@ -11,6 +11,25 @@ wait 2
 expect start
 shot build/shots/01-start.png
 
+# Дерево меню как в веб-версии: «Играть» → подменю → «Новая игра».
+click 260 240
+wait 2
+shot build/shots/19-start-play.png
+click 260 291
+wait 2
+shot build/shots/20-start-new.png
+click 260 552
+wait 2
+click 260 444
+wait 2
+expect start
+click 260 291
+wait 2
+shot build/shots/21-settings.png
+key esc
+wait 2
+expect start
+
 start missions
 wait 2
 expect missions
@@ -134,12 +153,15 @@ wait 3
 expect start
 shot build/shots/17-back.png
 
-# Акцент gruvbox: синий, затем обратно оранжевый (ряд под кнопками старта).
-click 308 384
+# Акцент gruvbox из «Настроек»: синий, затем обратно оранжевый.
+click 260 291
 wait 2
-expect start
+click 798 511
+wait 2
 shot build/shots/18-accent-blue.png
-click 204 384
+click 798 471
+wait 2
+click 720 626
 wait 2
 expect start
 quit

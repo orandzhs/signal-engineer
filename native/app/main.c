@@ -207,13 +207,21 @@ static void handle_key(App *app, int key)
 {
     SeGame *g = &app->game;
     if (key == SDLK_ESCAPE) {
+        /* Same ladder as the web build: dialog, help, pause menu, menu step, exit. */
         if (g->whyTopic >= 0) {
             g->whyTopic = -1;
-        } else if (g->screen != SE_SCREEN_START) {
-            if (g->screen == SE_SCREEN_DEBRIEF) se_game_close_debrief(g);
-            else g->screen = SE_SCREEN_START;
+        } else if (g->overlay != SE_OVERLAY_NONE) {
+            g->overlay = SE_OVERLAY_NONE;
+        } else if (g->screen == SE_SCREEN_GAME) {
+            g->overlay = SE_OVERLAY_GAME;
+        } else if (g->screen == SE_SCREEN_START) {
+            if (g->menuStep != SE_MENU_MAIN) g->menuStep = SE_MENU_MAIN;
+            else app->quit = 1;
+        } else if (g->screen == SE_SCREEN_DEBRIEF) {
+            se_game_close_debrief(g);
         } else {
-            app->quit = 1;
+            g->screen = SE_SCREEN_START;
+            g->menuStep = SE_MENU_MAIN;
         }
     } else if (key == SDLK_F11) {
         Uint32 flags = SDL_GetWindowFlags(app->window);
@@ -252,6 +260,8 @@ static void draw_frame(App *app)
     se_set(d, C_BG0);
     SDL_RenderClear(d->r);
 
+    /* An open dialog owns the pointer: widgets under it must not react. */
+    ui->blocked = (g->overlay != SE_OVERLAY_NONE) ? 1 : 0;
     if (modal) ui->consumedClick = 1;
     se_view_topbar(d, ui, g);
     switch (g->screen) {
@@ -268,6 +278,7 @@ static void draw_frame(App *app)
         ui->consumedClick = 0;
         se_view_knowledge(d, ui, g);
     }
+    se_view_overlay(d, ui, g);
     if (ui->clickUsed && app->audio.ready) se_audio_click(&app->audio);
 
     app->mx = -1000.0f;
@@ -472,6 +483,7 @@ int main(int argc, char **argv)
         se_audio_pump(&app.audio, dt);
 
         draw_frame(&app);
+        if (app.game.quit) app.quit = 1;
 
         /* Script screenshots / CLI screenshot (captured before present). */
         if (app.shotRequest[0]) {

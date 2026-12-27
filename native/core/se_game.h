@@ -29,6 +29,21 @@ typedef enum SeScreen {
     SE_SCREEN_KNOWLEDGE
 } SeScreen;
 
+/* Menu tree, mirrored from the web start screen: a four-entry title menu whose
+ * first item opens the play submenu, plus dialogs shared with the in-game menu. */
+typedef enum SeMenuStep {
+    SE_MENU_MAIN = 0,
+    SE_MENU_PLAY,
+    SE_MENU_NEW
+} SeMenuStep;
+
+typedef enum SeOverlay {
+    SE_OVERLAY_NONE = 0,
+    SE_OVERLAY_GAME,     /* «Меню» из игрового пульта */
+    SE_OVERLAY_SETTINGS,
+    SE_OVERLAY_QUIT
+} SeOverlay;
+
 typedef enum SeMode {
     SE_MODE_M1 = 0,
     SE_MODE_M2,
@@ -136,6 +151,10 @@ typedef struct SeGame {
     int logCount;
     int evalDirty;
     int sound;
+    int showWater;     /* покрытие на воде, как в настройках веб-версии */
+    SeMenuStep menuStep;
+    SeOverlay overlay;
+    int session;       /* есть незавершённая смена: «Продолжить» активна */
     int mapLayer;      /* 0 coverage, 1 SINR, 2 relief */
     int whyTopic;      /* index into SE_KNOWLEDGE, -1 = closed */
     int knowledgeScroll;

@@ -200,6 +200,8 @@ void se_scene_map(SeDraw *d, SeUi *ui, SeGame *g, SeRect rect)
             const SePointResult *pr = &g->evalPoints[i];
             float x, y;
             SeColor col;
+            /* «Показывать покрытие на воде» из настроек: только заливка карты. */
+            if (!g->showWater && se_world_water(&g->world, dm->x, dm->y)) continue;
             map_xy(&mv, dm->x, dm->y, &x, &y);
             if (g->eval.coverage <= 0.0f && g->eval.offeredMbps <= 0.0f) {
                 col = se_alpha(C_FAINT, 40);
