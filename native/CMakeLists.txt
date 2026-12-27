@@ -29,6 +29,7 @@ add_library(se_core STATIC
   core/se_math.c
   core/se_font.c
   core/se_font_data.c
+  core/se_bg_data.c
   core/se_world.c
   core/se_rf.c
   core/se_spectrum.c
@@ -46,6 +47,7 @@ add_executable(signal-engineer
   app/views.c
   app/scene.c
   app/audio.c
+  app/backdrop.c
 )
 target_compile_definitions(signal-engineer PRIVATE SE_VERSION="0.1.0")
 target_include_directories(signal-engineer PRIVATE app)

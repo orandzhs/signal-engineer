@@ -26,6 +26,7 @@ CORE_SRC := \
 	core/se_math.c \
 	core/se_font.c \
 	core/se_font_data.c \
+	core/se_bg_data.c \
 	core/se_world.c \
 	core/se_rf.c \
 	core/se_spectrum.c \
@@ -38,7 +39,8 @@ APP_SRC := \
 	app/theme.c \
 	app/views.c \
 	app/scene.c \
-	app/audio.c
+	app/audio.c \
+	app/backdrop.c
 
 CORE_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(CORE_SRC))
 APP_OBJ  := $(patsubst %.c,$(BUILD)/%.o,$(APP_SRC))

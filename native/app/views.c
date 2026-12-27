@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "../core/se_world.h"
+#include "backdrop.h"
 #include "format.h"
 #include "scene.h"
 
@@ -115,18 +116,22 @@ static const char *section_title(const SeGame *g)
 
 static void topbar(SeDraw *d, SeUi *ui, SeGame *g)
 {
-    /* The web menu keeps a 66 px bar; the console screens stay compact. */
-    float barH = (g->screen == SE_SCREEN_START) ? START_BAR : TOP_H;
+    /* The web title bar keeps its 66 px strip on the photo with only a hairline
+     * (its .start-topbar is display:none); console screens get a solid bar. */
+    int title = (g->screen == SE_SCREEN_START);
+    float barH = title ? START_BAR : TOP_H;
     float x;
     int i;
-    se_fill(d, (SeRect){ 0, 0, L_W, barH }, C_BG1);
-    se_hline(d, 0, L_W, barH - 1, C_LINE);
+    if (!title) se_fill(d, (SeRect){ 0, 0, L_W, barH }, C_BG1);
+    se_hline(d, 0, L_W, barH - 1, title ? se_alpha(C_LINE_HI, 70) : C_LINE);
 
     topbar_brand(d, ui, g, barH);
     x = 48.0f + (float)se_text_width("SIGNAL ENGINEER", 2) + 16.0f;
-    se_vline(d, x, barH * 0.22f, barH * 0.78f, C_LINE);
-    x += 14.0f;
-    se_text(d, section_title(g), x, floorf((barH - (float)se_text_height(1)) * 0.5f), 1, C_DIM);
+    if (!title) {
+        se_vline(d, x, barH * 0.22f, barH * 0.78f, C_LINE);
+        x += 14.0f;
+        se_text(d, section_title(g), x, floorf((barH - (float)se_text_height(1)) * 0.5f), 1, C_DIM);
+    }
 
     /* Right side: build tag and the ☰ game menu of the web menubar. */
     {
@@ -279,7 +284,7 @@ void se_view_start(SeDraw *d, SeUi *ui, SeGame *g)
 {
     SeRect area = { 0, START_BAR, L_W, L_H - START_BAR };
     float cw = L_W - 2.0f * START_PAD;
-    float x0, leftW, rightX, rightW, y, gy;
+    float x0, leftW, rightX, rightW, y;
     char buf[160];
     int i, next = SE_SHIFT_COUNT, shiftsDone = 0, stars = 0;
 
@@ -295,11 +300,9 @@ void se_view_start(SeDraw *d, SeUi *ui, SeGame *g)
         if (next == SE_SHIFT_COUNT && g->progress.stars[i] == 0) next = i;
     }
 
-    /* Landscape sheen under a faint engineering grid, as in the web menu. */
-    page_bg(d, area);
-    se_fill(d, area, se_alpha(C_BG0, 70));
-    for (gy = area.y + 24; gy < area.y + area.h; gy += 56)
-        se_hline(d, 0, L_W, gy, se_alpha(C_LINE_SOFT, 42));
+    /* The web title screen backdrop: landscape photo, waterfall over the sky,
+     * foreground bushes and the grid -- all in app/backdrop.c. */
+    se_backdrop_draw(d, (SeRect){ 0, 0, L_W, L_H });
 
     /* ------------------------------------------------------------ hero */
     y = area.y + 38;

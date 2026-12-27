@@ -17,6 +17,7 @@
 #include "../core/se_game.h"
 #include "../core/se_spectrum.h"
 #include "audio.h"
+#include "backdrop.h"
 #include "draw.h"
 #include "scene.h"
 #include "ui.h"
@@ -263,7 +264,10 @@ static void draw_frame(App *app)
     /* An open dialog owns the pointer: widgets under it must not react. */
     ui->blocked = (g->overlay != SE_OVERLAY_NONE) ? 1 : 0;
     if (modal) ui->consumedClick = 1;
-    se_view_topbar(d, ui, g);
+    /* The title screen paints the photo edge to edge, so its bar comes after
+     * the view; every other screen keeps the bar behind its content. */
+    int title = (g->screen == SE_SCREEN_START);
+    if (!title) se_view_topbar(d, ui, g);
     switch (g->screen) {
     case SE_SCREEN_START: se_view_start(d, ui, g); break;
     case SE_SCREEN_GAME: se_view_console(d, ui, g); break;
@@ -274,6 +278,7 @@ static void draw_frame(App *app)
     case SE_SCREEN_PROJECT: se_view_project(d, ui, g); break;
     default: se_view_start(d, ui, g); break;
     }
+    if (title) se_view_topbar(d, ui, g);
     if (modal) {
         ui->consumedClick = 0;
         se_view_knowledge(d, ui, g);
@@ -525,6 +530,7 @@ int main(int argc, char **argv)
         app.exitCode = app.scriptFailures ? 1 : 0;
     }
     se_audio_shutdown(&app.audio);
+    se_backdrop_shutdown(&app.draw);
     se_draw_shutdown(&app.draw);
     SDL_DestroyRenderer(app.renderer);
     SDL_DestroyWindow(app.window);

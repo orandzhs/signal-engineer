@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../core/se_bg_data.h"
 #include "../core/se_font.h"
 #include "../core/se_game.h"
 #include "../core/se_math.h"
@@ -381,6 +382,34 @@ static void test_utf8(void)
     }
 }
 
+/* The title backdrop is generated data, so a broken bake must fail loudly. */
+static void test_backdrop_data(void)
+{
+    int i, used = 0, bright = 0, opaque = 0, top_opaque = 0;
+    unsigned char seen[256];
+    memset(seen, 0, sizeof seen);
+    printf("backdrop:\n");
+    CHECK(SE_BG_COLORS >= 16 && SE_BG_COLORS <= 256, "palette fits in 256 colours");
+    CHECK(SE_BG_W > 128 && SE_BG_H > 96, "backdrop is a real photo, not a thumbnail");
+    for (i = 0; i < SE_BG_W * SE_BG_H; ++i) {
+        if (se_bg_index[i] >= SE_BG_COLORS) break;
+        if (!seen[se_bg_index[i]]) {
+            seen[se_bg_index[i]] = 1;
+            used++;
+        }
+    }
+    CHECK(i == SE_BG_W * SE_BG_H, "every index points inside the palette");
+    CHECK(used > 32, "the photo uses many palette slots");
+    for (i = 0; i < SE_BG_COLORS; ++i)
+        bright += (se_bg_palette[i * 3] + se_bg_palette[i * 3 + 1] + se_bg_palette[i * 3 + 2]) / 3;
+    CHECK(bright / SE_BG_COLORS > 8, "the bake is not a black frame");
+    for (i = 0; i < SE_BG_W * SE_BG_H / 2; ++i) {
+        opaque += (se_bg_alpha[i] >> 4) + (se_bg_alpha[i] & 0x0f);
+        top_opaque += ((se_bg_alpha[i] >> 4) >= 8) + ((se_bg_alpha[i] & 0x0f) >= 8);
+    }
+    CHECK(opaque > 0 && top_opaque > 0, "the foreground cut-out keeps alpha");
+}
+
 int main(void)
 {
     printf("Signal Engineer native core tests\n\n");
@@ -393,6 +422,7 @@ int main(void)
     test_spectrum();
     test_sandbox_and_save();
     test_progression();
+    test_backdrop_data();
     printf("\n%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }
