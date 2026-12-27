@@ -50,7 +50,7 @@ cmake --build build-cmake
 
 ```bash
 ./signal-engineer --headless --no-audio --frames 10 --shot build/shots/start.png
-./signal-engineer --headless --no-audio --script docs/scripts/tour.txt
+./signal-engineer --headless --no-audio --save build/tour.save --script docs/scripts/tour.txt
 ```
 
 `--headless` включает dummy-видеодрайвер (software renderer), `--script` прогоняет

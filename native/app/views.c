@@ -161,7 +161,7 @@ static void start_menu(SeDraw *d, SeUi *ui, SeGame *g, SeRect area)
     y += 50;
     if (se_ui_button(ui, (SeRect){ x, y, w, 44 }, "▤ ПРОФЕССИЯ", 1)) g->screen = SE_SCREEN_PROFESSION;
     y += 50;
-    if (se_ui_button(ui, (SeRect){ x, y, w, 44 }, "О ПРОЕКТЕ", 1)) g->screen = SE_SCREEN_PROJECT;
+    if (se_ui_button(ui, (SeRect){ x, y, w, 44 }, "ⓘ О ПРОЕКТЕ", 1)) g->screen = SE_SCREEN_PROJECT;
     y += 56;
 
     {
@@ -232,7 +232,7 @@ static void station_editor(SeDraw *d, SeUi *ui, SeGame *g, SeRect r, SeStation *
              (int)(st - (sandbox ? g->sb.stations : g->m2.stations) + 1),
              g->world.sites[st->site].name, se_rf_station_cost(st, &g->world));
     se_text(d, buf, r.x + 10, r.y + 9, 2, C_TXT);
-    y = r.y + 40;
+    y = r.y + 34;
 
     /* Height. */
     se_text(d, "ОПОРА", r.x + 10, y + 6, 1, C_FAINT);
@@ -312,8 +312,9 @@ static void station_editor(SeDraw *d, SeUi *ui, SeGame *g, SeRect r, SeStation *
                        st->transport == i, 1))
             sandbox ? se_game_sandbox_edit(g, SE_EDIT_TRANSPORT, i) : se_game_m2_edit(g, SE_EDIT_TRANSPORT, i);
     }
-    y += 30;
-    se_text(d, SE_BANDS[st->band].note, r.x + 10, y, 1, C_FAINT);
+    y += 26;
+    se_text_box(d, SE_BANDS[st->band].note, (SeRect){ r.x + 10, y, r.w - 20, 20 }, 1, C_FAINT, 0,
+                NULL);
 }
 
 /* ------------------------------------------------------------------- docks */
@@ -459,8 +460,8 @@ void se_view_console(SeDraw *d, SeUi *ui, SeGame *g)
         log_panel(d, g, log, 4);
     } else if (g->mode == SE_MODE_M2) {
         SeRect metrics = { right.x, right.y + 140, right.w, 88 };
-        SeRect editor = { right.x, right.y + 236, right.w, 300 };
-        SeRect sites = { right.x, right.y + 544, right.w, 68 };
+        SeRect editor = { right.x, right.y + 236, right.w, 314 };
+        SeRect sites = { right.x, editor.y + editor.h + 8, right.w, 64 };
         SeRect button = { right.x, right.y + right.h - 156, right.w, 48 };
         SeRect log = { right.x, right.y + right.h - 100, right.w, 100 };
         const SeEval *e = &g->eval;
@@ -669,10 +670,9 @@ void se_view_console(SeDraw *d, SeUi *ui, SeGame *g)
 
 /* ---------------------------------------------------------------- overlays */
 
-static void screen_shell(SeDraw *d, SeRect panel, const char *kicker, const char *title,
+static void screen_panel(SeDraw *d, SeRect panel, const char *kicker, const char *title,
                          const char *closeLabel)
 {
-    se_fill(d, (SeRect){ 0, 0, L_W, L_H }, se_alpha(C_BLACK, 165));
     se_fill(d, panel, C_BG1);
     se_frame(d, panel, C_LINE_HI, 1.0f);
     se_fill(d, (SeRect){ panel.x + 1, panel.y + 1, panel.w - 2, 3 }, C_AMBER);
@@ -685,9 +685,17 @@ static void screen_shell(SeDraw *d, SeRect panel, const char *kicker, const char
     if (closeLabel) se_text(d, closeLabel, panel.x + panel.w - 120, panel.y + 20, 1, C_FAINT);
 }
 
+/* Full-screen page: dim only the play area, the top bar keeps working. */
+static void screen_shell(SeDraw *d, SeRect panel, const char *kicker, const char *title,
+                         const char *closeLabel)
+{
+    se_fill(d, (SeRect){ 0, TOP_H, L_W, L_H - TOP_H }, se_alpha(C_BLACK, 140));
+    screen_panel(d, panel, kicker, title, closeLabel);
+}
+
 void se_view_missions(SeDraw *d, SeUi *ui, SeGame *g)
 {
-    SeRect panel = { 120, 90, 1200, 720 };
+    SeRect panel = { 120, 90, 1200, 640 };
     int i;
     char buf[96];
     screen_shell(d, panel, "КАМПАНИЯ", "СМЕНЫ", "ESC — ЗАКРЫТЬ");
@@ -720,7 +728,7 @@ void se_view_missions(SeDraw *d, SeUi *ui, SeGame *g)
         se_text(d, "ПЕСОЧНИЦА", side.x + 16, side.y + 14, 2, C_TXT);
         se_text_box(d, SANDBOX_INFO.desc, (SeRect){ side.x + 16, side.y + 40, side.w - 32, 120 }, 1,
                     C_DIM, 0, NULL);
-        if (se_ui_button(ui, (SeRect){ side.x + 16, side.y + 170, side.w - 32, 40 }, "◮ ОТКРЫТЬ ПОЛИГОН", 1))
+        if (se_ui_button(ui, (SeRect){ side.x + 16, side.y + 170, side.w - 32, 40 }, "▧ ОТКРЫТЬ ПОЛИГОН", 1))
             se_game_start(g, SE_MODE_SANDBOX);
         snprintf(buf, sizeof(buf), "D-AMPS: %s", g->progress.dampsUnlocked ? "ОТКРЫТ" : "ЗАКРЫТ");
         se_text(d, buf, side.x + 16, side.y + 226, 2, g->progress.dampsUnlocked ? C_AMBER : C_FAINT);
@@ -980,7 +988,8 @@ void se_view_knowledge(SeDraw *d, SeUi *ui, SeGame *g)
     if (panel.h < 360.0f) panel.h = 360.0f;
     panel.y = 100.0f + (L_H - 120.0f - panel.h) * 0.5f;
     if (panel.y < TOP_H + 20.0f) panel.y = TOP_H + 20.0f;
-    screen_shell(d, panel, k->tag, k->title, NULL);
+    se_fill(d, (SeRect){ 0, 0, L_W, L_H }, se_alpha(C_BLACK, 150));
+    screen_panel(d, panel, k->tag, k->title, NULL);
     se_text_box(d, k->text, (SeRect){ panel.x + 32, panel.y + 110, panel.w - 120,
                                       (float)(nLines * se_line_height(2)) }, 2, C_DIM,
                 g->knowledgeScroll, NULL);

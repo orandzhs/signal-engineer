@@ -100,8 +100,9 @@ static void build_carriers(SeSpectrum *sp, const SeAir *air)
                     0.4f, SE_CARRIER_TONE, 0, 0);
         add_carrier(sp, "сосед 1816,0", 1816.0f, -86.0f, 20.0f, SE_CARRIER_OFDM, 0, 0);
         if (air && air->repeater && air->repeater->active && air->repeater->band == SE_BAND_1800) {
+            /* Received level of a rogue box a few hundred metres away, not its EIRP. */
             add_carrier(sp, "репитер 1809,4", 1809.4f,
-                        (float)air->repeater->power - 34.0f, 1.4f, SE_CARRIER_REPEATER, 0, 1);
+                        (float)air->repeater->power - 114.0f, 1.4f, SE_CARRIER_REPEATER, 0, 1);
         }
         break;
     case SE_BAND_2100:
@@ -115,7 +116,7 @@ static void build_carriers(SeSpectrum *sp, const SeAir *air)
         add_carrier(sp, "B7 2657", 2657.0f, -91.0f, 20.0f, SE_CARRIER_OFDM, 0, 0);
         if (air && air->repeater && air->repeater->active && air->repeater->band == SE_BAND_2600) {
             add_carrier(sp, "репитер 2649,0", 2649.0f,
-                        (float)air->repeater->power - 33.0f, 1.4f, SE_CARRIER_REPEATER, 0, 1);
+                        (float)air->repeater->power - 110.0f, 1.4f, SE_CARRIER_REPEATER, 0, 1);
         }
         break;
     case SE_BAND_3500:
@@ -234,7 +235,7 @@ void se_spectrum_update(SeSpectrum *sp, const SeAir *air, float dt)
         float offset = (sp->vfoMHz - (sp->centerMHz - sp->spanMHz * 0.5f)) / binMHz;
         int idx = se_clampi((int)offset, 0, SE_SPEC_BINS - 1);
         sp->levelDbm = sp->bins[idx];
-        sp->snrDb = sp->levelDbm - sp->noiseDbm;
+        sp->snrDb = se_clampf(sp->levelDbm - sp->noiseDbm, -10.0f, 45.0f);
     }
 }
 

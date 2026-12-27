@@ -1,6 +1,7 @@
 # Signal Engineer · headless UI tour
 #
-#   ./build/signal-engineer --headless --no-audio --script docs/scripts/tour.txt
+#   ./build/signal-engineer --headless --no-audio --save build/tour.save \
+#       --script docs/scripts/tour.txt
 #
 # Walks the main screens, checks that each transition lands where it should and
 # writes PNGs to build/shots/. Exit code is non-zero if any `expect` fails.
@@ -73,9 +74,9 @@ shot build/shots/10-sandbox-profile.png
 start m2
 wait 3
 expect game
-click 1034 624
+click 1034 638
 wait 2
-click 1175 624
+click 1175 638
 wait 3
 shot build/shots/11-m2-pair.png
 

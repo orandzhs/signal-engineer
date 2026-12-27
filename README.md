@@ -68,7 +68,7 @@ make test            # 90 headless-проверок модели, SDL не ну�
 
 ```bash
 ./signal-engineer --headless --no-audio --frames 10 --shot build/shots/start.png
-./signal-engineer --headless --no-audio --script docs/scripts/tour.txt   # обход экранов + скриншоты + expect
+./signal-engineer --headless --no-audio --save build/tour.save --script docs/scripts/tour.txt   # обход экранов + скриншоты + expect
 ```
 
 Что уже работает: стартовый экран с живым монитором 700–3800 МГц, пульт из трёх доков (SDR + «Почему так?» / карта, мачта, профиль луча, прибор / панель миссии), смена 01 (сборка БС), смена 02 (покрытие и качество), смена 03 (три дела), песочница с пресетами и авариями, обучение с самопроверкой, «Профессия», «О проекте», дебрифинг со звёздами и баннером D-AMPS, сохранение прогресса в текстовый файл, звук (по умолчанию мьют), горячие клавиши `Esc`/`M`/`F11`/`1`/`2`/`H`. Подробности, ограничения и карта кода — в [`native/README.md`](./native/README.md).
