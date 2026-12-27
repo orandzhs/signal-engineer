@@ -102,5 +102,35 @@ shot build/shots/14-m2-debrief.png
 key esc
 wait 2
 expect start
-shot build/shots/15-back.png
+
+# Shift 3: all three faults, then the D-AMPS archive should open.
+start m3
+wait 3
+expect game
+click 1204 378
+wait 1
+click 1204 490
+wait 2
+click 1204 378
+wait 1
+click 1204 490
+wait 2
+click 1204 378
+wait 1
+click 1204 548
+wait 4
+expect debrief
+shot build/shots/15-m3-debrief.png
+
+key esc
+wait 2
+expect start
+click 1346 137
+wait 3
+shot build/shots/16-damps-800.png
+
+start start
+wait 3
+expect start
+shot build/shots/17-back.png
 quit

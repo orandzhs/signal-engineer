@@ -145,11 +145,18 @@ static void start_menu(SeDraw *d, SeUi *ui, SeGame *g, SeRect area)
                 break;
             }
         }
-        if (shifts_done >= SE_SHIFT_COUNT) next = 2;
-        snprintf(buf, sizeof(buf), "▶ %s СМЕНА 0%d", shifts_done ? "ПРОДОЛЖИТЬ:" : "НАЧАТЬ",
-                 next + 1);
-        if (se_ui_primary_wide(ui, (SeRect){ x, y, w, 54 }, buf, 3, 1)) {
-            se_game_start(g, (SeMode)next);
+        if (shifts_done >= SE_SHIFT_COUNT) {
+            /* Campaign finished: the free sandbox is the natural next step. */
+            snprintf(buf, sizeof(buf), "▧ СВОБОДНЫЙ ЭФИР");
+            if (se_ui_primary_wide(ui, (SeRect){ x, y, w, 54 }, buf, 3, 1)) {
+                se_game_start(g, SE_MODE_SANDBOX);
+            }
+        } else {
+            snprintf(buf, sizeof(buf), "▶ %s СМЕНА 0%d", shifts_done ? "ПРОДОЛЖИТЬ:" : "НАЧАТЬ",
+                     next + 1);
+            if (se_ui_primary_wide(ui, (SeRect){ x, y, w, 54 }, buf, 3, 1)) {
+                se_game_start(g, (SeMode)next);
+            }
         }
         y += 62;
     }
@@ -165,8 +172,6 @@ static void start_menu(SeDraw *d, SeUi *ui, SeGame *g, SeRect area)
     y += 56;
 
     {
-        char st[16];
-        stars_text(st, sizeof(st), 0);
         snprintf(buf, sizeof(buf), "СМЕНЫ %d/3 · ЗВЁЗД %d/9", shifts_done, stars);
         se_text(d, buf, x, y, 1, C_DIM);
         snprintf(buf, sizeof(buf), "АРХИВ D-AMPS: %s", g->progress.dampsUnlocked ? "ОТКРЫТ" : "ЗАКРЫТ");
