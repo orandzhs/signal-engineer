@@ -35,47 +35,60 @@ unsigned int se_utf8_next(const char **s)
     return '?';
 }
 
-const SeGlyph *se_font_glyph(unsigned int cp)
+const SeFontSize *se_font_face(int scale)
 {
-    int lo = 0, hi = se_font_glyph_count - 1;
+    if (scale < 1) scale = 1;
+    if (scale > SE_FONT_SCALES) scale = SE_FONT_SCALES;
+    return &se_font_sizes[scale - 1];
+}
+
+const SeGlyph *se_font_glyph(const SeFontSize *face, unsigned int cp)
+{
+    int lo, hi;
+    if (!face || face->count <= 0) return NULL;
+    lo = 0;
+    hi = face->count - 1;
     while (lo <= hi) {
         int mid = (lo + hi) / 2;
-        unsigned int v = se_font_glyphs[mid].cp;
-        if (v == cp) return &se_font_glyphs[mid];
+        unsigned int v = face->glyphs[mid].cp;
+        if (v == cp) return &face->glyphs[mid];
         if (v < cp) lo = mid + 1;
         else hi = mid - 1;
     }
-    if (cp != '?') return se_font_glyph('?');
-    return &se_font_glyphs[0];
+    if (cp == '?') return &face->glyphs[0];
+    return se_font_glyph(face, '?');
 }
 
+/* Sum of advances: the last glyph keeps its right side bearing, as in a
+ * normal text engine, so centring stays visually even. */
 int se_text_width(const char *text, int scale)
 {
-    int n = 0;
+    const SeFontSize *face = se_font_face(scale);
     const char *s = text;
-    if (scale < 1) scale = 1;
+    int w = 0;
+    if (!text) return 0;
     while (*s) {
         unsigned int cp = se_utf8_next(&s);
+        const SeGlyph *g;
         if (cp < 32) continue; /* control chars take no room */
-        n++;
+        g = se_font_glyph(face, cp);
+        if (g) w += g->adv;
     }
-    if (n == 0) return 0;
-    return (n * SE_FONT_ADVANCE - SE_FONT_TRACK) * scale;
+    return w;
 }
 
 int se_text_height(int scale)
 {
-    if (scale < 1) scale = 1;
-    return SE_FONT_H * scale;
+    return se_font_face(scale)->cap;
 }
 
 int se_text_wrap(const char *text, int max_width_px, int scale,
                  SeTextLine *out, int max_lines)
 {
+    const SeFontSize *face = se_font_face(scale);
     int used = 0;
     const char *line = text;
 
-    if (scale < 1) scale = 1;
     if (max_lines <= 0) return 0;
 
     while (*line && used < max_lines) {
@@ -86,11 +99,14 @@ int se_text_wrap(const char *text, int max_width_px, int scale,
         while (*p) {
             const char *next = p;
             unsigned int cp = se_utf8_next(&next);
-            int adv = SE_FONT_ADVANCE * scale;
+            const SeGlyph *g;
+            int adv;
             if (cp == '\n') break; /* hard line break, not part of the line */
             if (cp == ' ' || cp == '\t') last_break = p;
             if (cp >= 32) {
-                if (width + adv - SE_FONT_TRACK * scale > max_width_px && len > 0) break;
+                g = se_font_glyph(face, cp);
+                adv = g ? g->adv : 0;
+                if (width + adv > max_width_px && len > 0) break;
                 width += adv;
                 len += (int)(next - p);
             }

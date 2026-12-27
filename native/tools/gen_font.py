@@ -1,337 +1,338 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
-"""Author the 5x7 bitmap font used by the native Signal Engineer build.
+"""Generate the antialiased text atlas of the native Signal Engineer build.
 
-The game is deliberately dependency-free (SDL3 only, no SDL_ttf/freetype), so
-Cyrillic text is drawn from an embedded pixel font.  This script is the single
-source of truth: it writes native/core/se_font_data.c (glyph table) and can also
-dump a PNG preview of the whole character set:
+The port stays dependency-free at run time (SDL3 only, no SDL_ttf/freetype),
+so the few text sizes the console needs are rasterised once, here, and embedded
+as alpha coverage in native/core/se_font_data.c.  Text is proportional, hinted
+and antialiased, so it reads like the web build instead of a pixel font.
 
     python3 native/tools/gen_font.py            # regenerate the C table
-    python3 native/tools/gen_font.py --preview  # also write font_preview.png
+    python3 native/tools/gen_font.py --check    # list missing glyphs only
+
+Requirements for regeneration only: ImageMagick (`convert`) and a DejaVu font
+(``/usr/share/fonts/truetype/dejavu`` on most Linux boxes).  The characters are
+scraped from the C sources, so the table only carries what the game prints.
 
 Design notes
 ------------
-* 5x7 glyph box, 1 px tracking -> 6x8 monospace cell (instrument panel look).
-* Latin capitals + Cyrillic capitals/local letters are drawn as designed.
-* Latin lowercase folds to capitals; Cyrillic lowercase is rendered as small
-  caps (rows 1..5 of the capital) so Russian sentences stay visually lighter
-  than labels.  This keeps the table small and the console style consistent.
+* Five sizes cover the six UI scales of the pixel font the port started with:
+  11/18/26/36/48 px, capital heights 8/13/19/26/35 px.  Small sizes use the
+  regular face, from 26 px up the bold one, so headings keep their weight.
+* Advances are rounded to whole pixels: text stays crisp at 1:1 and layout is
+  deterministic across platforms.
+* Glyph origins are relative to the cap-top line, the same convention the old
+  bitmap font used, so every call site keeps its coordinates.
+* DejaVu fonts are covered by the Bitstream Vera licence (free to embed);
+  only the rasterised coverage of the characters in use is stored here.
 """
 
 import argparse
+import glob
 import os
-import struct
-import zlib
+import re
+import subprocess
+import sys
 
-W, H = 5, 7
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
 
-# fmt: off
-GLYPHS = {
-    ' ': ["....."]*7,
+FONT_REGULAR = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'
+FONT_BOLD = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
 
-    # ---------- Latin capitals ----------
-    'A': [".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
-    'B': ["####.", "#...#", "#...#", "####.", "#...#", "#...#", "####."],
-    'C': [".###.", "#...#", "#....", "#....", "#....", "#...#", ".###."],
-    'D': ["####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####."],
-    'E': ["#####", "#....", "#....", "####.", "#....", "#....", "#####"],
-    'F': ["#####", "#....", "#....", "####.", "#....", "#....", "#...."],
-    'G': [".###.", "#...#", "#....", "#.###", "#...#", "#...#", ".###."],
-    'H': ["#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
-    'I': ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "#####"],
-    'J': ["..###", "...#.", "...#.", "...#.", "...#.", "#..#.", ".##.."],
-    'K': ["#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#"],
-    'L': ["#....", "#....", "#....", "#....", "#....", "#....", "#####"],
-    'M': ["#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#"],
-    'N': ["#...#", "##..#", "#.#.#", "#.#.#", "#..##", "#...#", "#...#"],
-    'O': [".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
-    'P': ["####.", "#...#", "#...#", "####.", "#....", "#....", "#...."],
-    'Q': [".###.", "#...#", "#...#", "#...#", "#.#.#", "#..#.", ".##.#"],
-    'R': ["####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#"],
-    'S': [".###.", "#...#", "#....", ".###.", "....#", "#...#", ".###."],
-    'T': ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."],
-    'U': ["#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
-    'V': ["#...#", "#...#", "#...#", "#...#", "#...#", ".#.#.", "..#.."],
-    'W': ["#...#", "#...#", "#...#", "#.#.#", "#.#.#", "##.##", "#...#"],
-    'X': ["#...#", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", "#...#"],
-    'Y': ["#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#.."],
-    'Z': ["#####", "....#", "...#.", "..#..", ".#...", "#....", "#####"],
+# (pixel size, bold) per UI scale 1..6: annotations, body, subheads, figures,
+# section titles, hero title.
+SIZES = [(11, False), (18, False), (26, True), (36, True), (48, True), (72, True)]
 
-    # ---------- Cyrillic capitals ----------
-    'А': [".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
-    'Б': ["#####", "#....", "#....", "####.", "#...#", "#...#", "####."],
-    'В': ["####.", "#...#", "#...#", "####.", "#...#", "#...#", "####."],
-    'Г': ["#####", "#....", "#....", "#....", "#....", "#....", "#...."],
-    'Д': ["..##.", ".#.#.", ".#.#.", ".#.#.", ".#.#.", "#####", "#...#"],
-    'Е': ["#####", "#....", "#....", "####.", "#....", "#....", "#####"],
-    'Ж': ["#.#.#", "#.#.#", "#.#.#", "#####", "#.#.#", "#.#.#", "#.#.#"],
-    'З': [".###.", "#...#", "....#", "..##.", "....#", "#...#", ".###."],
-    'И': ["#...#", "#..##", "#..##", "#.#.#", "##..#", "##..#", "#...#"],
-    'Й': [".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", "#...#"],
-    'К': ["#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#"],
-    'Л': ["..##.", ".#..#", ".#..#", ".#..#", ".#..#", ".#..#", "#...#"],
-    'М': ["#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#"],
-    'Н': ["#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
-    'О': [".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
-    'П': ["#####", "#...#", "#...#", "#...#", "#...#", "#...#", "#...#"],
-    'Р': ["####.", "#...#", "#...#", "####.", "#....", "#....", "#...."],
-    'С': [".###.", "#...#", "#....", "#....", "#....", "#...#", ".###."],
-    'Т': ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."],
-    'У': ["#...#", "#...#", ".#..#", "..###", "....#", "...#.", ".##.."],
-    'Ф': ["..#..", ".###.", "#.#.#", "#.#.#", ".###.", "..#..", "..#.."],
-    'Х': ["#...#", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", "#...#"],
-    'Ц': ["#..#.", "#..#.", "#..#.", "#..#.", "#..#.", "#####", "....#"],
-    'Ч': ["#...#", "#...#", "#...#", ".####", "....#", "....#", "....#"],
-    'Ш': ["#.#.#", "#.#.#", "#.#.#", "#.#.#", "#.#.#", "#.#.#", "#####"],
-    'Щ': ["#.#.#", "#.#.#", "#.#.#", "#.#.#", "#.#.#", "#####", "....#"],
-    'Ъ': ["###..", "..#..", "..#..", ".####", ".#..#", ".#..#", ".####"],
-    'Ы': ["#...#", "#...#", "#...#", "#.###", "#.#.#", "#.#.#", "#.###"],
-    'Ь': ["#....", "#....", "#....", "####.", "#...#", "#...#", "####."],
-    'Э': [".###.", "#...#", "....#", "..###", "....#", "#...#", ".###."],
-    'Ю': ["#..#.", "#.#.#", "#.#.#", "##..#", "#.#.#", "#.#.#", "#..#."],
-    'Я': ["####.", "#...#", "#...#", ".####", "..#.#", ".#..#", "#...#"],
-    'Ё': ["#.#..", "#####", "#....", "####.", "#....", "#....", "#####"],
+# Characters that only appear through runtime formatting or font fallbacks.
+EXTRA = ' ?!·—-–«»№°±×÷=+-*/<>[]{}()#%&@_"\'`:;,.\\|~^'
 
-    # ---------- digits ----------
-    '0': [".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".###."],
-    '1': ["..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."],
-    '2': [".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####"],
-    '3': ["####.", "....#", "....#", ".###.", "....#", "....#", "####."],
-    '4': ["...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#."],
-    '5': ["#####", "#....", "####.", "....#", "....#", "#...#", ".###."],
-    '6': [".###.", "#....", "#....", "####.", "#...#", "#...#", ".###."],
-    '7': ["#####", "....#", "...#.", "..#..", ".#...", ".#...", ".#..."],
-    '8': [".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."],
-    '9': [".###.", "#...#", "#...#", ".####", "....#", "....#", ".###."],
-
-    # ---------- punctuation & symbols ----------
-    '.': [".....", ".....", ".....", ".....", ".....", ".....", "..#.."],
-    ',': [".....", ".....", ".....", ".....", ".....", "..#..", ".#..."],
-    ':': [".....", "..#..", ".....", ".....", ".....", "..#..", "....."],
-    ';': [".....", "..#..", ".....", ".....", ".....", "..#..", ".#..."],
-    '!': ["..#..", "..#..", "..#..", "..#..", "..#..", ".....", "..#.."],
-    '?': [".###.", "#...#", "....#", "...#.", "..#..", ".....", "..#.."],
-    "'": ["..#..", "..#..", ".....", ".....", ".....", ".....", "....."],
-    '"': [".#.#.", ".#.#.", ".....", ".....", ".....", ".....", "....."],
-    '(': ["...#.", "..#..", ".#...", ".#...", ".#...", "..#..", "...#."],
-    ')': [".#...", "..#..", "...#.", "...#.", "...#.", "..#..", ".#..."],
-    '[': ["..##.", "..#..", "..#..", "..#..", "..#..", "..#..", "..##."],
-    ']': [".##..", "..#..", "..#..", "..#..", "..#..", "..#..", ".##.."],
-    '-': [".....", ".....", ".....", ".###.", ".....", ".....", "....."],
-    '–': [".....", ".....", ".....", "###..", ".....", ".....", "....."],
-    '—': [".....", ".....", ".....", "#####", ".....", ".....", "....."],
-    '=': [".....", ".....", ".###.", ".....", ".###.", ".....", "....."],
-    '+': [".....", "..#..", "..#..", "#####", "..#..", "..#..", "....."],
-    '/': ["....#", "....#", "...#.", "..#..", ".#...", "#....", "#...."],
-    '\\': ["#....", "#....", ".#...", "..#..", "...#.", "....#", "....#"],
-    '%': ["##..#", "##..#", "...#.", "..#..", ".#...", "#..##", "#..##"],
-    '*': [".....", "#.#.#", ".###.", "#####", ".###.", "#.#.#", "....."],
-    '<': ["...#.", "..#..", ".#...", "#....", ".#...", "..#..", "...#."],
-    '>': [".#...", "..#..", "...#.", "....#", "...#.", "..#..", ".#..."],
-    '°': [".###.", ".#.#.", ".###.", ".....", ".....", ".....", "....."],
-    '±': [".....", "..#..", "..#..", "#####", "..#..", "..#..", "....."],
-    '×': [".....", ".....", "#...#", ".#.#.", "..#..", ".#.#.", "#...#"],
-    '·': [".....", ".....", ".....", "..#..", ".....", ".....", "....."],
-    '№': ["#..#.", "#.#.#", "#.#.#", "#.###", "#.#.#", "#.#.#", "#..#."],
-    '«': [".....", "..#.#", ".#.#.", "#.#..", ".#.#.", "..#.#", "....."],
-    '»': [".....", "#.#..", ".#.#.", "..#.#", ".#.#.", "#.#..", "....."],
-    '_': [".....", ".....", ".....", ".....", ".....", ".....", "#####"],
-    '~': [".....", ".....", ".##.#", "#..#.", ".....", ".....", "....."],
-    '→': [".....", "..#..", "...#.", "#####", "...#.", "..#..", "....."],
-    '←': [".....", "..#..", ".#...", "#####", ".#...", "..#..", "....."],
-    '↑': ["..#..", ".###.", "#.#.#", "..#..", "..#..", "..#..", "....."],
-    '↓': ["..#..", "..#..", "..#..", "#.#.#", ".###.", "..#..", "....."],
-    '▸': ["#....", "##...", "###..", "####.", "###..", "##...", "#...."],
-    '◂': ["....#", "...##", "..###", ".####", "..###", "...##", "....#"],
-    '✓': [".....", "....#", "...#.", "#.#..", ".#...", ".....", "....."],
-    '●': [".....", ".###.", "#####", "#####", "#####", ".###.", "....."],
-    '○': [".....", ".###.", "#...#", "#...#", "#...#", ".###.", "....."],
-    '■': [".....", "#####", "#####", "#####", "#####", "#####", "....."],
-    '□': [".....", "#####", "#...#", "#...#", "#...#", "#####", "....."],
-    '◆': ["..#..", ".###.", "#####", "#####", "#####", ".###.", "..#.."],
-    '★': ["..#..", "..#..", "#####", ".###.", ".###.", "#...#", "....."],
-    '☆': ["..#..", "..#..", "##.##", ".#.#.", ".#.#.", "#...#", "....."],
-    '◎': ["..#..", ".###.", "#.#.#", "#.#.#", "#.#.#", ".###.", "..#.."],
-    '→': [".....", "...#.", "####.", "..###", "####.", "...#.", "....."],
-    '◀': ["...#.", "..##.", ".###.", "####.", ".###.", "..##.", "...#."],
-    '▧': ["#####", "#...#", "#.#.#", "#...#", "#.#.#", "#...#", "#####"],
-    'ⓘ': [".###.", "#...#", "##.##", "#.#.#", "##.##", "#...#", ".###."],
-    '←': [".....", ".#...", ".####", "###..", ".####", ".#...", "....."],
-    '▮': ["#####", "#####", "#####", "#####", "#####", "#####", "#####"],
-    '−': [".....", ".....", ".....", "#####", ".....", ".....", "....."],
-    '↔': [".....", ".#.#.", "#...#", "#####", "#...#", ".#.#.", "....."],
-    '≥': ["..#..", ".#...", "#....", ".#...", "..#..", ".....", ".###."],
-    '≤': ["..#..", "...#.", "....#", "...#.", "..#..", ".....", ".###."],
-    '≈': [".....", ".....", ".##.#", "#..#.", ".....", ".....", "....."],
-    '⌀': [".....", ".####", "#..#.", "#.#..", "#..#.", "####.", "....."],
-    '▶': ["#....", "##...", "###..", "####.", "###..", "##...", "#...."],
-    '▤': ["#####", "#...#", "#####", "#...#", "#####", "#...#", "#####"],
-    '▦': ["#####", "#.#.#", "#####", "#.#.#", "#####", "#.#.#", "#####"],
-    '◮': ["..#..", ".###.", "#####", "..#..", "..#..", "..#..", "..#.."],
-    '✕': ["#...#", ".#.#.", "..#..", ".#.#.", "#...#", ".....", "....."],
-    '⇄': [".....", "#...#", "#####", ".....", "#####", "#...#", "....."],
-    '⌂': ["..#..", ".###.", "#####", "#...#", "#...#", "#...#", "#####"],
-    '∿': [".....", ".#...", "#.#.#", "...#.", ".....", ".....", "....."],
-    '↺': [".....", ".###.", "#...#", "#..##", "#....", ".###.", "....."],
-    '⌁': [".....", ".....", ".#...", "#.#.#", "...#.", ".....", "....."],
-
-}
-# fmt: on
+PAD = 4  # canvas padding around a glyph, keeps negative bearings intact
 
 
-def rows_to_bytes(rows):
-    assert len(rows) == H, rows
-    out = []
-    for line in rows:
-        assert len(line) == W, (line, rows)
-        bits = 0
-        for i, ch in enumerate(line):
-            assert ch in '.#', (ch, line)
-            if ch == '#':
-                bits |= 1 << (W - 1 - i)
-        out.append(bits)
-    return out
+class TTF:
+    """Minimal TrueType reader: advance widths and cmap, nothing else."""
+
+    def __init__(self, path):
+        with open(path, 'rb') as f:
+            d = self.d = f.read()
+        num = int.from_bytes(d[4:6], 'big')
+        self.tables = {}
+        for i in range(num):
+            off = 12 + i * 16
+            tag = d[off:off + 4].decode('latin1')
+            start, length = int.from_bytes(d[off + 8:off + 12], 'big'), int.from_bytes(
+                d[off + 12:off + 16], 'big')
+            self.tables[tag] = (start, length)
+        head = self.tables['head'][0]
+        self.upem = int.from_bytes(d[head + 18:head + 20], 'big')
+        hhea = self.tables['hhea'][0]
+        self.ascent = int.from_bytes(d[hhea + 4:hhea + 6], 'big', signed=True)
+        self.descent = int.from_bytes(d[hhea + 6:hhea + 8], 'big', signed=True)
+        self.nhmetrics = int.from_bytes(d[hhea + 34:hhea + 36], 'big')
+        maxp = self.tables['maxp'][0]
+        self.nglyphs = int.from_bytes(d[maxp + 4:maxp + 6], 'big')
+        hmtx = self.tables['hmtx'][0]
+        self.adv = [0] * self.nglyphs
+        last = 0
+        for i in range(self.nglyphs):
+            if i < self.nhmetrics:
+                last = int.from_bytes(d[hmtx + i * 4:hmtx + i * 4 + 2], 'big')
+            self.adv[i] = last
+        self.cmap = self._read_cmap()
+
+    def _read_cmap(self):
+        d = self.d
+        base = self.tables['cmap'][0]
+        count = int.from_bytes(d[base + 2:base + 4], 'big')
+        best = None
+        for i in range(count):
+            off = base + 4 + i * 8
+            plat, enc, sub = (int.from_bytes(d[off:off + 2], 'big'),
+                              int.from_bytes(d[off + 2:off + 4], 'big'),
+                              int.from_bytes(d[off + 4:off + 8], 'big'))
+            sub += base
+            fmt = int.from_bytes(d[sub:sub + 2], 'big')
+            if (plat, enc) in ((3, 1), (3, 10), (0, 3), (0, 4)):
+                best = (fmt, sub) if (best is None or fmt == 12) else best
+        if best is None:
+            raise SystemExit('no usable cmap subtable')
+        fmt, sub = best
+        table = {}
+        if fmt == 4:
+            seg_x2 = int.from_bytes(d[sub + 6:sub + 8], 'big')
+            seg = seg_x2 // 2
+            ends = [int.from_bytes(d[sub + 14 + i * 2:sub + 16 + i * 2], 'big') for i in range(seg)]
+            starts_at = sub + 16 + seg_x2
+            starts = [int.from_bytes(d[starts_at + i * 2:starts_at + i * 2 + 2], 'big')
+                      for i in range(seg)]
+            deltas_at = starts_at + seg_x2
+            deltas = [int.from_bytes(d[deltas_at + i * 2:deltas_at + i * 2 + 2], 'big', signed=True)
+                      for i in range(seg)]
+            ranges_at = deltas_at + seg_x2
+            ranges = [int.from_bytes(d[ranges_at + i * 2:ranges_at + i * 2 + 2], 'big')
+                      for i in range(seg)]
+            for i in range(seg):
+                for cp in range(starts[i], min(ends[i], 0xFFFF) + 1):
+                    if ranges[i] == 0:
+                        gid = (cp + deltas[i]) & 0xFFFF
+                    else:
+                        at = ranges_at + i * 2 + ranges[i] + (cp - starts[i]) * 2
+                        if at + 2 > len(d):
+                            continue
+                        gid = int.from_bytes(d[at:at + 2], 'big')
+                        if gid:
+                            gid = (gid + deltas[i]) & 0xFFFF
+                    if gid:
+                        table[cp] = gid
+        else:
+            groups = int.from_bytes(d[sub + 12:sub + 16], 'big')
+            for i in range(groups):
+                at = sub + 16 + i * 12
+                start, end, gid = (int.from_bytes(d[at:at + 4], 'big'),
+                                   int.from_bytes(d[at + 4:at + 8], 'big'),
+                                   int.from_bytes(d[at + 8:at + 12], 'big'))
+                for cp in range(start, end + 1):
+                    table[cp] = gid + (cp - start)
+        return table
+
+    def advance_px(self, cp, px):
+        gid = self.cmap.get(cp)
+        if gid is None:
+            return None
+        return int(round(self.adv[gid] * px / self.upem))
 
 
-def small_caps(rows):
-    """Cyrillic lowercase: capital squashed into an x-height (5-row) small cap.
+def used_chars():
+    """Every printable character the C sources can print."""
+    chars = set(chr(c) for c in range(32, 127))
+    chars.update(EXTRA)
+    paths = sorted(glob.glob(os.path.join(ROOT, 'app', '*.c')) +
+                   glob.glob(os.path.join(ROOT, 'core', '*.c')) +
+                   glob.glob(os.path.join(ROOT, 'app', '*.h')))
+    for path in paths:
+        with open(path, encoding='utf-8') as f:
+            for literal in re.findall(r'"((?:[^"\\]|\\.)*)"', f.read()):
+                for ch in literal:
+                    if ord(ch) >= 32 and ch not in '\\':
+                        chars.add(ch)
+    return sorted(chars)
 
-    Rows are picked with nearest sampling over 0..6 so that both the top and the
-    baseline strokes survive -- a plain truncation turns 'о' into 'п'.
-    """
-    picks = [0, 2, 3, 5, 6]
-    return ["....."] * (H - 5) + [rows[i] for i in picks]
 
-
-CYR_UPPER = [chr(c) for c in range(0x410, 0x430)] + ['Ё']
-CYR_LOWER = [chr(c) for c in range(0x430, 0x450)] + ['ё']
-LAT_LOWER = [chr(c) for c in range(ord('a'), ord('z') + 1)]
-
-
-def build_table():
-    entries = {}
-
-    def add(cp, rows):
-        entries[cp] = rows_to_bytes(rows)
-
-    for ch, rows in GLYPHS.items():
-        add(ord(ch), rows)
-
-    # Latin lowercase folds to capitals (units/labels are mostly capitals).
-    for ch in LAT_LOWER:
-        add(ord(ch), GLYPHS[ch.upper()])
-
-    # Cyrillic lowercase small caps.
-    for up, lo in zip(CYR_UPPER, CYR_LOWER):
-        base = GLYPHS.get(up)
-        if base is None:
+def render(ch, px, font, width, height, baseline):
+    """Alpha coverage of one glyph, as a list of rows of bytes."""
+    text = ch.replace('%', '%%')
+    raw = subprocess.run(
+        ['convert', '-size', '%dx%d' % (width, height), 'xc:black',
+         '-font', font, '-pointsize', str(px), '-kerning', '0', '-antialias',
+         '-fill', 'white', '-annotate', '+%d+%d' % (PAD, baseline), text,
+         '-depth', '8', 'pgm:-'],
+        check=True, capture_output=True).stdout
+    if not raw.startswith(b'P5'):
+        raise SystemExit('unexpected convert output for %r' % ch)
+    fields = []
+    pos = 2
+    while len(fields) < 3:
+        while raw[pos:pos + 1] in b' \t\r\n':
+            pos += 1
+        if raw[pos:pos + 1] == b'#':
+            while raw[pos:pos + 1] not in b'\r\n':
+                pos += 1
             continue
-        add(ord(lo), small_caps(base))
-
-    add(ord('Ё' .lower()), small_caps(GLYPHS['Ё'])) if 'ё' not in entries else None
-    return entries
-
-
-def write_c(path, entries):
-    cps = sorted(entries)
-    lines = []
-    lines.append("/* Generated by native/tools/gen_font.py -- do not edit by hand. */")
-    lines.append("/* SPDX-License-Identifier: AGPL-3.0-or-later */")
-    lines.append("#include \"se_font_data.h\"")
-    lines.append("")
-    lines.append("const SeGlyph se_font_glyphs[] = {")
-    for cp in cps:
-        rows = entries[cp]
-        hexrows = ", ".join("0x%02x" % b for b in rows)
-        lines.append("    { 0x%04x, { %s } }," % (cp, hexrows))
-    lines.append("};")
-    lines.append("")
-    lines.append("const int se_font_glyph_count = (int)(sizeof(se_font_glyphs) / sizeof(se_font_glyphs[0]));")
-    lines.append("")
-    header = """/* Generated by native/tools/gen_font.py -- do not edit by hand. */
-#ifndef SE_FONT_DATA_H
-#define SE_FONT_DATA_H
-
-typedef struct SeGlyph {
-    unsigned int cp;      /* Unicode code point */
-    unsigned char row[7]; /* 5-bit rows, MSB = leftmost pixel */
-} SeGlyph;
-
-extern const SeGlyph se_font_glyphs[];
-extern const int se_font_glyph_count;
-
-#endif
-"""
-    with open(os.path.join(os.path.dirname(__file__), '..', 'core', 'se_font_data.h'), 'w') as f:
-        f.write(header)
-    with open(path, 'w') as f:
-        f.write("\n".join(lines) + "\n")
+        start = pos
+        while raw[pos:pos + 1] not in b' \t\r\n':
+            pos += 1
+        fields.append(int(raw[start:pos]))
+    w, h, _maxval = fields
+    pos += 1
+    data = raw[pos:pos + w * h]
+    return [data[y * w:(y + 1) * w] for y in range(h)]
 
 
-def write_png(path, entries):
-    """Render a preview sheet so glyph work can be eyeballed without SDL."""
-    scale = 3
-    samples = [
-        "SIGNAL ENGINEER 5X7 · ПРИМОРЬЕ",
-        "Смена 02 · Посёлок Бухтово: RSRP −93 dBm, SINR 12 дБ",
-        "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ",
-        "абвгдеёжзийклмнопрстуфхцчшщъыьэюя",
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789",
-        ".,:;!?'\"()[]-–—=+-/%*<>°±×·№«»_~→←↑↓▸◂✓●○■□◆★▮",
-        "Установи 6 узлов, соедини цепочку и включи связь.",
-        "Луч Френеля: кран −45 ↔ −91 dBm (OTDR 1,8 км).",
-    ]
-    pad = 4
-    sheet_w = max(len(s) for s in samples) * (W + 1) * scale + pad * 2
-    sheet_h = (len(samples) * (H + 3) + 4) * scale + pad * 2
-    px = [[(11, 14, 18) for _ in range(sheet_w)] for _ in range(sheet_h)]
+def cap_height(font, px, ascent):
+    rows = render('H', px, font, 64, ascent + 24, ascent)
+    ys = [y for y, row in enumerate(rows) if max(row) > 128]
+    return max(ys) - min(ys) + 1
 
-    def put(x, y, col):
-        if 0 <= x < sheet_w and 0 <= y < sheet_h:
-            px[y][x] = col
 
-    y = pad
-    for s in samples:
-        x = pad
-        for ch in s:
-            rows = entries.get(ord(ch))
-            if rows is None:
-                rows = entries[ord('?')]
-            for ry, bits in enumerate(rows):
-                for rx in range(W):
-                    if bits & (1 << (W - 1 - rx)):
-                        for dy in range(scale):
-                            for dx in range(scale):
-                                put(x + rx * scale + dx, y + ry * scale + dy, (230, 235, 240))
-            x += (W + 1) * scale
-        y += (H + 3) * scale
+def build_size(px, bold, chars):
+    font = FONT_BOLD if bold else FONT_REGULAR
+    ttf = TTF(font)
+    ascent = max(1, int(round(ttf.ascent * px / ttf.upem)))
+    descent = max(1, int(round(-ttf.descent * px / ttf.upem)))
+    cap = cap_height(font, px, ascent)
+    glyphs, missing = [], []
+    for ch in chars:
+        cp = ord(ch)
+        adv = ttf.advance_px(cp, px)
+        if adv is None:
+            missing.append(ch)
+            continue
+        if ch == ' ':
+            glyphs.append({'cp': cp, 'adv': adv, 'bx': 0, 'by': 0, 'w': 0, 'h': 0, 'px': b''})
+            continue
+        rows = render(ch, px, font, adv + 2 * PAD, ascent + descent + 2 * PAD, PAD + ascent)
+        xs, ys = [], []
+        for y, row in enumerate(rows):
+            for x, v in enumerate(row):
+                if v:
+                    xs.append(x)
+                    ys.append(y)
+        if not xs:  # whitespace-only glyph
+            glyphs.append({'cp': cp, 'adv': adv, 'bx': 0, 'by': 0, 'w': 0, 'h': 0, 'px': b''})
+            continue
+        x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+        w, h = x1 - x0 + 1, y1 - y0 + 1
+        data = bytearray()
+        for y in range(y0, y1 + 1):
+            data.extend(rows[y][x0:x1 + 1])
+        glyphs.append({
+            'cp': cp, 'adv': adv,
+            'bx': x0 - PAD,
+            'by': (y0 - (PAD + ascent)) + cap,
+            'w': w, 'h': h, 'px': bytes(data),
+        })
+    return {
+        'px': px, 'cap': cap,
+        'lineh': int(round(cap * 1.4)),
+        'ascent': ascent,
+        'glyphs': glyphs, 'missing': missing,
+    }
 
-    raw = b"".join(b"\x00" + bytes(c for p in row for c in p) for row in px)
-    def chunk(tag, data):
-        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
-    png = b"\x89PNG\r\n\x1a\n"
-    png += chunk(b"IHDR", struct.pack(">IIBBBBB", sheet_w, sheet_h, 8, 2, 0, 0, 0))
-    png += chunk(b"IDAT", zlib.compress(raw, 9))
-    png += chunk(b"IEND", b"")
-    with open(path, "wb") as f:
-        f.write(png)
+
+def pack(glyphs, atlas_w=512):
+    order = sorted(range(len(glyphs)), key=lambda i: (-glyphs[i]['h'], -glyphs[i]['w']))
+    x = y = shelf = 0
+    for i in order:
+        g = glyphs[i]
+        if g['w'] == 0 or g['h'] == 0:
+            g['ax'] = g['ay'] = 0
+            continue
+        if x + g['w'] > atlas_w:
+            x = 0
+            y += shelf + 1
+            shelf = 0
+        g['ax'], g['ay'] = x, y
+        x += g['w'] + 1
+        shelf = max(shelf, g['h'])
+    height = y + shelf + 1
+    pixels = bytearray(atlas_w * height)
+    for g in glyphs:
+        if not g['w']:
+            continue
+        for row in range(g['h']):
+            src = g['px'][row * g['w']:(row + 1) * g['w']]
+            dst = (g['ay'] + row) * atlas_w + g['ax']
+            pixels[dst:dst + g['w']] = src
+    return atlas_w, height, bytes(pixels)
+
+
+def hexdump(data):
+    """Plain byte array: portable, no 4095-byte string literal limit."""
+    out = []
+    for start in range(0, len(data), 16):
+        chunk = data[start:start + 16]
+        out.append('    ' + ' '.join('0x%02x,' % b for b in chunk))
+    return '\n'.join(out)
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--preview', action='store_true')
+    ap.add_argument('--check', action='store_true', help='only report missing glyphs')
     args = ap.parse_args()
-    entries = build_table()
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    write_c(os.path.join(root, 'core', 'se_font_data.c'), entries)
-    print("wrote core/se_font_data.c: %d glyphs" % len(entries))
-    if args.preview:
-        out = os.path.join(root, 'docs', 'screenshots', 'font_preview.png')
-        write_png(out, entries)
-        print("wrote", out)
+
+    chars = used_chars()
+    sizes = [build_size(px, bold, chars) for px, bold in SIZES]
+
+    missing = sorted(set().union(*(set(s['missing']) for s in sizes)))
+    if missing:
+        print('missing in DejaVu: %s' % ' '.join('U+%04X' % ord(c) for c in missing))
+        if args.check:
+            return 0
+    if args.check:
+        print('%d characters, all present' % len(chars))
+        return 0
+
+    body = []
+    for index, size in enumerate(sizes):
+        w, h, pixels = pack(size['glyphs'])
+        size['atlasW'], size['atlasH'], size['pixels'] = w, h, pixels
+        body.append('/* %d px, capital height %d */' % (size['px'], size['cap']))
+        body.append('static const unsigned char atlas_%d[] = {' % size['px'])
+        body.append(hexdump(pixels))
+        body.append('};')
+        body.append('static const SeGlyph glyphs_%d[] = {' % size['px'])
+        for g in sorted(size['glyphs'], key=lambda g: g['cp']):
+            body.append('    { 0x%04X, %d, %d, %d, %d, %d, %d, %d },' % (
+                g['cp'], g['adv'], g['bx'], g['by'], g['w'], g['h'], g['ax'], g['ay']))
+        body.append('};')
+        body.append('')
+
+    table = []
+    for index, size in enumerate(sizes):
+        table.append('    { %d, %d, %d, %d, %d, %d, glyphs_%d, %d, atlas_%d },' % (
+            size['px'], size['cap'], size['lineh'], size['ascent'], size['atlasW'],
+            size['atlasH'], size['px'], len(size['glyphs']), size['px']))
+
+    out = os.path.join(ROOT, 'core', 'se_font_data.c')
+    with open(out, 'w', encoding='utf-8') as f:
+        f.write('/* SPDX-License-Identifier: AGPL-3.0-or-later\n')
+        f.write(' * SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs\n')
+        f.write(' * Generated by native/tools/gen_font.py from DejaVu Sans (Bitstream Vera\n')
+        f.write(' * licence) -- do not edit by hand.  %d characters, %d sizes.\n' % (
+            len(chars), len(SIZES)))
+        f.write(' */\n')
+        f.write('#include "se_font_data.h"\n\n')
+        f.write('\n'.join(body))
+        f.write('\nconst SeFontSize se_font_sizes[SE_FONT_SCALES] = {\n')
+        f.write('\n'.join(table) + '\n};\n')
+
+    total = sum(s['atlasW'] * s['atlasH'] for s in sizes)
+    print('%s: %d chars, %d sizes, %d KiB of coverage' % (
+        out, len(chars), len(SIZES), total // 1024))
+    return 0
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

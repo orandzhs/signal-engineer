@@ -764,6 +764,41 @@ static const char *band_chip_short(int band)
     }
 }
 
+/* Filled area under the trace: one triangle strip, so the translucent body
+ * has no seams. Per-column rectangles double-blend at the edges and read as
+ * vertical stripes. */
+static void spectrum_body(SeDraw *d, const SeSpectrum *sp, SeRect r, float minDb, float maxDb)
+{
+    SDL_Vertex v[SE_SPEC_BINS * 2];
+    int idx[(SE_SPEC_BINS - 1) * 6];
+    SeColor c = se_alpha(C_BLUE, 76);
+    SDL_FColor col;
+    int i;
+    col.r = c.r / 255.0f;
+    col.g = c.g / 255.0f;
+    col.b = c.b / 255.0f;
+    col.a = c.a / 255.0f;
+    for (i = 0; i < SE_SPEC_BINS; ++i) {
+        float x = r.x + (float)i / (float)(SE_SPEC_BINS - 1) * r.w;
+        float y = r.y + r.h * (1.0f - se_clampf((sp->bins[i] - minDb) / (maxDb - minDb), 0.0f, 1.0f));
+        v[i * 2].position = (SDL_FPoint){ x, y };
+        v[i * 2 + 1].position = (SDL_FPoint){ x, r.y + r.h };
+        v[i * 2].color = col;
+        v[i * 2 + 1].color = col;
+        v[i * 2].tex_coord = (SDL_FPoint){ 0, 0 };
+        v[i * 2 + 1].tex_coord = (SDL_FPoint){ 0, 0 };
+    }
+    for (i = 0; i < SE_SPEC_BINS - 1; ++i) {
+        idx[i * 6 + 0] = i * 2;
+        idx[i * 6 + 1] = i * 2 + 1;
+        idx[i * 6 + 2] = i * 2 + 2;
+        idx[i * 6 + 3] = i * 2 + 2;
+        idx[i * 6 + 4] = i * 2 + 1;
+        idx[i * 6 + 5] = i * 2 + 3;
+    }
+    SDL_RenderGeometry(d->r, NULL, v, SE_SPEC_BINS * 2, idx, (SE_SPEC_BINS - 1) * 6);
+}
+
 static void spectrum_plot(SeDraw *d, const SeSpectrum *sp, SeRect r)
 {
     int i;
@@ -776,15 +811,15 @@ static void spectrum_plot(SeDraw *d, const SeSpectrum *sp, SeRect r)
         float y = r.y + r.h * (1.0f - (float)i / 3.0f);
         se_hline(d, r.x, r.x + r.w, y, se_alpha(C_LINE, 80));
         snprintf(buf, sizeof(buf), "%.0f", (double)db);
-        se_text(d, buf, r.x + 3, y - 9, 1, C_FAINT);
+        se_text(d, buf, r.x + 3, i == 3 ? y + 2 : y - 9, 1, C_FAINT);
     }
     /* Spectrum trace with a filled body. */
+    spectrum_body(d, sp, r, minDb, maxDb);
     for (i = 0; i < SE_SPEC_BINS; ++i) {
-        float x = r.x + (float)i / (float)(SE_SPEC_BINS - 1) * r.w;
+        float x0 = r.x + floorf((float)i * r.w / (float)SE_SPEC_BINS);
+        float x1 = r.x + ceilf((float)(i + 1) * r.w / (float)SE_SPEC_BINS);
         float y = r.y + r.h * (1.0f - se_clampf((sp->bins[i] - minDb) / (maxDb - minDb), 0.0f, 1.0f));
-        float barW = r.w / (float)SE_SPEC_BINS + 1.0f;
-        se_fill(d, (SeRect){ x, y, barW, r.y + r.h - y }, se_alpha(C_BLUE, 48));
-        se_fill(d, (SeRect){ x, y, barW, 1.5f }, C_DIM);
+        se_fill(d, (SeRect){ x0, y, x1 - x0, 1.0f }, C_DIM);
     }
     /* VFO marker. */
     {
@@ -795,6 +830,11 @@ static void spectrum_plot(SeDraw *d, const SeSpectrum *sp, SeRect r)
         }
     }
     se_frame(d, r, C_LINE, 1.0f);
+}
+
+void se_scene_meter(SeDraw *d, const SeSpectrum *sp, SeRect rect)
+{
+    spectrum_plot(d, sp, rect);
 }
 
 static void spectrum_axis(SeDraw *d, const SeSpectrum *sp, SeRect r)
@@ -904,13 +944,13 @@ void se_scene_sdr(SeDraw *d, SeUi *ui, SeGame *g, SeRect rect)
                            : se_clampf(avail * 0.25f, 54.0f, 96.0f);
         SeRect spec = { rect.x, y, rect.w, specH };
         spectrum_plot(d, sp, spec);
-        se_text(d, "СПЕКТР СЕЙЧАС", spec.x + 6, spec.y + 5, 1, C_FAINT);
+        se_text_right(d, "СПЕКТР СЕЙЧАС", spec.x + spec.w - 6, spec.y + 5, 1, C_FAINT);
         if (se_ui_take_click(ui, spec)) {
             sp->vfoMHz = sp->centerMHz - sp->spanMHz * 0.5f +
                          (ui->mx - spec.x) / spec.w * sp->spanMHz;
         }
-        spectrum_axis(d, sp, (SeRect){ spec.x, spec.y + spec.h + 2, spec.w, 16 });
-        y += specH + 18.0f;
+        spectrum_axis(d, sp, (SeRect){ spec.x, spec.y + spec.h + 4, spec.w, 18 });
+        y += specH + 26.0f;
     }
 
     if (wide) {

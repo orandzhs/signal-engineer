@@ -125,7 +125,7 @@ shot build/shots/15-m3-debrief.png
 key esc
 wait 2
 expect start
-click 1346 137
+click 1270 410
 wait 3
 shot build/shots/16-damps-800.png
 
@@ -135,11 +135,11 @@ expect start
 shot build/shots/17-back.png
 
 # Акцент gruvbox: синий, затем обратно оранжевый (ряд под кнопками старта).
-click 253 615
+click 308 384
 wait 2
 expect start
 shot build/shots/18-accent-blue.png
-click 125 615
+click 204 384
 wait 2
 expect start
 quit

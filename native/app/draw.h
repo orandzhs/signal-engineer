@@ -13,7 +13,9 @@
 
 typedef struct SeDraw {
     SDL_Renderer *r;
-    SDL_Texture *glyphs;
+    SDL_Texture *fonts[SE_FONT_SCALES]; /* one antialiased atlas per UI scale */
+    int fontW[SE_FONT_SCALES];
+    int fontH[SE_FONT_SCALES];
     int atlas_cols;
     SDL_Texture *wf;
     int wfW, wfH;

@@ -1,24 +1,22 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later
  * SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
- * Embedded 5x7 pixel font with Cyrillic (no SDL_ttf / freetype dependency).
+ * Antialiased proportional font with Cyrillic (no SDL_ttf / freetype at run time).
  */
 #ifndef SE_FONT_H
-#define SE_FONT_H_INCLUDED
+#define SE_FONT_H
 
 #include "se_font_data.h"
-
-#define SE_FONT_W 5
-#define SE_FONT_H 7
-#define SE_FONT_TRACK 1
-#define SE_FONT_ADVANCE (SE_FONT_W + SE_FONT_TRACK)
 
 /* Decode one UTF-8 code point, advance *s past it. Returns 0 at end of string. */
 unsigned int se_utf8_next(const char **s);
 
-/* Glyph for a code point (falls back to '?'), never NULL. */
-const SeGlyph *se_font_glyph(unsigned int cp);
+/* Face for a UI scale (1..6). Never NULL. */
+const SeFontSize *se_font_face(int scale);
 
-/* Pixel width / line height for a string at an integer scale (1..4 useful). */
+/* Glyph for a code point in one face (falls back to '?'), never NULL. */
+const SeGlyph *se_font_glyph(const SeFontSize *face, unsigned int cp);
+
+/* Pixel width / capital height for a string at a UI scale (1..6). */
 int se_text_width(const char *text, int scale);
 int se_text_height(int scale);
 

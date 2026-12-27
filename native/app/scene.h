@@ -15,5 +15,7 @@ void se_scene_profile(SeDraw *d, SeUi *ui, SeGame *g, SeRect rect);
 void se_scene_sdr(SeDraw *d, SeUi *ui, SeGame *g, SeRect rect);
 void se_scene_sdr_big(SeDraw *d, SeUi *ui, SeGame *g, SeRect rect);
 void se_scene_signal_list(SeDraw *d, SeUi *ui, SeGame *g, SeRect rect);
+/* Bare spectrum plot, used by the start screen analyzer. */
+void se_scene_meter(SeDraw *d, const SeSpectrum *sp, SeRect rect);
 
 #endif /* SE_SCENE_H */

@@ -67,14 +67,18 @@ signal-engineer: $(CORE_OBJ) $(APP_OBJ)
 
 $(BUILD)/%.o: %.c
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(CPPFLAGS) $(SDL_CFLAGS) -Icore -c $< -o $@
+	$(CC) $(CFLAGS) $(CPPFLAGS) $(SDL_CFLAGS) -Icore -MMD -MP -c $< -o $@
+
+# Header dependencies: SeDraw and the font tables are shared by every unit, so
+# a stale object here silently corrupts the UI. -MP keeps deleted headers quiet.
+-include $(CORE_OBJ:.o=.d) $(APP_OBJ:.o=.d) $(BUILD)/tests/test_core.d
 
 $(BUILD)/test_core: $(CORE_OBJ) $(BUILD)/tests/test_core.o
 	$(CC) $(CFLAGS) -o $@ $^ -lm
 
 $(BUILD)/tests/%.o: tests/%.c
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(CPPFLAGS) -Icore -c $< -o $@
+	$(CC) $(CFLAGS) $(CPPFLAGS) -Icore -MMD -MP -c $< -o $@
 
 test: $(BUILD)/test_core
 	./$(BUILD)/test_core

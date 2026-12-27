@@ -29,54 +29,49 @@ void se_set(SeDraw *d, SeColor c)
 
 int se_draw_init(SeDraw *d, SDL_Renderer *r)
 {
-    int i, cols;
+    int i, s;
     unsigned char *pixels;
-    int atlasW, atlasH, rows;
     uint32_t *atlas;
 
     memset(d, 0, sizeof(*d));
     d->r = r;
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
 
-    cols = 16;
-    rows = (se_font_glyph_count + cols - 1) / cols;
-    atlasW = cols * (SE_FONT_W + 1);
-    atlasH = rows * (SE_FONT_H + 1);
-    atlas = (uint32_t *)calloc((size_t)atlasW * (size_t)atlasH, sizeof(uint32_t));
-    if (!atlas) return 0;
-    for (i = 0; i < se_font_glyph_count; ++i) {
-        int gx = (i % cols) * (SE_FONT_W + 1);
-        int gy = (i / cols) * (SE_FONT_H + 1);
-        int row, col;
-        for (row = 0; row < SE_FONT_H; ++row) {
-            unsigned char bits = se_font_glyphs[i].row[row];
-            for (col = 0; col < SE_FONT_W; ++col) {
-                if (bits & (1u << (SE_FONT_W - 1 - col))) {
-                    atlas[(size_t)(gy + row) * atlasW + gx + col] = 0xffffffffu;
-                }
-            }
+    /* Bake each face once: white coverage becomes an RGBA atlas at run time,
+     * so text is tinted per draw call and stays crisp at 1:1. */
+    for (s = 0; s < SE_FONT_SCALES; ++s) {
+        const SeFontSize *face = se_font_face(s + 1);
+        int n = face->atlasW * face->atlasH;
+        if (face->atlasW <= 0 || face->atlasH <= 0) return 0;
+        atlas = (uint32_t *)calloc((size_t)n, sizeof(uint32_t));
+        if (!atlas) return 0;
+        for (i = 0; i < n; ++i) {
+            unsigned char a = face->pixels[i];
+            atlas[i] = ((uint32_t)a << 24) | 0x00ffffffu;
         }
-    }
-    d->glyphs = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, atlasW,
-                                  atlasH);
-    if (!d->glyphs) {
+        d->fonts[s] = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC,
+                                        face->atlasW, face->atlasH);
+        if (!d->fonts[s]) {
+            free(atlas);
+            return 0;
+        }
+        SDL_UpdateTexture(d->fonts[s], NULL, atlas, face->atlasW * (int)sizeof(uint32_t));
+        SDL_SetTextureBlendMode(d->fonts[s], SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(d->fonts[s], SDL_SCALEMODE_NEAREST);
+        d->fontW[s] = face->atlasW;
+        d->fontH[s] = face->atlasH;
         free(atlas);
-        return 0;
     }
-    SDL_UpdateTexture(d->glyphs, NULL, atlas, atlasW * (int)sizeof(uint32_t));
-    SDL_SetTextureBlendMode(d->glyphs, SDL_BLENDMODE_BLEND);
-    SDL_SetTextureScaleMode(d->glyphs, SDL_SCALEMODE_NEAREST);
-    free(atlas);
-    d->atlas_cols = cols;
+    (void)pixels;
     d->fontScale = 1.0f;
     d->mapValid = 0;
-    (void)pixels;
     return 1;
 }
 
 void se_draw_shutdown(SeDraw *d)
 {
-    if (d->glyphs) SDL_DestroyTexture(d->glyphs);
+    for (int i = 0; i < SE_FONT_SCALES; ++i)
+        if (d->fonts[i]) SDL_DestroyTexture(d->fonts[i]);
     if (d->wf) SDL_DestroyTexture(d->wf);
     if (d->map) SDL_DestroyTexture(d->map);
     memset(d, 0, sizeof(*d));
@@ -246,36 +241,39 @@ void se_triangle(SeDraw *d, float x0, float y0, float x1, float y1, float x2, fl
 
 int se_text(SeDraw *d, const char *text, float x, float y, int scale, SeColor c)
 {
+    const SeFontSize *face = se_font_face(scale);
+    SDL_Texture *tex;
     const char *s = text;
-    int glyphAdvance = (SE_FONT_W + 1);
-    float pen = x;
-    if (!d->glyphs || !text) return 0;
-    if (scale < 1) scale = 1;
-    SDL_SetTextureColorMod(d->glyphs, c.r, c.g, c.b);
-    SDL_SetTextureAlphaMod(d->glyphs, c.a);
+    int slot = scale < 1 ? 0 : (scale > SE_FONT_SCALES ? SE_FONT_SCALES - 1 : scale - 1);
+    float pen = floorf(x);
+    float top = floorf(y);
+    if (!text) return 0;
+    tex = d->fonts[slot];
+    if (!tex) return 0;
+    SDL_SetTextureColorMod(tex, c.r, c.g, c.b);
+    SDL_SetTextureAlphaMod(tex, c.a);
     while (*s) {
         unsigned int cp = se_utf8_next(&s);
         const SeGlyph *g;
-        int index, col, row;
         SDL_FRect src, dst;
         if (cp == 0) break;
         if (cp < 32) continue; /* newlines / tabs are layout, not glyphs */
-        g = se_font_glyph(cp);
-        index = (int)(g - se_font_glyphs);
-        col = index % d->atlas_cols;
-        row = index / d->atlas_cols;
-        src.x = (float)(col * glyphAdvance);
-        src.y = (float)(row * (SE_FONT_H + 1));
-        src.w = (float)SE_FONT_W;
-        src.h = (float)SE_FONT_H;
-        dst.x = floorf(pen);
-        dst.y = floorf(y);
-        dst.w = (float)(SE_FONT_W * scale);
-        dst.h = (float)(SE_FONT_H * scale);
-        SDL_RenderTexture(d->r, d->glyphs, &src, &dst);
-        pen += (float)(glyphAdvance * scale);
+        g = se_font_glyph(face, cp);
+        if (!g) continue;
+        if (g->w && g->h) {
+            src.x = (float)g->ax;
+            src.y = (float)g->ay;
+            src.w = (float)g->w;
+            src.h = (float)g->h;
+            dst.x = pen + (float)g->bx;
+            dst.y = top + (float)g->by;
+            dst.w = (float)g->w;
+            dst.h = (float)g->h;
+            SDL_RenderTexture(d->r, tex, &src, &dst);
+        }
+        pen += (float)g->adv;
     }
-    return (int)(pen - x - (float)scale);
+    return (int)(pen - floorf(x));
 }
 
 int se_text_centered(SeDraw *d, const char *text, float cx, float y, int scale, SeColor c)
@@ -305,7 +303,7 @@ static int clip_save(SeDraw *d, SeRect *out)
 
 int se_line_height(int scale)
 {
-    return (SE_FONT_H + 3) * (scale < 1 ? 1 : scale);
+    return se_font_face(scale)->lineh;
 }
 
 int se_text_box(SeDraw *d, const char *text, SeRect box, int scale, SeColor c, float scroll,
