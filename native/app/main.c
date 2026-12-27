@@ -79,16 +79,6 @@ static const char *screen_name(SeScreen s)
     }
 }
 
-static const char *mode_name(SeMode m)
-{
-    switch (m) {
-    case SE_MODE_M1: return "m1";
-    case SE_MODE_M2: return "m2";
-    case SE_MODE_M3: return "m3";
-    default: return "sandbox";
-    }
-}
-
 static void load_save(App *app)
 {
     if (!se_game_load(&app->game)) {
@@ -155,13 +145,15 @@ static int key_from_name(const char *name)
     return 0;
 }
 
+/* One command per frame: successive clicks must land in different frames,
+ * otherwise they collapse into a single pointer position. */
 static void script_step(App *app)
 {
     while (app->scriptWait <= 0 && app->scriptIndex < app->scriptCount) {
         ScriptCmd *c = &app->script[app->scriptIndex++];
+        int done = 1;
         if (strcmp(c->op, "wait") == 0) {
             app->scriptWait = c->n > 0 ? c->n : 1;
-            return;
         } else if (strcmp(c->op, "move") == 0) {
             app->mx = c->a;
             app->my = c->b;
@@ -203,6 +195,8 @@ static void script_step(App *app)
             app->quit = 1;
             return;
         }
+        (void)done;
+        return; /* one command per frame */
     }
     if (app->scriptWait > 0) app->scriptWait--;
 }

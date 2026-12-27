@@ -1,0 +1,105 @@
+# Signal Engineer · headless UI tour
+#
+#   ./build/signal-engineer --headless --no-audio --script docs/scripts/tour.txt
+#
+# Walks the main screens, checks that each transition lands where it should and
+# writes PNGs to build/shots/. Exit code is non-zero if any `expect` fails.
+
+start start
+wait 2
+expect start
+shot build/shots/01-start.png
+
+start missions
+wait 2
+expect missions
+shot build/shots/02-missions.png
+
+start training
+wait 2
+expect training
+shot build/shots/03-training.png
+
+start profession
+wait 2
+expect profession
+shot build/shots/04-profession.png
+
+start project
+wait 2
+expect project
+shot build/shots/05-project.png
+
+# Shift 1: install the whole chain, then check it.
+start m1
+wait 3
+expect game
+shot build/shots/06-m1-empty.png
+
+click 1204 251
+click 1204 293
+click 1204 335
+click 1204 377
+click 1204 419
+click 1204 461
+click 1204 541
+click 1204 579
+click 1204 617
+click 1204 655
+wait 2
+shot build/shots/07-m1-nodes.png
+
+click 1204 728
+wait 3
+expect debrief
+shot build/shots/08-debrief.png
+
+# Sandbox: place two sites and open the beam profile.
+start sandbox
+wait 3
+expect game
+click 1018 565
+wait 1
+click 1070 565
+wait 2
+click 560 71
+wait 2
+shot build/shots/09-sandbox-map.png
+click 824 71
+wait 2
+shot build/shots/10-sandbox-profile.png
+
+# Shift 2: two stations, then check coverage.
+start m2
+wait 3
+expect game
+click 1034 624
+wait 2
+click 1175 624
+wait 3
+shot build/shots/11-m2-pair.png
+
+click 1216 78
+wait 2
+shot build/shots/12-m2-pair-profile.png
+click 560 71
+wait 2
+
+# Knowledge overlay from the left dock, then back.
+click 100 660
+wait 2
+shot build/shots/13-knowledge.png
+key esc
+wait 2
+expect game
+
+click 1216 728
+wait 3
+expect debrief
+shot build/shots/14-m2-debrief.png
+
+key esc
+wait 2
+expect start
+shot build/shots/15-back.png
+quit

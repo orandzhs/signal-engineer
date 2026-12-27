@@ -55,7 +55,8 @@ int se_text_width(const char *text, int scale)
     const char *s = text;
     if (scale < 1) scale = 1;
     while (*s) {
-        (void)se_utf8_next(&s);
+        unsigned int cp = se_utf8_next(&s);
+        if (cp < 32) continue; /* control chars take no room */
         n++;
     }
     if (n == 0) return 0;
@@ -86,13 +87,18 @@ int se_text_wrap(const char *text, int max_width_px, int scale,
             const char *next = p;
             unsigned int cp = se_utf8_next(&next);
             int adv = SE_FONT_ADVANCE * scale;
-            if (cp == ' ') last_break = p;
-            if (width + adv - SE_FONT_TRACK * scale > max_width_px && len > 0) break;
-            width += adv;
-            len += (int)(next - p);
+            if (cp == '\n') break; /* hard line break, not part of the line */
+            if (cp == ' ' || cp == '\t') last_break = p;
+            if (cp >= 32) {
+                if (width + adv - SE_FONT_TRACK * scale > max_width_px && len > 0) break;
+                width += adv;
+                len += (int)(next - p);
+            }
             p = next;
         }
-        if (*p && last_break && last_break > line) {
+        if (*p == '\n') {
+            p++;
+        } else if (*p && last_break && last_break > line) {
             /* Prefer a word boundary, but never emit an empty line. */
             len = (int)(last_break - line);
             p = last_break + 1;
@@ -101,7 +107,7 @@ int se_text_wrap(const char *text, int max_width_px, int scale,
         out[used].len = len;
         used++;
         line = p;
-        while (*line == ' ') line++;
+        while (*line == ' ' || *line == '\t') line++;
     }
     return used;
 }

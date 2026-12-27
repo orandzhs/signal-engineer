@@ -36,6 +36,7 @@ APP_SRC := \
 	app/draw.c \
 	app/ui.c \
 	app/views.c \
+	app/scene.c \
 	app/audio.c
 
 CORE_OBJ := $(patsubst %.c,$(BUILD)/%.o,$(CORE_SRC))

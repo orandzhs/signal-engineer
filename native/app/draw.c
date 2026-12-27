@@ -27,12 +27,6 @@ void se_set(SeDraw *d, SeColor c)
     SDL_SetRenderDrawColor(d->r, c.r, c.g, c.b, c.a);
 }
 
-static void set_c(SDL_Renderer *r, SeColor c)
-{
-    cur_color = c;
-    SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a);
-}
-
 int se_draw_init(SeDraw *d, SDL_Renderer *r)
 {
     int i, cols;
@@ -252,6 +246,7 @@ int se_text(SeDraw *d, const char *text, float x, float y, int scale, SeColor c)
         int index, col, row;
         SDL_FRect src, dst;
         if (cp == 0) break;
+        if (cp < 32) continue; /* newlines / tabs are layout, not glyphs */
         g = se_font_glyph(cp);
         index = (int)(g - se_font_glyphs);
         col = index % d->atlas_cols;
@@ -450,9 +445,9 @@ static SeColor terrain_color(const SeWorld *w, int gx, int gy, float *shade)
     float t;
     if (c->water) return C_WATER;
     t = se_clampf((c->h - 4.0f) / 230.0f, 0.0f, 1.0f);
-    col = se_mix((SeColor){ 23, 28, 34, 255 }, (SeColor){ 86, 96, 106, 255 }, t);
-    if (c->forest) col = se_mix(col, C_FOREST, 0.55f);
-    if (c->urban) col = se_mix(col, (SeColor){ 52, 58, 64, 255 }, 0.5f);
+    col = se_mix((SeColor){ 20, 25, 31, 255 }, (SeColor){ 66, 76, 88, 255 }, t);
+    if (c->forest) col = se_mix(col, (SeColor){ 30, 44, 34, 255 }, 0.6f);
+    if (c->urban) col = se_mix(col, (SeColor){ 46, 52, 58, 255 }, 0.55f);
 
     /* Cheap hillshade: light from the north-west. */
     {
@@ -460,7 +455,7 @@ static SeColor terrain_color(const SeWorld *w, int gx, int gy, float *shade)
         float hU = w->grid[gy > 0 ? gy - 1 : gy][gx].h;
         float dx = c->h - hL;
         float dy = c->h - hU;
-        *shade = se_clampf(1.0f + (dx + dy) * 0.035f, 0.55f, 1.45f);
+        *shade = se_clampf(1.0f + (dx + dy) * 0.035f, 0.6f, 1.22f);
     }
     return col;
 }
@@ -605,6 +600,28 @@ static int write_chunk(FILE *f, const char *type, const unsigned char *data, siz
     return fwrite(crcbuf, 1, 4, f) == 4;
 }
 
+/* Screenshots are usually written into build/shots/…; make the path real. */
+static void ensure_dirs(const char *path)
+{
+    char dir[512];
+    char *p;
+    const char *slash = strrchr(path, '/');
+    size_t n;
+    if (!slash) return;
+    n = (size_t)(slash - path);
+    if (n == 0 || n >= sizeof(dir)) return;
+    memcpy(dir, path, n);
+    dir[n] = 0;
+    for (p = dir + 1; *p; ++p) {
+        if (*p == '/') {
+            *p = 0;
+            SDL_CreateDirectory(dir);
+            *p = '/';
+        }
+    }
+    SDL_CreateDirectory(dir);
+}
+
 static int png_write_rgb(const char *path, const unsigned char *rgb, int w, int h)
 {
     FILE *f;
@@ -623,6 +640,7 @@ static int png_write_rgb(const char *path, const unsigned char *rgb, int w, int 
         }
     }
 
+    ensure_dirs(path);
     f = fopen(path, "wb");
     if (!f) {
         free(raw);

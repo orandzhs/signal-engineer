@@ -110,8 +110,8 @@ static void draw_stations(SeDraw *d, SeUi *ui, SeGame *g, const MapView *mv)
             float az = (float)(st->azimuth + 120 * k);
             float a0 = az - 32.5f - 90.0f;
             float a1 = az + 32.5f - 90.0f;
-            SeColor col = (i == selected) ? se_alpha(C_TXT, 34) : se_alpha(C_TXT, 16);
-            if (st->offline) col = se_alpha(C_ERR, 26);
+            SeColor col = (i == selected) ? se_alpha(C_STEEL, 26) : se_alpha(C_STEEL, 10);
+            if (st->offline) col = se_alpha(C_ERR, 20);
             se_wedge(d, x, y, radius, a0, a1, col);
         }
         if (i == selected) {
@@ -208,7 +208,7 @@ void se_scene_map(SeDraw *d, SeUi *ui, SeGame *g, SeRect rect)
             } else {
                 col = se_alpha(sinr_color(pr->sinr, pr->covered), 200);
             }
-            se_fill(d, (SeRect){ x - 1.5f, y - 1.5f, 3, 3 }, col);
+            se_fill(d, (SeRect){ x - 1.0f, y - 1.0f, 3, 3 }, col);
         }
     }
 
@@ -490,15 +490,16 @@ static void profile_axes(SeDraw *d, SeRect plot, float distKm, float maxH)
         char buf[32];
         se_vline(d, x, plot.y, plot.y + plot.h, se_alpha(C_LINE, 90));
         se_hline(d, plot.x, plot.x + plot.w, y, se_alpha(C_LINE, 90));
-        snprintf(buf, sizeof(buf), "%s КМ", se_fmt_freq(buf, sizeof(buf), distKm * t));
-        (void)y;
-        se_text(d, buf, x + 2, plot.y + plot.h + 6, 1, C_FAINT);
-        se_text(d, buf, x + 2, plot.y + plot.h + 6, 1, C_FAINT);
         {
-            char hb[24];
+            char km[24], hb[24];
+            se_fmt_freq(km, sizeof(km), distKm * t);
+            snprintf(buf, sizeof(buf), "%s КМ", km);
+            se_text(d, buf, x + 2, plot.y + plot.h + 6, 1, C_FAINT);
+            if (i == 0) se_text(d, "0", plot.x + plot.w + 4, plot.y + plot.h + 6, 1, C_FAINT);
             snprintf(hb, sizeof(hb), "%d М", (int)(maxH * (1.0f - t)));
             se_text_right(d, hb, plot.x - 6, plot.y + plot.h * t - 4, 1, C_FAINT);
         }
+        (void)y;
     }
 }
 
@@ -556,8 +557,9 @@ static void scene_profile_m2(SeDraw *d, SeUi *ui, SeGame *g, SeRect rect)
             rect.x + 16, rect.y + 34, 1, C_FAINT);
 
     if (idx < 0) {
-        se_text(d, "Поставь станцию — и здесь появится профиль рельефа.", rect.x + 20,
-                rect.y + rect.h * 0.5f, 2, C_FAINT);
+        se_text_box(d, "Поставь станцию — и здесь появится профиль рельефа с зоной Френеля.",
+                    (SeRect){ rect.x + 20, rect.y + rect.h * 0.5f, rect.w - 40, 60 }, 2, C_FAINT, 0,
+                    NULL);
         return;
     }
     a = (SeVec2){ stations[idx].x, stations[idx].y };
@@ -803,7 +805,11 @@ static void spectrum_axis(SeDraw *d, const SeSpectrum *sp, SeRect r)
         float t = (float)i / 4.0f;
         float f = sp->centerMHz - sp->spanMHz * 0.5f + sp->spanMHz * t;
         se_vline(d, r.x + r.w * t, r.y, r.y + 4, C_LINE);
-        snprintf(buf, sizeof(buf), "%s", se_fmt_freq(buf, sizeof(buf), f));
+        {
+            char tmp[24];
+            se_fmt_freq(tmp, sizeof(tmp), f);
+            snprintf(buf, sizeof(buf), "%s", tmp);
+        }
         if (i == 0) se_text(d, buf, r.x + r.w * t, r.y + 6, 1, C_FAINT);
         else if (i == 4) se_text_right(d, buf, r.x + r.w, r.y + 6, 1, C_FAINT);
         else se_text_centered(d, buf, r.x + r.w * t, r.y + 6, 1, C_FAINT);
@@ -852,7 +858,7 @@ static int sdr_list(SeDraw *d, SeUi *ui, SeGame *g, SeRect rect, int maxRows)
 void se_scene_sdr(SeDraw *d, SeUi *ui, SeGame *g, SeRect rect)
 {
     SeSpectrum *sp = &g->spectrum;
-    char buf[64], b2[64];
+    char buf[64], b2[112];
     float y = rect.y;
     int wide = rect.w > 500.0f;
     int i;
@@ -884,11 +890,28 @@ void se_scene_sdr(SeDraw *d, SeUi *ui, SeGame *g, SeRect rect)
     }
     y += 32.0f;
 
+    /* Spectrum spans the full width, the readout sits beside the waterfall. */
+    {
+        float avail = rect.y + rect.h - y;
+        float specH = wide ? se_clampf(avail * 0.30f, 90.0f, 190.0f)
+                           : se_clampf(avail * 0.25f, 54.0f, 96.0f);
+        SeRect spec = { rect.x, y, rect.w, specH };
+        spectrum_plot(d, sp, spec);
+        se_text(d, "СПЕКТР СЕЙЧАС", spec.x + 6, spec.y + 5, 1, C_FAINT);
+        if (se_ui_take_click(ui, spec)) {
+            sp->vfoMHz = sp->centerMHz - sp->spanMHz * 0.5f +
+                         (ui->mx - spec.x) / spec.w * sp->spanMHz;
+        }
+        spectrum_axis(d, sp, (SeRect){ spec.x, spec.y + spec.h + 2, spec.w, 16 });
+        y += specH + 18.0f;
+    }
+
     if (wide) {
-        left.w = floorf(rect.w * 0.62f);
+        left.w = floorf(rect.w * 0.63f);
+        left.x = rect.x;
         left.y = y;
         left.h = rect.y + rect.h - y;
-        right.x = rect.x + left.w + 14.0f;
+        right.x = left.x + left.w + 14.0f;
         right.y = y;
         right.w = rect.w - left.w - 14.0f;
         right.h = left.h;
@@ -898,21 +921,6 @@ void se_scene_sdr(SeDraw *d, SeUi *ui, SeGame *g, SeRect rect)
         left.y = y;
         left.h = rect.y + rect.h - y;
         right = left;
-    }
-
-    /* Spectrum + axis. */
-    {
-        float specH = wide ? se_clampf(left.h * 0.30f, 80.0f, 190.0f)
-                           : se_clampf(left.h * 0.25f, 54.0f, 96.0f);
-        SeRect spec = { left.x, left.y, left.w, specH };
-        spectrum_plot(d, sp, spec);
-        se_text(d, "СПЕКТР СЕЙЧАС", spec.x + 6, spec.y + 5, 1, C_FAINT);
-        if (se_ui_take_click(ui, spec)) {
-            sp->vfoMHz = sp->centerMHz - sp->spanMHz * 0.5f +
-                         (ui->mx - spec.x) / spec.w * sp->spanMHz;
-        }
-        spectrum_axis(d, sp, (SeRect){ spec.x, spec.y + spec.h + 2, spec.w, 16 });
-        left.y += specH + 18.0f;
     }
 
     /* Waterfall. */
@@ -987,17 +995,20 @@ void se_scene_sdr(SeDraw *d, SeUi *ui, SeGame *g, SeRect rect)
         if (sp->listening)
             se_frame(d, (SeRect){ right.x, vfo.y + 154, right.w, 34 }, C_OK, 1.0f);
 
-        se_text(d, se_timbre_name(se_spectrum_timbre(sp, &air)), right.x, vfo.y + 200, 1,
+        se_text(d, se_timbre_name(se_spectrum_timbre(sp, &air)), right.x, vfo.y + 202, 1,
                 sp->listening ? C_OK : C_FAINT);
 
-        /* Short field note: what this panel is for. */
-        se_fill(d, (SeRect){ right.x, vfo.y + 222, right.w, right.h - 222 }, C_BG1);
-        se_frame(d, (SeRect){ right.x, vfo.y + 222, right.w, right.h - 222 }, C_LINE_SOFT, 1.0f);
-        se_text(d, "КАК ЧИТАТЬ", right.x + 10, vfo.y + 232, 1, C_AMBER);
-        se_text_box(d,
-                    "Пик — несущая, полка — модуляция. Водопад показывает те же полосы во времени: "
-                    "вертикальные столбы — помехи, редкие точки — слабые пакеты.",
-                    (SeRect){ right.x + 10, vfo.y + 248, right.w - 20, right.h - 260 }, 1, C_DIM,
-                    0, NULL);
+        /* Short field note, only when the column is tall enough to hold it. */
+        if (right.h > 330.0f) {
+            SeRect note = { right.x, vfo.y + 224, right.w, right.h - 234 };
+            se_fill(d, note, C_BG1);
+            se_frame(d, note, C_LINE_SOFT, 1.0f);
+            se_text(d, "КАК ЧИТАТЬ", note.x + 10, note.y + 10, 1, C_AMBER);
+            se_text_box(d,
+                        "Пик — несущая, полка — модуляция. Водопад показывает те же полосы во "
+                        "времени: вертикальные столбы — помехи, редкие точки — слабые пакеты.",
+                        (SeRect){ note.x + 10, note.y + 26, note.w - 20, note.h - 34 }, 1, C_DIM, 0,
+                        NULL);
+        }
     }
 }

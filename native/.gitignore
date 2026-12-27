@@ -1,4 +1,4 @@
 build/
 build-cmake/
 *.o
-*.png.bak
+signal-engineer
