@@ -12,6 +12,10 @@
 #   1. SDL3_PREFIX=/path/to/sdl3 (folder with include/ and lib/)
 #   2. pkg-config sdl3
 #   3. system headers + -lSDL3
+#
+# On Windows the build is a GUI (-mwindows) executable by default; the WinMain
+# it needs comes from <SDL3/SDL_main.h>, since SDL3 has no SDL3main library.
+# SDL3_MAIN=0 switches to a console executable with visible stdout.
 # CMakeLists.txt offers the same targets if you prefer cmake.
 
 CC      ?= cc
@@ -56,8 +60,21 @@ SDL_LIBS   := -lSDL3
 endif
 endif
 
+# The wrapper belongs to our recipe, not to whatever pkg-config shipped.
+override SDL_LIBS := $(filter-out -mwindows -lmingw32 -lSDL3main -lSDL3_main,$(SDL_LIBS))
+
+# Windows: SDL3 has no main library (that was SDL2's -lSDL2main). The WinMain
+# wrapper a -mwindows build needs is defined by <SDL3/SDL_main.h>, which
+# app/main.c includes, so the link line only needs -mwindows.
+# `make SDL3_MAIN=0` builds a console executable instead: stdout of
+# --headless/--script stays visible, and SDL_MAIN_HANDLED keeps main() as main().
 ifeq ($(OS),Windows_NT)
-SDL_LIBS += -lmingw32 -lSDL3main -mwindows
+SDL3_MAIN ?= 1
+ifeq ($(SDL3_MAIN),1)
+override SDL_LIBS += -mwindows
+else
+CPPFLAGS += -DSDL_MAIN_HANDLED
+endif
 endif
 
 LDLIBS  := $(SDL_LIBS) -lm

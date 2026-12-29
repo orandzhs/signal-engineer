@@ -53,8 +53,17 @@ target_compile_definitions(signal-engineer PRIVATE SE_VERSION="0.1.0")
 target_include_directories(signal-engineer PRIVATE app)
 target_link_libraries(signal-engineer PRIVATE se_core ${SE_SDL_TARGET})
 
+# Windows: a GUI executable needs WinMain, which <SDL3/SDL_main.h> defines in
+# app/main.c -- SDL3 has no separate main library (SDL3::SDL3main does not
+# exist). -DSE_CONSOLE=ON keeps the console subsystem, where the stdout of
+# --headless/--script stays visible and SDL_MAIN_HANDLED leaves main() alone.
+option(SE_CONSOLE "Build a console executable on Windows" OFF)
 if(WIN32)
-  target_link_libraries(signal-engineer PRIVATE SDL3::SDL3main)
+  if(SE_CONSOLE)
+    target_compile_definitions(signal-engineer PRIVATE SDL_MAIN_HANDLED)
+  else()
+    set_target_properties(signal-engineer PROPERTIES WIN32_EXECUTABLE TRUE)
+  endif()
 endif()
 
 # Headless core tests (no SDL, no window): ctest or `make test`.

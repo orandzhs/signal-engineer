@@ -13,6 +13,11 @@
 #include <string.h>
 
 #include <SDL3/SDL.h>
+/* SDL3 dropped SDL2's separate main library: the WinMain wrapper that a
+ * -mwindows build needs is defined in this header, in the translation unit
+ * that holds main(). Console builds pass -DSDL_MAIN_HANDLED (see the
+ * Makefile/CMake) so their main() is left alone. */
+#include <SDL3/SDL_main.h>
 
 #include "../core/se_game.h"
 #include "../core/se_spectrum.h"
