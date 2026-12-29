@@ -36,6 +36,18 @@ make test                 # 100 проверок модели, без окна �
 ./signal-engineer --help
 ```
 
+На Windows (MSYS2/MinGW) есть один подводный камень, из-за которого простая
+`-lSDL3main` в линкере не находится: **в SDL3 больше нет отдельной main-библиотеки**
+(это была `SDL2main` из SDL2). Обёртка `WinMain`, которая нужна оконной сборке
+`-mwindows`, теперь лежит в заголовке `<SDL3/SDL_main.h>` и раскрывается в том
+файле, где объявлен `main()` — `app/main.c` его подключает. Поэтому линкуется
+только `-mwindows -lSDL3`, без `-lmingw32 -lSDL3main`.
+
+Подсистему можно выбрать: `make SDL3_MAIN=1` (по умолчанию) — оконный exe,
+`make SDL3_MAIN=0` — консольный, в нём виден вывод `--headless`, `--script` и `printf`
+(добавляется `-DSDL_MAIN_HANDLED`, и `main()` остаётся `main()`). Для CMake то же
+самое делает `-DSE_CONSOLE=ON`.
+
 Через CMake:
 
 ```bash
