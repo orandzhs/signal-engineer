@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs
+"""Bake the title-screen backdrop of the web build into C tables.
+
+The browser menu paints three layers: the Primorye landscape photo, the
+procedural waterfall canvas over the sky, and the same photo cut out as a
+foreground of bare bushes. SDL3 ships no JPEG/PNG decoder, so the two photos
+are baked here -- downscaled, darkened exactly like `filter: brightness(.78)
+saturate(.8) blur(5px)` at 1440 px -- into a 256-colour index image plus a
+4-bit alpha map for the foreground cut-out.
+
+    python3 native/tools/gen_bg.py           # -> core/se_bg_data.c
+    python3 native/tools/gen_bg.py --check   # only report sizes
+
+Requires ImageMagick (`convert`) and the web assets in src/assets/.
+"""
+
+import argparse
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)          # native/
+REPO = os.path.dirname(ROOT)          # repository root
+
+LANDSCAPE = os.path.join(REPO, 'src', 'assets', 'menu-landscape.jpg')
+FOREGROUND = os.path.join(REPO, 'src', 'assets', 'menu-foreground.png')
+
+# 1280x964 source -> 4:3 backdrop at a third of the size; the browser blurs the
+# photo by 5 px at 1280 px wide, so 1.5 px is the equivalent at this scale.
+W, H = 384, 289
+BLUR = '0x1.4'
+
+
+def run(args):
+    res = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if res.returncode != 0:
+        sys.exit('failed: %s\n%s' % (' '.join(args), res.stderr.decode('utf-8', 'replace')))
+    return res.stdout
+
+
+def pnm(data):
+    """Parse a P5/P6 file, tolerating comments in the header."""
+    if data[:2] not in (b'P5', b'P6'):
+        sys.exit('unexpected PNM magic %r' % data[:2])
+    fields, pos = [], 2
+    while len(fields) < 3:
+        while pos < len(data) and data[pos:pos + 1].isspace():
+            pos += 1
+        if data[pos:pos + 1] == b'#':
+            while data[pos:pos + 1] not in (b'\n', b''):
+                pos += 1
+            continue
+        start = pos
+        while pos < len(data) and not data[pos:pos + 1].isspace():
+            pos += 1
+        fields.append(int(data[start:pos]))
+    pos += 1
+    w, h, maxval = fields
+    if maxval != 255:
+        sys.exit('expected 8-bit samples, got %d' % maxval)
+    return w, h, data[pos:]
+
+
+def quantise(path):
+    """Photo -> (palette, indices) with at most 256 colours, no dithering."""
+    raw = run(['convert', path, '-resize', '%dx%d!' % (W, H), '-blur', BLUR,
+               '-modulate', '78,80', '+dither', '-colors', '256', '-depth', '8', 'ppm:-'])
+    w, h, px = pnm(raw)
+    if (w, h) != (W, H):
+        sys.exit('unexpected size %dx%d' % (w, h))
+    palette, lookup, index = [], {}, bytearray(w * h)
+    for i in range(w * h):
+        key = px[i * 3:i * 3 + 3]
+        slot = lookup.get(key)
+        if slot is None:
+            slot = len(palette)
+            if slot > 255:
+                sys.exit('more than 256 colours after quantisation')
+            lookup[key] = slot
+            palette.append(key)
+        index[i] = slot
+    return palette, index
+
+
+def cutout(path):
+    """Alpha of the foreground photo, packed as 4-bit nibbles (high nibble first)."""
+    raw = run(['convert', path, '-resize', '%dx%d!' % (W, H), '-blur', BLUR,
+               '-alpha', 'extract', '-colorspace', 'gray', '-depth', '8', 'pgm:-'])
+    w, h, px = pnm(raw)
+    if (w, h) != (W, H):
+        sys.exit('unexpected alpha size %dx%d' % (w, h))
+    packed = bytearray(w * h // 2)
+    for i in range(w * h):
+        v = (px[i] + 8) // 17
+        if i % 2 == 0:
+            packed[i // 2] = v << 4
+        else:
+            packed[i // 2] |= v
+    return packed
+
+
+def hexdump(data, width=32):
+    out = []
+    for i in range(0, len(data), width):
+        out.append('    ' + ' '.join('0x%02x,' % b for b in data[i:i + width]))
+    return '\n'.join(out)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--check', action='store_true', help='only report what would be written')
+    args = ap.parse_args()
+
+    for path in (LANDSCAPE, FOREGROUND):
+        if not os.path.exists(path):
+            sys.exit('missing asset: %s' % path)
+
+    palette, index = quantise(LANDSCAPE)
+    alpha = cutout(FOREGROUND)
+
+    if args.check:
+        print('%dx%d, %d colours, %d KiB indices, %d KiB alpha' %
+              (W, H, len(palette), len(index) // 1024, len(alpha) // 1024))
+        return 0
+
+    pal = bytearray(256 * 3)
+    for i, (r, g, b) in enumerate(palette):
+        pal[i * 3:i * 3 + 3] = bytes((r, g, b))
+
+    out = os.path.join(ROOT, 'core', 'se_bg_data.c')
+    with open(out, 'w', encoding='utf-8') as f:
+        f.write('/* SPDX-License-Identifier: AGPL-3.0-or-later\n')
+        f.write(' * SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs\n')
+        f.write(' * Generated by native/tools/gen_bg.py from src/assets/menu-landscape.jpg\n')
+        f.write(' * and menu-foreground.png (the web title screen backdrop) -- do not edit.\n')
+        f.write(' * %dx%d, %d colours, darkened like filter: brightness(.78) saturate(.8).\n' %
+                (W, H, len(palette)))
+        f.write(' */\n')
+        f.write('#include "se_bg_data.h"\n\n')
+        f.write('const unsigned char se_bg_palette[256 * 3] = {\n%s\n};\n\n' % hexdump(pal))
+        f.write('const unsigned char se_bg_index[SE_BG_W * SE_BG_H] = {\n%s\n};\n\n' %
+                hexdump(index))
+        f.write('const unsigned char se_bg_alpha[SE_BG_W * SE_BG_H / 2] = {\n%s\n};\n' %
+                hexdump(alpha))
+
+    data = os.path.join(ROOT, 'core', 'se_bg_data.h')
+    with open(data, 'w', encoding='utf-8') as f:
+        f.write('/* SPDX-License-Identifier: AGPL-3.0-or-later\n')
+        f.write(' * SPDX-FileCopyrightText: Copyright (C) 2026 orandzhs\n')
+        f.write(' * Title-screen backdrop of the web build, baked to C tables.\n')
+        f.write(' */\n')
+        f.write('#ifndef SE_BG_DATA_H\n#define SE_BG_DATA_H\n\n')
+        f.write('#define SE_BG_W %d\n#define SE_BG_H %d\n#define SE_BG_COLORS %d\n\n' %
+                (W, H, len(palette)))
+        f.write('extern const unsigned char se_bg_palette[256 * 3];\n')
+        f.write('extern const unsigned char se_bg_index[SE_BG_W * SE_BG_H];\n')
+        f.write('extern const unsigned char se_bg_alpha[SE_BG_W * SE_BG_H / 2];\n\n')
+        f.write('#endif /* SE_BG_DATA_H */\n')
+
+    print('%s: %dx%d, %d colours, %d KiB' % (out, W, H, len(palette),
+                                             (len(pal) + len(index) + len(alpha)) // 1024))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
